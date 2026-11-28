@@ -27,11 +27,11 @@ public:
     }
 
 
-    static constexpr float FET_TEMP_WARN_C   = 65.0f;
-    static constexpr float FET_TEMP_ERROR_C   = 75.0f;
+    static constexpr float FET_TEMP_WARN_C   = 55.0f;//60 lower in fw cfg
+    static constexpr float FET_TEMP_ERROR_C   = 70.0f;//75 upper in fw cfg, 80 - hard error
 
-    static constexpr float MOTOR_TEMP_WARN_C  = 70.0f;
-    static constexpr float MOTOR_TEMP_ERROR_C = 80.0f;
+    static constexpr float MOTOR_TEMP_WARN_C  = 55.0f;//60 lower in fw cfg
+    static constexpr float MOTOR_TEMP_ERROR_C = 75.0f;//75 upper in fw cfg, 80 - hard fault
 
     static constexpr uint16_t SDO_ENDPOINT_VEL_INTEGRATOR_TORQUE_AXIX0 = 275;//see flat_endpoints.json axis0.controller.vel_integrator_torque
     static constexpr uint16_t SDO_ENDPOINT_VEL_INTEGRATOR_TORQUE_AXIX1 = 595;//see flat_endpoints.json axis1.controller.vel_integrator_torque
