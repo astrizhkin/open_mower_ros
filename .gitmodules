@@ -1,9 +1,6 @@
 [submodule "src/lib/ntrip_client"]
 	path = src/lib/ntrip_client
 	url = https://github.com/LORD-MicroStrain/ntrip_client.git
-[submodule "src/lib/xbot_positioning"]
-	path = src/lib/xbot_positioning
-	url = https://github.com/astrizhkin/xbot_positioning.git
 [submodule "src/lib/xesc_ros"]
 	path = src/lib/xesc_ros
 	url = https://github.com/astrizhkin/xesc_ros.git
