@@ -16,9 +16,6 @@
 [submodule "src/lib/hoverboard-driver"]
 	path = src/lib/hoverboard-driver
 	url = https://github.com/astrizhkin/hoverboard-driver.git
-[submodule "src/lib/xbot_msgs"]
-	path = src/lib/xbot_msgs
-	url = https://github.com/astrizhkin/xbot_msgs.git
 [submodule "src/lib/xbot_driver_gps"]
 	path = src/lib/xbot_driver_gps
 	url = https://github.com/astrizhkin/xbot_driver_gps.git
