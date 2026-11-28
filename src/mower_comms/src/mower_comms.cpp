@@ -54,6 +54,8 @@
 #include "std_msgs/Float64.h"
 #include "mower_logic/MowerLogicConfig.h"
 
+#define LL_PORT_BAUD_RATE 115200
+
 ros::Publisher status_pub;
 
 ros::Publisher sensor_imu_pub;
@@ -124,8 +126,9 @@ bool has_prev_wheel_tick_msg= false;
 std::mutex ll_status_mutex;
 struct ll_status last_ll_status = {0};
 ros::Time last_ll_status_time(0.0);
+ros::Time last_ll_status_processed_time(0.0);
 ros::Time last_ll_status_esc_enabled(0.0);
-ros::Time last_uss_stamp[USS_COUNT];
+ros::Time last_uss_probe_time[USS_COUNT];
 
 int contact_mode[CONTACT_COUNT];
 int emebrgncy_bit_position[] = {EMERGENCY_CONTACT1_BIT, EMERGENCY_CONTACT2_BIT, EMERGENCY_CONTACT3_BIT, EMERGENCY_CONTACT4_BIT};
@@ -329,6 +332,63 @@ void convertXescStatus(bool esc_power, xesc_msgs::XescStateStamped &vesc_status,
   ros_esc_status.temperature_pcb = vesc_status.state.temperature_pcb;
 }
 
+void publishSensors() {
+  size_t ll_packet_size_uart_bits = sizeof(last_ll_status)*10;
+  double ll_transfer_time_sec = ((double)ll_packet_size_uart_bits) / LL_PORT_BAUD_RATE;
+
+  for (int i = 0; i < USS_COUNT; i++) {
+    sensor_msgs::Range range_msg;
+
+    if (last_ll_status.uss_age_ms[i] > 500) {
+      //we have missing uss probe. publish dummy max distance reading after 500ms
+      ros::Time dummy_probe_time = last_ll_status_time - ros::Duration(0.25);//publish stamp 250ms past
+      double dummy_probe_diff_s = (dummy_probe_time - last_uss_probe_time[i]).toSec();
+      //skip publish to frequently
+      if(abs(dummy_probe_diff_s)<0.5) {
+        continue;
+      }
+      last_uss_probe_time[i] = dummy_probe_time;
+      range_msg.range = 2.55;//fixed 2.55 range 
+      //continue;
+    } else {
+      ros::Time uss_probe_time = last_ll_status_time - ros::Duration( 
+                                    ((double)last_ll_status.uss_age_ms[i])/1000 //probe age reported by sensorboard
+                                    + ll_transfer_time_sec) ;//mimimum packet transfer time
+      double uss_probe_diff_s = (uss_probe_time - last_uss_probe_time[i]).toSec();
+      //skip same readings. exepcted rate of uss measurement is 4-5Hz, 50ms is very conservative
+      if(abs(uss_probe_diff_s)<0.05) {
+        continue;
+      }
+      last_uss_probe_time[i] = uss_probe_time;
+      range_msg.range = ((float)last_ll_status.uss_ranges_cm[i])/100;
+    }
+
+    range_msg.header.stamp = last_uss_probe_time[i];
+
+    std::ostringstream uss_frame_id;
+    uss_frame_id << "uss_" << i;
+    range_msg.header.frame_id=uss_frame_id.str();
+    range_msg.field_of_view = 60 * M_PI / 180;
+    range_msg.min_range=0.0;
+    range_msg.max_range=2.55;
+    range_msg.radiation_type = sensor_msgs::Range::ULTRASOUND;
+    uss_pub.publish(range_msg);
+  }
+
+  for (int i=0;i<CONTACT_COUNT;i++) {
+    if (contact_mode[i]!=ContactMode::MONITOR) {
+      continue;
+    }
+    contact_sensor_layer::Contact contact_msg;
+    contact_msg.header.stamp = last_ll_status_time;
+    std::ostringstream contact_frame_id;
+    contact_frame_id << "contact_" << i;
+    contact_msg.header.frame_id = contact_frame_id.str();
+    contact_msg.is_active = last_ll_status.contacts & (1 << i);
+    contact_pub.publish(contact_msg);
+  }
+}
+
 void publishStatus() {
   mower_msgs::Status status_msg;
   status_msg.stamp = ros::Time::now();
@@ -357,37 +417,9 @@ void publishStatus() {
     ROS_ERROR_STREAM_THROTTLE(1,"[mower_comms] IMU ("<< ((int)status_msg.imu_timeout) <<") or LL ("<<((int)status_msg.ll_timeout)<<") timeout");
   }
 
-  for (int i = 0; i < USS_COUNT; i++) {
-    sensor_msgs::Range range_msg;
-    ros::Time current_uss_stamp = last_ll_status_time - ros::Duration(((double)last_ll_status.uss_age_ms[i])/1000);
-    double uss_stamp_diff_s = (current_uss_stamp - last_uss_stamp[i]).toSec();
-    if(last_ll_status.uss_age_ms[i]>1000 || abs(uss_stamp_diff_s)<0.01) {
-      continue;
-    }
-    last_uss_stamp[i] = current_uss_stamp;
-    range_msg.header.stamp = current_uss_stamp;
-    std::ostringstream uss_frame_id;
-    uss_frame_id << "uss_" << i;
-    range_msg.header.frame_id=uss_frame_id.str();
-    range_msg.range = ((float)last_ll_status.uss_ranges_cm[i])/100;
-    range_msg.field_of_view = 60 * M_PI / 180;
-    range_msg.min_range=0.0;
-    range_msg.max_range=2.55;
-    range_msg.radiation_type = sensor_msgs::Range::ULTRASOUND;
-    uss_pub.publish(range_msg);
-  }
-
-  for (int i=0;i<CONTACT_COUNT;i++) {
-    if (contact_mode[i]!=ContactMode::MONITOR) {
-      continue;
-    }
-    contact_sensor_layer::Contact contact_msg;
-    contact_msg.header.stamp = last_ll_status_time;
-    std::ostringstream contact_frame_id;
-    contact_frame_id << "contact_" << i;
-    contact_msg.header.frame_id = contact_frame_id.str();
-    contact_msg.is_active = last_ll_status.contacts & (1 << i);
-    contact_pub.publish(contact_msg);
+  //update to uss and contact comes only from last_ll_status. no need to update if no new last_ll_status
+  if(last_ll_status_processed_time!=last_ll_status_time) {
+    publishSensors();
   }
 
   // Latched bumper emergency: set HL bit 7 when any L-mode contact active
@@ -456,10 +488,10 @@ void publishStatus() {
 
   sendLLMessage((uint8_t *)&ll_motor_state, sizeof(struct ll_motor_state));
 
-  // publis topic status
   status_pub.publish(status_msg);
-
   sendWheelTickAndMeasuredTwist(status_msg.stamp);
+
+  last_ll_status_processed_time = last_ll_status_time;
 }
 
 void sendWheelTickAndMeasuredTwist(ros::Time& stamp) {
@@ -958,6 +990,7 @@ void handleLowLevelStatus(struct ll_status *status) {
   last_ll_status = *status;
   last_ll_status_time = ros::Time::now();
   //ROS_INFO("[mower_comms] LLStatus contacts: 0x%x, emergency: 0x%x", last_ll_status.contacts, last_ll_status.emergency_bitmask);
+  //publishSensors();
 }
 
 void handleLowLevelIMU(struct ll_imu *imu) {
@@ -1102,7 +1135,7 @@ void reconfigCB(const mower_logic::MowerLogicConfig &config) {
     bool active = false;
     while (*uss_token != 0) {
       switch (std::toupper(*uss_token)) {
-        case 'A': active = true; break;
+        case 'E': active = true; break;
         default: break;
       }
       uss_token++;
@@ -1240,7 +1273,7 @@ int main(int argc, char **argv) {
       allow_send = false;
       try {
         serial_port.setPort(ll_serial_port_name);
-        serial_port.setBaudrate(115200);
+        serial_port.setBaudrate(LL_PORT_BAUD_RATE);
         auto to = serial::Timeout::simpleTimeout(100);
         serial_port.setTimeout(to);
         serial_port.open();
