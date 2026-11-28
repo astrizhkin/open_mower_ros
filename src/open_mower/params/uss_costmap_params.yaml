@@ -41,11 +41,11 @@ uss_layer:
   input_sensor_type: ALL
   no_readings_timeout: 1.0
   clear_on_max_reading: false
-  clear_threshold: 0.50
-  mark_threshold: 0.80
+  clear_threshold: 0.60
+  mark_threshold: 0.90
   debug_publisher: true
-  min_obstacle_thickness: 0.3
-  obstacle_center_offset: 0.4
+  min_obstacle_thickness: 0.2
+  obstacle_center_offset: 0.35
   # Trust profiles (sweeps 2026-09-05/06, record_2026-09-05-08-29-15 bag).
   # MARKING (obstacle band): gamma_exp — stock center-peaked 2.0 (trust the
   # boresight, less on the angles). CLEARING (free space ahead):
