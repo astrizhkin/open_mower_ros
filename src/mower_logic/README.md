@@ -10,9 +10,9 @@ It publishes one motion topic (`/logic_vel`) and one status topic (`mower_logic/
 everything the app, the low-level board and the dashboard know about the robot's intent comes from those
 two.
 
-All paths below are relative to this package unless they start with `src/` (another package in this repo).
-Main node: [`src/mower_logic/mower_logic.cpp`](src/mower_logic/src/mower_logic/mower_logic.cpp),
-behaviours in [`src/mower_logic/behaviors/`](src/mower_logic/src/mower_logic/behaviors).
+Names in the text are repo-relative (`src/<package>/…`); the links resolve relative to this file.
+Main node: [`src/mower_logic/mower_logic.cpp`](src/mower_logic/mower_logic.cpp),
+behaviours in [`src/mower_logic/behaviors/`](src/mower_logic/behaviors).
 
 ---
 
@@ -21,36 +21,36 @@ behaviours in [`src/mower_logic/behaviors/`](src/mower_logic/src/mower_logic/beh
 An incoming action is **not** looked up in a global table. It is handed to whatever behaviour is running
 right now:
 
-- `xbot/action` (plain string) → [`mower_logic.cpp:1025`](src/mower_logic/src/mower_logic/mower_logic.cpp#L1025)
-  → `actionReceived` ([`:889`](src/mower_logic/src/mower_logic/mower_logic.cpp#L889)) →
-  `currentBehavior->handle_action(action->data)` ([`:901-903`](src/mower_logic/src/mower_logic/mower_logic.cpp#L901)).
+- `xbot/action` (plain string) → [`mower_logic.cpp:1025`](src/mower_logic/mower_logic.cpp#L1025)
+  → `actionReceived` ([`:889`](src/mower_logic/mower_logic.cpp#L889)) →
+  `currentBehavior->handle_action(action->data)` ([`:901-903`](src/mower_logic/mower_logic.cpp#L901)).
 - `xbot/action_ext` (`xbot_msgs/ActionData`, carries `parameters`) →
-  [`:1026`](src/mower_logic/src/mower_logic/mower_logic.cpp#L1026) → `actionExtReceived`
-  ([`:906`](src/mower_logic/src/mower_logic/mower_logic.cpp#L906)) →
+  [`:1026`](src/mower_logic/mower_logic.cpp#L1026) → `actionExtReceived`
+  ([`:906`](src/mower_logic/mower_logic.cpp#L906)) →
   `currentBehavior->handle_action(action->action_id, action->parameters)`
-  ([`:918-920`](src/mower_logic/src/mower_logic/mower_logic.cpp#L918)).
+  ([`:918-920`](src/mower_logic/mower_logic.cpp#L918)).
 
 Two ids are handled **before** dispatch, regardless of the running behaviour:
-`mower_logic/reset_emergency` ([`:907-911`](src/mower_logic/src/mower_logic/mower_logic.cpp#L907)) and
-`mower_logic/new_map` ([`:913-916`](src/mower_logic/src/mower_logic/mower_logic.cpp#L913)). Everything
+`mower_logic/reset_emergency` ([`:907-911`](src/mower_logic/mower_logic.cpp#L907)) and
+`mower_logic/new_map` ([`:913-916`](src/mower_logic/mower_logic.cpp#L913)). Everything
 else is silently dropped if it does not match the current behaviour's own
 `handle_action` — there is no error, no nack, no log line saying "unknown action".
 
 **Consequence for any external controller (the app, `botctrl`): publish an action only when
 `mower_logic/current_state` reports `state_name == "IDLE"`, or it is a no-op.**
 `mower_logic:idle/start_mowing` is handled only by `IdleBehavior`
-([`IdleBehavior.cpp:204-209`](src/mower_logic/src/mower_logic/behaviors/IdleBehavior.cpp#L204)); sent
+([`IdleBehavior.cpp:204-209`](src/mower_logic/behaviors/IdleBehavior.cpp#L204)); sent
 during `MOWING` it matches nothing in `MowingBehavior::handle_action` and disappears. That is why the
 T1 command path waits for `IDLE` first, and it is the single most important thing to get right when
 automating this robot.
 
 The behaviour pointer is a single global, `currentBehavior`, initialised to
-`&IdleBehavior::INSTANCE` ([`mower_logic.cpp:102`](src/mower_logic/src/mower_logic/mower_logic.cpp#L102))
+`&IdleBehavior::INSTANCE` ([`mower_logic.cpp:102`](src/mower_logic/mower_logic.cpp#L102))
 and swapped in the main loop: `start()` → `execute()` → `exit()` → assign the returned pointer
-([`:1211-1221`](src/mower_logic/src/mower_logic/mower_logic.cpp#L1211)). `execute()` blocks for the whole
+([`:1211-1221`](src/mower_logic/mower_logic.cpp#L1211)). `execute()` blocks for the whole
 behaviour; a behaviour returns the *next* one (or itself). If it ever returns `nullptr` while `ros::ok()`
 is still true, the node logs `null behavior - emergency mode`, latches an emergency and spins at 1 Hz
-([`:1222-1232`](src/mower_logic/src/mower_logic/mower_logic.cpp#L1222)).
+([`:1222-1232`](src/mower_logic/mower_logic.cpp#L1222)).
 
 ---
 
@@ -72,10 +72,10 @@ Declared in `CMakeLists.txt:168` (`mower_logic`), `:191` (`mag_calibration`), `:
 
 `Behavior` is the base class: `enter()` once, `execute()` blocking, `exit()` once, `reset()` to clear
 internal state, `abort()` to ask for a stop
-([`Behavior.h:144-184`](src/mower_logic/src/mower_logic/behaviors/Behavior.h#L144)).
+([`Behavior.h:144-184`](src/mower_logic/behaviors/Behavior.h#L144)).
 `needs_gps()` makes the supervisor stop that behaviour when GPS goes stale; `redirect_joystick()` decides
 whether `/joy_vel` is forwarded to `/logic_vel`
-([`Behavior.h:186-191`](src/mower_logic/src/mower_logic/behaviors/Behavior.h#L186)).
+([`Behavior.h:186-191`](src/mower_logic/behaviors/Behavior.h#L186)).
 
 | Class | `state_name()` | `get_state()` | `needs_gps()` | `redirect_joystick()` | action prefix |
 |---|---|---|---|---|---|
@@ -89,83 +89,83 @@ whether `/joy_vel` is forwarded to `/logic_vel`
 | `AreaRecordingBehavior` | `AREA_RECORDING` | `MANUAL` | no | **yes** | `mower_logic:area_recording` |
 | `DebugBehavior` | `DEBUG` | `AUTONOMOUS` | `gpsRequired` | no | `mower_logic:behavior` |
 
-Sources: `IDLE` [`IdleBehavior.cpp:40-42,188-190`](src/mower_logic/src/mower_logic/behaviors/IdleBehavior.cpp#L40);
-the two instances [`:37-38`](src/mower_logic/src/mower_logic/behaviors/IdleBehavior.cpp#L37);
-`MOWING`/`PAUSED` [`MowingBehavior.cpp:54-59`](src/mower_logic/src/mower_logic/behaviors/MowingBehavior.cpp#L54)
-and `needs_gps` [`:156-158`](src/mower_logic/src/mower_logic/behaviors/MowingBehavior.cpp#L156);
-`DOCKING` [`DockingBehavior.cpp:229-231,315-318`](src/mower_logic/src/mower_logic/behaviors/DockingBehavior.cpp#L229);
-`UNDOCKING` [`UndockingBehavior.cpp:37-39`](src/mower_logic/src/mower_logic/behaviors/UndockingBehavior.cpp#L37);
-perimeter names [`PerimeterDocking.cpp:78,144,219,370`](src/mower_logic/src/mower_logic/behaviors/PerimeterDocking.cpp#L78);
-`MANUAL` [`ManualBehavior.cpp:12-14,67-73`](src/mower_logic/src/mower_logic/behaviors/ManualBehavior.cpp#L12);
-`AREA_RECORDING` [`AreaRecordingBehavior.cpp:33-35,447-453`](src/mower_logic/src/mower_logic/behaviors/AreaRecordingBehavior.cpp#L33);
-`DEBUG` [`DebugBehavior.cpp:33-35,233,270-277`](src/mower_logic/src/mower_logic/behaviors/DebugBehavior.cpp#L33).
+Sources: `IDLE` [`IdleBehavior.cpp:40-42,188-190`](src/mower_logic/behaviors/IdleBehavior.cpp#L40);
+the two instances [`:37-38`](src/mower_logic/behaviors/IdleBehavior.cpp#L37);
+`MOWING`/`PAUSED` [`MowingBehavior.cpp:54-59`](src/mower_logic/behaviors/MowingBehavior.cpp#L54)
+and `needs_gps` [`:156-158`](src/mower_logic/behaviors/MowingBehavior.cpp#L156);
+`DOCKING` [`DockingBehavior.cpp:229-231,315-318`](src/mower_logic/behaviors/DockingBehavior.cpp#L229);
+`UNDOCKING` [`UndockingBehavior.cpp:37-39`](src/mower_logic/behaviors/UndockingBehavior.cpp#L37);
+perimeter names [`PerimeterDocking.cpp:78,144,219,370`](src/mower_logic/behaviors/PerimeterDocking.cpp#L78);
+`MANUAL` [`ManualBehavior.cpp:12-14,67-73`](src/mower_logic/behaviors/ManualBehavior.cpp#L12);
+`AREA_RECORDING` [`AreaRecordingBehavior.cpp:33-35,447-453`](src/mower_logic/behaviors/AreaRecordingBehavior.cpp#L33);
+`DEBUG` [`DebugBehavior.cpp:33-35,233,270-277`](src/mower_logic/behaviors/DebugBehavior.cpp#L33).
 
 What each one actually does, in one line each:
 
 - **`IDLE`** — the resting state. Calls `mower_map_service/get_mowing_areas` and
   `get_docking_point`; if either fails it hands over to `AREA_RECORDING`
-  ([`IdleBehavior.cpp:44-57`](src/mower_logic/src/mower_logic/behaviors/IdleBehavior.cpp#L44)). Otherwise
+  ([`IdleBehavior.cpp:44-57`](src/mower_logic/behaviors/IdleBehavior.cpp#L44)). Otherwise
   it loops at 25 Hz with the blade off and `stopMoving("idle")`
-  ([`:65-68`](src/mower_logic/src/mower_logic/behaviors/IdleBehavior.cpp#L65)) and turns GPS **off**
-  ([`:59`](src/mower_logic/src/mower_logic/behaviors/IdleBehavior.cpp#L59)). It leaves when
+  ([`:65-68`](src/mower_logic/behaviors/IdleBehavior.cpp#L65)) and turns GPS **off**
+  ([`:59`](src/mower_logic/behaviors/IdleBehavior.cpp#L59)). It leaves when
   `automatic_mode`/a semiautomatic task says go *and* the battery/motor/rain gates pass
-  ([`:80-87`](src/mower_logic/src/mower_logic/behaviors/IdleBehavior.cpp#L80)), or when something set
+  ([`:80-87`](src/mower_logic/behaviors/IdleBehavior.cpp#L80)), or when something set
   `manual_start_mowing` / `next_desired_mode`. If the robot is sitting on the charger
   (`v_charge > charger_min_voltage`) it first snaps its pose to the docking point and undocks
-  ([`:93-100`](src/mower_logic/src/mower_logic/behaviors/IdleBehavior.cpp#L93)); if it is already out, it
-  goes straight to `MOWING` ([`:102-104`](src/mower_logic/src/mower_logic/behaviors/IdleBehavior.cpp#L102)).
+  ([`:93-100`](src/mower_logic/behaviors/IdleBehavior.cpp#L93)); if it is already out, it
+  goes straight to `MOWING` ([`:102-104`](src/mower_logic/behaviors/IdleBehavior.cpp#L102)).
 - **`MOWING`** — plans and drives one mowing area at a time
-  ([`MowingBehavior.cpp:81-104`](src/mower_logic/src/mower_logic/behaviors/MowingBehavior.cpp#L81)).
+  ([`MowingBehavior.cpp:81-104`](src/mower_logic/behaviors/MowingBehavior.cpp#L81)).
   Coverage comes from `slic3r_coverage_planner/plan_path`; the angle is auto-detected from the area's
-  first long edge ([`:182-194`](src/mower_logic/src/mower_logic/behaviors/MowingBehavior.cpp#L182)) then
+  first long edge ([`:182-194`](src/mower_logic/behaviors/MowingBehavior.cpp#L182)) then
   refined by trying every 0.1 rad and picking the plan with the least total rotation
-  ([`:227-242`](src/mower_logic/src/mower_logic/behaviors/MowingBehavior.cpp#L227)). Each path segment is
+  ([`:227-242`](src/mower_logic/behaviors/MowingBehavior.cpp#L227)). Each path segment is
   sent to `/move_base_flex/exe_path` with controller `FTCPlanner`, 5° / 0.2 m tolerance
-  ([`:529-532`](src/mower_logic/src/mower_logic/behaviors/MowingBehavior.cpp#L529)). The blade is enabled
+  ([`:529-532`](src/mower_logic/behaviors/MowingBehavior.cpp#L529)). The blade is enabled
   only once the robot is on the mow segment, not on the way to it
-  ([`:519-520`](src/mower_logic/src/mower_logic/behaviors/MowingBehavior.cpp#L519)). When the area list is
+  ([`:519-520`](src/mower_logic/behaviors/MowingBehavior.cpp#L519)). When the area list is
   exhausted or planning fails, it goes to `DOCKING`
-  ([`:91`](src/mower_logic/src/mower_logic/behaviors/MowingBehavior.cpp#L91),
-  [`:112`](src/mower_logic/src/mower_logic/behaviors/MowingBehavior.cpp#L112)).
+  ([`:91`](src/mower_logic/behaviors/MowingBehavior.cpp#L91),
+  [`:112`](src/mower_logic/behaviors/MowingBehavior.cpp#L112)).
 - **`DOCKING`** — if `v_charge` already says we're on the charger it skips straight to
-  `IDLE (docked)` ([`DockingBehavior.cpp:235-239`](src/mower_logic/src/mower_logic/behaviors/DockingBehavior.cpp#L235)).
-  Otherwise: wait for good GPS ([`:241-244`](src/mower_logic/src/mower_logic/behaviors/DockingBehavior.cpp#L241)),
+  `IDLE (docked)` ([`DockingBehavior.cpp:235-239`](src/mower_logic/behaviors/DockingBehavior.cpp#L235)).
+  Otherwise: wait for good GPS ([`:241-244`](src/mower_logic/behaviors/DockingBehavior.cpp#L241)),
   drive to a point `docking_approach_distance` behind the dock, then creep along a 10-points-per-metre
-  line at 1° / 0.1 m ([`:94-134`](src/mower_logic/src/mower_logic/behaviors/DockingBehavior.cpp#L94)),
-  then switch GPS **off** ([`:266`](src/mower_logic/src/mower_logic/behaviors/DockingBehavior.cpp#L266))
+  line at 1° / 0.1 m ([`:94-134`](src/mower_logic/behaviors/DockingBehavior.cpp#L94)),
+  then switch GPS **off** ([`:266`](src/mower_logic/behaviors/DockingBehavior.cpp#L266))
   and drive `docking_distance` straight in
-  ([`:150`](src/mower_logic/src/mower_logic/behaviors/DockingBehavior.cpp#L150)). Failures retry up to
+  ([`:150`](src/mower_logic/behaviors/DockingBehavior.cpp#L150)). Failures retry up to
   `docking_retry_count`, and a failed *final* approach retries via `UNDOCKING` first
-  ([`:246-285`](src/mower_logic/src/mower_logic/behaviors/DockingBehavior.cpp#L246)). Success is decided by
+  ([`:246-285`](src/mower_logic/behaviors/DockingBehavior.cpp#L246)). Success is decided by
   the charger voltage crossing a **hard-coded 5.0 V** (`:190,204`), not by `charger_min_voltage`;
   `dock_station_at_home` (`cfg:14`) changes whether merely reaching the end pose counts as success
   (`:204-211`).
 - **`UNDOCKING`** — reverse out `undock_distance` in 3 poses (the FTC planner needs ≥3
-  [`:60`](src/mower_logic/src/mower_logic/behaviors/UndockingBehavior.cpp#L60)), then a second stage at
+  [`:60`](src/mower_logic/behaviors/UndockingBehavior.cpp#L60)), then a second stage at
   `undock_angle` — fixed, or randomised per attempt when `undock_fixed_angle` is false
-  ([`:69-83`](src/mower_logic/src/mower_logic/behaviors/UndockingBehavior.cpp#L69)) — with controller
-  `DockingFTCPlanner` ([`:103`](src/mower_logic/src/mower_logic/behaviors/UndockingBehavior.cpp#L103)).
+  ([`:69-83`](src/mower_logic/behaviors/UndockingBehavior.cpp#L69)) — with controller
+  `DockingFTCPlanner` ([`:103`](src/mower_logic/behaviors/UndockingBehavior.cpp#L103)).
   Then it waits for GPS and returns to whoever asked: `INSTANCE` → `MOWING`, `RETRY_INSTANCE` →
-  `DOCKING` ([`:34-35,126`](src/mower_logic/src/mower_logic/behaviors/UndockingBehavior.cpp#L34)).
+  `DOCKING` ([`:34-35,126`](src/mower_logic/behaviors/UndockingBehavior.cpp#L34)).
 - **`PERIMETER_*`** — the same dock/undock done by following the perimeter wire instead of dead reckoning.
   Gated by config: the search stage runs only if `perimeter_signal != 0`
-  ([`PerimeterDocking.cpp:74-75`](src/mower_logic/src/mower_logic/behaviors/PerimeterDocking.cpp#L74),
-  called at [`DockingBehavior.cpp:268`](src/mower_logic/src/mower_logic/behaviors/DockingBehavior.cpp#L268));
+  ([`PerimeterDocking.cpp:74-75`](src/mower_logic/behaviors/PerimeterDocking.cpp#L74),
+  called at [`DockingBehavior.cpp:268`](src/mower_logic/behaviors/DockingBehavior.cpp#L268));
   the perimeter undock additionally needs `undock_distance > 1.0`
-  ([`PerimeterDocking.cpp:140-141`](src/mower_logic/src/mower_logic/behaviors/PerimeterDocking.cpp#L140),
-  called at [`IdleBehavior.cpp:96`](src/mower_logic/src/mower_logic/behaviors/IdleBehavior.cpp#L96)). The
+  ([`PerimeterDocking.cpp:140-141`](src/mower_logic/behaviors/PerimeterDocking.cpp#L140),
+  called at [`IdleBehavior.cpp:96`](src/mower_logic/behaviors/IdleBehavior.cpp#L96)). The
   sign of `perimeter_signal` picks the follow direction and its magnitude the signal number
-  ([`PerimeterDocking.cpp:356-357`](src/mower_logic/src/mower_logic/behaviors/PerimeterDocking.cpp#L356)).
+  ([`PerimeterDocking.cpp:356-357`](src/mower_logic/behaviors/PerimeterDocking.cpp#L356)).
   Needs the wire receiver, so it is dead on the sim path.
 - **`MANUAL`** — GPS on, joystick forwarded, blade toggled by actions
-  ([`ManualBehavior.cpp:16-29,79-95`](src/mower_logic/src/mower_logic/behaviors/ManualBehavior.cpp#L16)).
+  ([`ManualBehavior.cpp:16-29,79-95`](src/mower_logic/behaviors/ManualBehavior.cpp#L16)).
 - **`AREA_RECORDING`** — map authoring. Forwards the joystick, and is driven both by actions and by
   latched-style topics `/record_dock`, `/record_polygon`, `/record_mowing`, `/record_navigation`,
   `/record_auto_point_collecting`, `/record_collect_point`
-  ([`AreaRecordingBehavior.cpp:145-156`](src/mower_logic/src/mower_logic/behaviors/AreaRecordingBehavior.cpp#L145)).
+  ([`AreaRecordingBehavior.cpp:145-156`](src/mower_logic/behaviors/AreaRecordingBehavior.cpp#L145)).
   Writes areas through `mower_map_service`.
 - **`DEBUG`** — drives an ellipse of its own choosing to exercise the planner
-  ([`DebugBehavior.cpp:37-60`](src/mower_logic/src/mower_logic/behaviors/DebugBehavior.cpp#L37)); entered
+  ([`DebugBehavior.cpp:37-60`](src/mower_logic/behaviors/DebugBehavior.cpp#L37)); entered
   from `IDLE` via `mower_logic:idle/start_debug`.
 
 ---
@@ -191,14 +191,14 @@ using a **prefix per behaviour**, so the id an external caller must send is
 | `mower_logic:area_recording/*` (12 ids) | `AreaRecordingBehavior.cpp:504-515` (`0x0340-0x034B`) | recording control |
 | `mower_logic:behavior/abort` | `DebugBehavior.cpp:267` (`0x03A0`) | stops `DEBUG` |
 
-The same behaviour also answers the legacy service `mower_service/high_level_control`
-([`mower_logic.cpp:1030`](src/mower_logic/src/mower_logic/mower_logic.cpp#L1030),
-handler [`:810-862`](src/mower_logic/src/mower_logic/mower_logic.cpp#L810)) with `COMMAND_HOME` /
+The node also answers the legacy service `mower_service/high_level_control`
+([`mower_logic.cpp:1030`](src/mower_logic/mower_logic.cpp#L1030),
+handler [`:810-862`](src/mower_logic/mower_logic.cpp#L810)) with `COMMAND_HOME` /
 `COMMAND_START` / `COMMAND_S1` / `COMMAND_S2` / `COMMAND_DELETE_MAPS` / `COMMAND_NEW_MAP` /
 `COMMAND_RESET_EMERGENCY`. `COMMAND_HOME` is `abort()` on the current behaviour — it does **not** mean
 "drive home". `COMMAND_DELETE_MAPS` and `COMMAND_NEW_MAP` are refused unless the state is `IDLE` or
-`AREA_RECORDING` ([`:836-842`](src/mower_logic/src/mower_logic/mower_logic.cpp#L836),
-[`handleNewMapAction:865-869`](src/mower_logic/src/mower_logic/mower_logic.cpp#L865)).
+`AREA_RECORDING` ([`:836-842`](src/mower_logic/mower_logic.cpp#L836),
+[`handleNewMapAction:865-869`](src/mower_logic/mower_logic.cpp#L865)).
 
 ---
 
@@ -208,7 +208,7 @@ handler [`:810-862`](src/mower_logic/src/mower_logic/mower_logic.cpp#L810)) with
 
 | Topic | Type | Rate / notes |
 |---|---|---|
-| `/logic_vel` | `geometry_msgs/Twist` | **the only motion output.** queue depth 1 (`:986`). Zero twist from `stopMoving()` (`:382-388`), joystick passthrough (`:928-942`), and the planner's own output never goes through here |
+| `/logic_vel` | `geometry_msgs/Twist` | **the only motion output.** queue depth 1 (`:986`). Zero twist from `stopMoving()` (`:382-388`), joystick passthrough (`:928-942`). It is one of four twist-mux inputs and the highest-priority one: `nav_vel` priority 10 / timeout 0.5 s, `antislip_vel` 50, `uss_vel` 70, `logic_vel` **100 / timeout 0.5 s** (`src/open_mower/params/twist_mux_topics.yaml:8-28`, loaded at `open_mower.launch:83`). The planner's own output arrives as `nav_vel`, so it never passes through this node — `mower_logic` overrides it by priority, not by being upstream |
 | `mower_logic/current_state` | `mower_msgs/HighLevelStatus` | latched, 1 Hz from `updateUI` (`:991`, `:424-459`, timer `:1199`). `state` packs the state in the low 5 bits and the sub-state at `SUBSTATE_SHIFT = 6` (`src/mower_msgs/msg/HighLevelStatus.msg:10`, `:450-451`) |
 | `mower_logic/mowing_path` | `nav_msgs/Path` | advertised at `:990` and **never published** by this package; only `src/mower_utils/src/planner_test.cpp:23` publishes it |
 
@@ -216,8 +216,6 @@ handler [`:810-862`](src/mower_logic/src/mower_logic/mower_logic.cpp#L810)) with
 `src/mower_simulation/src/mower_comms_sim.cpp:413`, `src/mower_logic/src/monitoring/monitoring.cpp:315`,
 `src/mower_comms/src/uss_slowdown.cpp:303`, `src/mower_comms/src/uss_slowdown_costmap.cpp:430`.
 Renaming it breaks the low-level board, the sim, the app dashboard and the ultrasonic layer at once.
-
-`/logic_vel` is wired into the mux by `src/open_mower/params/twist_mux_topics.yaml:26`.
 
 ### Subscribed
 
@@ -257,14 +255,14 @@ Renaming it breaks the low-level board, the sim, the app dashboard and the ultra
 ## Parameters
 
 `mower_logic` is a `dynamic_reconfigure` **server** on its private namespace
-([`mower_logic.cpp:983-984`](src/mower_logic/src/mower_logic/mower_logic.cpp#L983)); the 61 parameters and
+([`mower_logic.cpp:983-984`](src/mower_logic/mower_logic.cpp#L983)); the 61 parameters and
 their built-in defaults are declared in
 [`cfg/MowerLogic.cfg`](cfg/MowerLogic.cfg) and the launch file sets most of them from `OM_*` env vars
 (`src/open_mower/launch/open_mower.launch:23-76`).
 
 **This config is not private to this package.** Three other packages are clients of `/mower_logic`:
 
-- `monitoring` reads it to set sensor display limits (`src/monitoring/monitoring.cpp:308-309`);
+- `monitoring` reads it to set sensor display limits (`src/mower_logic/src/monitoring/monitoring.cpp:308-309`);
 - `src/mower_comms/src/mower_comms.cpp:1169` reads it **and writes it back** (`:976`) — it consumes
   `sensor_behavior` (`:427`), `emergency_input_config` (`:1084-1087`), `uss_input_config` (`:1132`),
   `charge_stop_balancer_temperature` (`:943`);
@@ -282,11 +280,11 @@ The parameters that change mowing behaviour, with the line that reads them:
 | `enable_mower` | `False` (`cfg:28`) | **hard kill on the blade**: `setMowerEnabledEx` forces `enabled = false` regardless of what a behaviour asked (`mower_logic.cpp:341-344`); also gates the mow-ESC error check (`:579`) and the blade-RPM check (`:607`) |
 | `mower_power_max` × `mower_power` | `0.5` × `0.75` (`cfg:62-63`) | duty cycle sent to the blade ESC (`mower_logic.cpp:346`) |
 | `manual_pause_mowing` | `False` (`cfg:29`) | forces a docking request at the next safety tick (`mower_logic.cpp:741-744`); set automatically when `rain_mode == 3` (`:785-789`) |
-| `battery_shutdown_soc` / `battery_shutdown_voltage` | `-1` (`cfg:37-38`) | immediate docking request (`:747-752`) |
-| `battery_low_soc` / `battery_low_voltage` | `-1` (`cfg:34-35`) | docking request, evaluated on the max voltage seen over a 20 s window (`:755-765`) |
+| `battery_shutdown_voltage` / `battery_shutdown_soc` | `-1` (`cfg:37-38`) | immediate docking request (`:747-752`) |
+| `battery_low_voltage` / `battery_low_soc` | `-1` (`cfg:34-35`) | docking request, evaluated on the max voltage seen over a 20 s window (`:755-765`) |
 | `motor_hot_temperature` / `motor_cold_temperature` | `75` / `50` (`cfg:56-57`) | hot → dock (`:767-770`); cold is the gate that lets `IDLE` start again (`IdleBehavior.cpp:84`) |
 | `rain_mode` / `rain_delay_minutes` / `rain_check_seconds` | `0` / `1` / `0` (`cfg:71-73`) | dock on rain; `2` also waits out the delay in `IDLE` (`IdleBehavior.cpp:76`); `3` disables automatic mode (`mower_logic.cpp:785-789`) |
-| `charge_start_soc` / `charge_start_voltage` | `-1` (`cfg:40-41`) | `IDLE` refuses to start mowing until the battery is above these (`IdleBehavior.cpp:81-82`) |
+| `charge_start_voltage` / `charge_start_soc` | `-1` (`cfg:40-41`) | `IDLE` refuses to start mowing until the battery is above these (`IdleBehavior.cpp:81-82`) |
 | `charger_min_voltage` | `0` (`cfg:48`) | "am I on the dock" test — decides undock-first (`IdleBehavior.cpp:93`), skip docking (`DockingBehavior.cpp:235`) and auto-clearing an emergency while docked (`mower_logic.cpp:507-511`) |
 | `docking_retry_count`, `docking_approach_distance`, `docking_distance`, `docking_extra_time`, `docking_redock` | `4` / `1.5` / `2` / `0` / `False` (`cfg:15-19`) | docking attempts and geometry (`DockingBehavior.cpp:252,276,97,150,192`; redock `IdleBehavior.cpp:116-119`) |
 | `undock_distance`, `undock_angled_distance`, `undock_angle`, `undock_fixed_angle`, `undock_use_curve` | `2` / `0` / `0` / `True` / `True` (`cfg:8-12`) | undock path (`UndockingBehavior.cpp:61,86,69-83,88`) |
@@ -304,8 +302,8 @@ The parameters that change mowing behaviour, with the line that reads them:
 ## The 0.5 Hz safety supervisor
 
 `checkSafety` runs on a timer every 0.5 s
-([`mower_logic.cpp:1198`](src/mower_logic/src/mower_logic/mower_logic.cpp#L1198),
-body [`:482-801`](src/mower_logic/src/mower_logic/mower_logic.cpp#L482)). It is not part of any behaviour
+([`mower_logic.cpp:1198`](src/mower_logic/mower_logic.cpp#L1198),
+body [`:482-801`](src/mower_logic/mower_logic.cpp#L482)). It is not part of any behaviour
 and cannot be paused. In order, it:
 
 1. mirrors `emergency` and `is_charging` from `/mower/status` into the status message (`:492-493`);
@@ -326,7 +324,7 @@ and cannot be paused. In order, it:
    `IDLE` (`:736-800`).
 
 `setEmergencyMode()` stops the blade and the robot **before** it even calls the service
-([`:393-398`](src/mower_logic/src/mower_logic/mower_logic.cpp#L393)) and retries the call 10 times at 1 Hz
+([`:393-398`](src/mower_logic/mower_logic.cpp#L393)) and retries the call 10 times at 1 Hz
 (`:408-417`). A duration argument makes the emergency self-clearing (`:404`).
 
 ---
@@ -403,14 +401,20 @@ Two consequences worth knowing before you automate a mowing run in sim:
   `DebugBehavior.cpp:289`). Change a prefix and the app keeps advertising the old id while the behaviour
   silently stops matching it.
 - **`MowerLogic.cfg` is a four-package interface** (see Parameters).
-- **`stopMoving()` is not a brake.** It publishes one zero twist on `/logic_vel`, which the mux treats as a
-  temporary override — the comment at `:381` says the duration comes from the twist-mux config. A
-  behaviour that stops publishing does not stop the robot through this path.
+- **`stopMoving()` is not a brake.** It publishes one zero twist on `/logic_vel`
+  ([`mower_logic.cpp:382-388`](src/mower_logic/mower_logic.cpp#L382)); the comment at `:381`
+  says it only temporarily overrides the autonomous commands, and the duration is the twist-mux timeout of
+  that input — **0.5 s** (`src/open_mower/params/twist_mux_topics.yaml:27`). A still-live `nav_vel` from the
+  planner (priority 10) takes over again as soon as `logic_vel` goes stale, which is why `IDLE` re-publishes
+  the stop at 25 Hz (`IdleBehavior.cpp:65-68`) and the supervisor re-sends it on each 0.5 s tick while GPS is
+  timed out (`mower_logic.cpp:692-694`). A behaviour that simply stops calling `stopMoving()` does not hold
+  the robot still.
 - **The mowing checkpoint is a file, not a topic.** `checkpoint()` writes `checkpoint.bag` into the
   process's working directory (`MowingBehavior.cpp:755`) and `restore_checkpoint()` reads it back
-  (`:779`). Under roslaunch that is `ROS_HOME` (normally `~/.ros`), so it survives restarts, is not in
-  the repo, and is not per-map: a checkpoint is only honoured if the SHA-256 digest of the planned poses
-  still matches (`:255-280`), otherwise the area restarts from the beginning.
+  (`:779`). No launch file in this repo sets `cwd=`, so under roslaunch that directory is the node
+  default — `ROS_HOME`, normally `~/.ros`. The checkpoint therefore survives restarts, lives outside the
+  repo, and is not per-map: it is honoured only if the SHA-256 digest of the planned poses still matches
+  (`:255-280`), otherwise the area restarts from the beginning.
 - **`MowingBehavior::INSTANCE` is a singleton with state that outlives the behaviour.** `reset()` clears
   the area list and bumps the angle increment (`:142-154`); `enter()` refills it from the map service only
   when it is empty (`:120-129`). `IdleBehavior` passes area names into it through `setMowingAreas`
@@ -437,9 +441,10 @@ Two consequences worth knowing before you automate a mowing run in sim:
   (`src/open_mower/launch/include/_teleop.launch:21`), so `/joy` may not exist at all. Is manual-mode
   joystick input actually live?
 - **`AreaRecordingBehavior` also subscribes `/joy`** (`:145`) — same question.
-- **Startup calls `mower_map_service/get_mowing_area` for a name that is not passed in** — the wait at
-  `:1118` only checks the service exists; the first real use is inside `MowingBehavior`. Does a map with
-  no area named in the map file make the first mow attempt fail rather than the startup?
+- **The startup gate at `mower_logic.cpp:1118` only checks that `mower_map_service/get_mowing_area`
+  exists** — the first real call passes an area name taken from the map (`MowingBehavior.cpp:166-171`).
+  What is the failure mode for a map whose areas have unexpected names: a failed first mow attempt, or a
+  silent skip to `DOCKING`?
 - **`sensor_behavior`, `uss_input_config` and `emergency_input_config` are declared in this package's
   config but only read by `mower_comms`.** Should they move to a config that belongs to the package that
   consumes them?
