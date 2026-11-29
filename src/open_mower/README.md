@@ -54,18 +54,22 @@ the graph (`team/acceptance/T1.0/runA_nodes_t60.txt`).
 
 ### `OM_TELEOP_ENABLED` — default `True` (`launch/open_mower.launch:14-16`)
 
-**Why it exists.** `_teleop.launch` starts `joy` and `joy_teleop` with `required="true"` in *both* of its
-gamepad branches (`_teleop.launch:3,8` when `OM_GAMEPAD=xbox360`, `:20,29` otherwise), and `joy_node`
-wants a device under `/dev/input` that a container will never have. What the switch actually buys was
-only settled by running it: with the switch **unset**, `joy_node` starts, logs
-`Couldn't open joystick /dev/input/js0. Will retry every second.` (`team/acceptance/T1.0/runB.log:273`),
-retries for the whole 170 s of the run and **never exits** — the stack stayed up the entire time
-(`team/acceptance/T1.0/run.md` §4). So the switch is *not* what makes the stack startable in a container.
-It buys three things: no node crash-looping forever on a device that will never exist — with
-`required="true"` sitting on top of it, which is what would take the whole stack down the moment it
-*did* exit; no hard `OM_GAMEPAD` dependency (below); and a graph that is provably identical to the
-product's when the switch is left alone. Whether `joy_node` exits rather than retrying on the real
-machine is an open question at the bottom of this page.
+**Why it exists — and what it is not.** `_teleop.launch` starts `joy` and `joy_teleop` with
+`required="true"` in *both* of its gamepad branches (`_teleop.launch:3,8` when `OM_GAMEPAD=xbox360`,
+`:20,29` otherwise), and `joy_node` wants a device under `/dev/input` that a container will never have.
+The claim that used to sit in this section — that `joy_node` exits without the device and, being
+`required`, takes roslaunch down with it — **was a misdiagnosis, and nobody had run it.** Run with the
+switch **unset**, `joy_node` starts, logs `Couldn't open joystick /dev/input/js0. Will retry every
+second.` (`team/acceptance/T1.0/runB.log:273`), retries for the whole 170 s of the run and **never
+exits**; the stack stayed up the entire time (`team/acceptance/T1.0/run.md` §4). The owner has since
+confirmed it retries on the real mower too. So `required="true"` on `joy_node` is a hazard that has never
+fired, and the headless acceptance path never needed this switch in order to come up.
+
+The switch is a **cleanliness and determinism** switch, not an unblocker. It buys three things: no node
+crash-looping forever on a device that will never exist; no hard `OM_GAMEPAD` dependency (below); and a
+graph that is provably identical to the product's when the switch is left alone. The history stays on the
+page deliberately: this is what an unrun mechanism claim looks like in a doc, and the acceptance run is
+what caught it.
 
 The switch is **opt-out**: unset or `True` keeps the robot exactly as it was; a test sets `False`.
 
@@ -98,7 +102,7 @@ The product graph has exactly four `required="true"` nodes:
 
 | node | where | how it dies |
 |---|---|---|
-| `joy` | `_teleop.launch:3` (xbox360) and `:20` (all other gamepads) | on a missing `/dev/input` device it does **not** die — it retries every second (`team/acceptance/T1.0/runB.log:273`). It is `required` anyway, so any other exit takes the stack with it |
+| `joy` | `_teleop.launch:3` (xbox360) and `:20` (all other gamepads) | on a missing `/dev/input` device it does **not** die — it retries every second, on the real mower as well as in a container (`team/acceptance/T1.0/runB.log:273`), so this `required` never fires the way this page once claimed |
 | `joy_teleop` | `_teleop.launch:8` / `:29` | same group as `joy` |
 | `move_base_flex` | `_move_base.launch:12` | costmap / planner params fail to load |
 | `xbot_positioning` | `_localization.launch:2` | EKF node exits at start-up |
@@ -137,7 +141,9 @@ physical gamepad and nothing else.
 ## Runs in simulation?
 
 **Yes — this is the headless acceptance path**: `OM_HW_SIMULATION=True OM_TELEOP_ENABLED=False roslaunch
-open_mower open_mower.launch`. It starts no rviz (rviz appears only in `sim_mower_logic.launch:13`,
+open_mower open_mower.launch`. `OM_HW_SIMULATION` is what makes it run without a board; the teleop
+switch only keeps a gamepad node out of the graph (see above). It starts no rviz (rviz appears only in
+`sim_mower_logic.launch:13`,
 `sim_navigation.launch:9`, `test_playback.launch:8`, `remote_rviz.launch:2` and
 `uss_slowdown_sim.launch:103`). What is stubbed: the low-level board is the `mower_comms_sim`
 executable, on the graph as `/mower_comms` (see above), and GPS is absent, so pose is dead reckoning
@@ -226,13 +232,6 @@ from `/imu/data_raw` + `/mower/measured_vel` through `xbot_positioning`. Measure
   (`team/acceptance/T1.0/run.md` §5.1).
 - `striga-container/striga.env:255` sets `OM_MQTT_PORT="11883"` while the broker this project runs
   listens on `1883`. Which one is right on the real machine is unresolved.
-- **Does `joy_node` ever actually exit over a missing device?** The premise behind the
-  `OM_TELEOP_ENABLED` switch was that it exits and, being `required`, takes the stack down. In the
-  container it did not: it retried `/dev/input/js0` every second for the whole 170 s of the run and was
-  only stopped by roslaunch's own shutdown (`team/acceptance/T1.0/runB.log:273` and `run.md` §4, §5.5).
-  On the real machine a missing gamepad may be a reason to stop the robot, in which case
-  `required="true"` there is deliberate. Unresolved — settling it needs the owner's hardware, not a
-  container.
 - `gamepad_and_gps.launch:8-19` duplicates the `joy` / `joy_teleop` block that `_teleop.launch` already
   owns. It has already drifted (it uses `teleop_twist_joy` unconditionally). Should it include
   `_teleop.launch` instead?
