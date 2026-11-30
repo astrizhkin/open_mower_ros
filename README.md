@@ -1,100 +1,105 @@
-## I am available for hire
-Hello! With a background in software engineering, embedded programming, hardware design, and robotics, I'm on the lookout for new challenges.
-If you're in search of someone with my skills, let's team up and create something amazing! https://x-tech.online/
+# open_mower_ros
 
-# ROS Workspace
+The ROS 1 (Noetic) workspace for the Striga mower: the behaviour machine, the low-level board drivers,
+the localisation and planning stack, and the MQTT bridge the phone app talks to. This is a fork of
+[ClemensElflein/open_mower_ros](https://github.com/ClemensElflein/open_mower_ros); the license at the
+bottom is upstream's and still applies.
 
-[![Build](https://github.com/ClemensElflein/open_mower_ros/actions/workflows/build-image.yaml/badge.svg)](https://github.com/ClemensElflein/open_mower_ros/actions/workflows/build-image.yaml)
+**The product is not this repo.** Six checkouts sit side by side under `striga/src/` and the seams between
+them are not enforced by any code. Before changing anything that crosses a boundary, read the seam table
+below and [MQTT.md](MQTT.md).
 
-This folder is the ROS workspace, which should be used to build the OpenMower ROS software.
-This repository contains the ROS package for controlling the OpenMower.
-
-There are references to other repositories (libraries) needed to build the software. This way, we can track the exact version of the packages used in each release to ensure package compatibility.
-Currently, the following repositories are included:
-
-- **slic3r_coverage_planner**: A coverage planner based on the Slic3r software for 3d printers. This is used to plan the mowing path.
-- **teb_local_planner**: The local planner which allows the robot to avoid obstacles and follow the global path using kinematic constraints.
-- **xesc_ros**: The ROS interface for the xESC motor controllers.
-
-## Getting started
-
-### Running on your machine
-
-OpenMower requires ROS Noetic. ([installation instruction](http://wiki.ros.org/noetic/Installation)) There is no distributed release package yet, for development and test purpose it's best to build the workspace on your own.
-
-By default, OpenMower is supposed to run on an ARM-based Raspberry boards: https://x-tech.online/2022/01/installing-ros-noetic-on-a-headless-raspberry-pi-4-with-ubuntu-20-04/
-
-#### Fetch Dependencies
-Before building, you need to fetch this project's dependencies. The best way to do this is by using rosdep:
-
-```bash
-sudo apt install python3-rosdep
-sudo rosdep init
+```
+        phone / browser
+              │  MQTT (BSON, port 1883 · 9001 ws)   websocket 9002 (joystick)
+              ▼
+   ┌─────────────────────────────  this repo: open_mower_ros  ─────────────────────────────┐
+   │  OpenMowerApp  ⇄  xbot_monitoring  →  mower_logic  →  move_base_flex / FTCPlanner      │
+   │                        │                   │                                          │
+   │                        │  ROS topics       │  mower_service/* , /logic_vel             │
+   │                        ▼                   ▼                                          │
+   │                  monitoring          mower_comms  ⇄ serial/CAN ⇄  ESCs · GPS · sensors│
+   │                        │                                                          ▲   │
+   │  xbot_driver_gps ── NemaTode (cloned at build time, pinned SHA)                   │   │
+   └───────────────────────────────────────────────────────────────────────────────────┼───┘
+              ▲                                                          striga_cli tools
+              │  stages a Pi OS image → builds this repo into the runtime image
+        striga-os_rpi-gen  ·  container_image  (Gitea Actions, arm64 runner)
 ```
 
-Run in the repository's root:
+## The six repos and their seams
+
+| Repo | Forge | Seam with this repo | Enforced by |
+|---|---|---|---|
+| `open_mower_ros` (here) | GitHub | — | catkin at build time; nothing at runtime |
+| `OpenMowerApp` | GitHub | **MQTT**, both directions: it subscribes to `actions/bson`, `map/bson`, `map_overlay/bson`, `robot_state/bson`, `sensor_infos/bson`, `parameterState/bson`, `sensors/+/bson` (`OpenMowerApp/lib/io/mqtt_connection.dart:306-312`) and publishes `action` / `actionJson` (`OpenMowerApp/lib/controllers/remote_controller.dart:130,:139`). Live joystick is a websocket to `xbot_remote` on 9002 (`remote_controller.dart:103` → `src/lib/xbot_remote/src/xbot_remote.cpp:69-70`) | **nothing** — see [MQTT.md](MQTT.md) |
+| `striga_cli` | Gitea | Out-of-band against the **electronics**, not against ROS: `ros/ ublox/ ebyte-e22/ odrive/ vesc/ sensorboard/`, each with its own `requirements.txt`. `botctrl` (the acceptance harness) is destined to be redistributed here; until then it drives this repo over MQTT and `roslaunch` | nothing |
+| `container_image` | Gitea | Builds this repo into the runtime image: a Gitea Action on an arm64 runner checks out a named GitHub ref of this repo and builds `docker/Dockerfile.proxy` | a human pressing `workflow_dispatch` — there is no CI on push |
+| `striga-os_rpi-gen` | Gitea | Stages the Raspberry Pi OS image that runs the containers, including the broker and this repo's runtime: `stage-striga/40-striga/files/home_ros/docker-compose.yaml:2-12` (mosquitto 1883/9001), `:37-75` (the ROS container, host network, `env_file: ./striga.env`) | the image build |
+| `NemaTode` | GitHub | **Not a module — a build-time dependency.** `src/lib/xbot_driver_gps/CMakeLists.txt:37-44` clones `https://github.com/astrizhkin/NemaTode` at pinned `GIT_TAG 66cc95850cda40b4a29e513ba455848217cc900b` via `ExternalProject_Add`. A clean build therefore needs network access to GitHub, and bumping that SHA is a source change, not a dependency bump | CMake |
+
+Two consequences people get bitten by:
+
+- **A topic name or payload key is a public interface with no compiler behind it.** Renaming
+  `robot_state`, `actions`, `sensors/<id>/bson`, `actionJson` or a `robot_state` field breaks the app and
+  the test harness silently. [MQTT.md](MQTT.md) lists what each rename costs.
+- **The release image is not built here and not built on push.** It is a manual `workflow_dispatch` in
+  `container_image` that pins a GitHub ref of this repo. "The pipeline is green" is never available as
+  evidence in this project.
+
+## In-tree documentation
+
+Docs live next to the code they describe — there is no `docs/` tree.
+
+| Page | Covers |
+|---|---|
+| [MQTT.md](MQTT.md) | the broker contract: every topic, encoding, QoS, retain, producer and consumer, and what breaks on a rename |
+| [`src/open_mower/README.md`](src/open_mower/README.md) | the launch tree: what starts what, the `OM_*` environment, the two switches, `required="true"` kill semantics |
+| [`src/mower_logic/README.md`](src/mower_logic/README.md) | the behaviour machine: states, action ids, the 0.5 s safety supervisor, startup gates, parameters |
+
+The last two pages land from `task/T1.0-teleop-switch` and `task/D-mower_logic-doc`; on a checkout of
+`HW_0.1.X_ROS2` alone they are not present yet. The remaining packages are documented one task at a time;
+a package without a page has no page yet, which is itself information.
+
+## Running it
+
+ROS Noetic, then a normal catkin workspace:
 
 ```bash
-
-rosdep update
 rosdep install --from-paths src --ignore-src --default-yes
+catkin_make                   # what the release image runs: docker/Dockerfile.proxy:57,:101
+source devel/setup.bash       # xbot_driver_gps clones NemaTode during this build
 ```
 
-#### Build workspace
+Configuration is a wall of `OM_*` environment variables read by the launch files with `$(env …)` and
+`$(optenv …)`. The upstream example is **`config/mower_config.sh.example` at the repository root** (it is
+also described by `config/mower_config.schema.json`). Note that
+`src/open_mower/config/mower_config.sh.example` is a one-line deprecation pointer, not a configuration
+file — the upstream instructions that copy *that* path produce an empty config.
 
-Just build as any other ROS workspace: `catkin_make`
-Once it's done, another step is to source workspace env vars:
-```bash
-source devel/setup.bash
-```
-
-#### Launch OpenMower
-
-OpenMower ROS package is distributed with [roslaunch](http://wiki.ros.org/roslaunch) launch files.
-There are few in: `src/open_mower/open_mower/launch`, however the `open_mower.launch` runs everything needed to mow.
-
-```bash
-roslaunch open_mower open_mower.launch
-```
-
-Before you launch `open_mower` package, env vars with configuration have to be set.
+In this project the environment lives in `striga-container/striga.env` and the stack runs in a container
+(`striga-container/docker-compose.yaml`, host network, `ROS_HOME=/data/ros`). Start it with the launch
+file that matches the hardware:
 
 ```bash
-cp src/open_mower/config/mower_config.sh.example mower_config.sh
-source mower_config.sh # it's expected to adjust the file
+roslaunch open_mower open_mower.launch                    # real board
+OM_HW_SIMULATION=True roslaunch open_mower open_mower.launch   # no hardware needed
 ```
 
-### Running in a container
+`$(env …)` **aborts the launch** if the variable is unset, so a missing variable is a hard failure, not a
+default. `docker run --env-file` does not strip quotes from values, which produces a different, quieter
+failure — see the environment section of [`src/open_mower/README.md`](src/open_mower/README.md).
 
-TBD (no automated image build yet)
+## Contribution notes
 
-## Contribution
+- Build with any IDE that can drive CMake; the workspace is a plain catkin workspace.
+- Known upstream rough edge, still true here: if a map has no docking point, the approach to it fails —
+  `mower_logic` handles it by falling into `AREA_RECORDING` (`src/mower_logic/src/mower_logic/behaviors/IdleBehavior.cpp:52-57`),
+  but the planner is not checked before the attempt starts.
 
-### How to Build Using CLion IDE
-
-First, launch CLion in a sourced environment. For this I use the following bash file:
-
-```bash
-#!/bin/zsh
-
-source <your_absolute_path_to_repository>/devel/setup.zsh
-
-# You can find this path in the Jetbrains Toolbox
-nohup <your_absolute_path_to_clion>/clion.sh >/dev/null 2>&1 &
-```
-
-
-Then, open the `src` directory. CLion will prompt with the following screen:
-
-![CLion CMake Settings](./img/clion_cmake_settings.png)
-
-Copy the settings for **Build directory** and **CMake options**. Everything else can stay the same. This is all you need!
-
-# Notes / ToDos
-- For local navigation, I have tried to use the teb_local_planner. Unfortunately, it seems that (at least for me) the noetic version is VERY broken. Therefore I added the current melodic dev version as git submodule to this repo. It seems to work fine with ROS noetic and this setup here.
-- If the map has no docking point set, planning crashes as soon as we try to approach the docking point. TODO: check, before even starting to mow.
-# License
+## License
 
 <a rel="license" href="http://creativecommons.org/licenses/by-nc-sa/4.0/"><img alt="Creative Commons License" style="border-width:0" src="https://i.creativecommons.org/l/by-nc-sa/4.0/88x31.png" /></a><br />This work is licensed under a <a rel="license" href="http://creativecommons.org/licenses/by-nc-sa/4.0/">Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International License</a>.
 
-Feel free to use the design in your private/educational projects, but don't try to sell the design or products based on it without getting my consent first. The idea here is to share knowledge, not to enable others to simply sell my work. Thank you for understanding.
+Feel free to use the design in your private/educational projects, but don't try to sell the design or
+products based on it without getting the upstream author's consent first.
