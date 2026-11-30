@@ -152,6 +152,10 @@ from `/imu/data_raw` + `/mower/measured_vel` through `xbot_positioning`. Measure
 
 ## Environment variables read by the product graph
 
+This table is the **summary for the product graph only**. The include-by-include matrix, the full census across all
+24 launch files, and the variables that name files rather than hold values are owned by
+[the launch-tree page](launch/README.md) — read that before changing a switch, and do not extend this table.
+
 `$(env X)` with no default **aborts roslaunch before a single node starts** when `X` is unset.
 
 | variable | default | read at | effect |
