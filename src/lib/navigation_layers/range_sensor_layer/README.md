@@ -1,5 +1,300 @@
-# Decay option
+# range_sensor_layer — ultrasonic occupancy, and the costmap that only the slowdown node reads
 
-- use_decay : Allow the layer to use a decay on the pixel marked. By default set at false.
-- pixel_decay : Time decay in seconds. By default set at 10.0.
+**Tier: contract.** This is the upstream `range_sensor_layer` plugin, forked and materially modified: three
+parameters added, the probability prior changed, the decay bookkeeping re-keyed, and the merge direction made
+configurable. It is a `costmap_2d` plugin, so in ROS 2 it becomes a Nav2 costmap-plugin rewrite rather than a
+translation. The page keeps the upstream note on the decay option
+([Stale and current upstream content](#stale-and-current-upstream-content)).
 
+## Where it runs — and where it deliberately does not
+
+| costmap | plugin list | this layer |
+|---|---|---|
+| `local_costmap` | [`local_costmap_params.yaml:24`](../../../open_mower/params/local_costmap_params.yaml#L24) | **commented out**, with the reason written down: *"the ultrasonic range_sensor_layer is NOT a plugin here on purpose — US occupancy runs in the standalone uss_costmap node … so it never reaches the planner's local costmap"* ([`:20-23`](../../../open_mower/params/local_costmap_params.yaml#L20)) |
+| `global_costmap` | [`global_costmap_params.yaml:13`](../../../open_mower/params/global_costmap_params.yaml#L13) | **commented out** |
+| `uss_costmap` (standalone) | [`uss_costmap_params.yaml:38`](../../../open_mower/params/uss_costmap_params.yaml#L38) | **the only live instance** |
+
+The standalone node is a plain `costmap_2d::costmap_2d_node` launched separately
+([`_move_base.launch:33-35`](../../../open_mower/launch/include/_move_base.launch#L33)), with the yaml loaded
+under `ns="costmap"`. Its own header comment states the intent: *"It is intentionally NOT part of move_base's
+local/global costmaps, so the (noisy) US occupancy never influences the navigation stack"*
+([`uss_costmap_params.yaml:5-6`](../../../open_mower/params/uss_costmap_params.yaml#L5)).
+
+The commented-out `uss_layer:` block in
+[`costmap_common_params.yaml:15-23`](../../../open_mower/params/costmap_common_params.yaml#L15) — including
+`topics: ["/mower/uss"]` — is therefore **inert**: no costmap instantiates a layer by that name.
+
+## So what does the ultrasonic stack actually do to the mower?
+
+This is the question nobody had written down, and the answer is that **the layer does not slow the mower at
+all**. One chain, not two competing ones:
+
+```
+mower_comms ──/mower/uss (sensor_msgs/Range)──> uss_costmap node ──> range_sensor_layer
+                                                          │ publishes /uss_costmap/costmap/costmap
+                                                          │           /uss_costmap/costmap/footprint
+                                                          ▼
+                                       uss_slowdown_costmap ──/uss_vel──> twist_mux (priority 70)
+```
+
+- The slowdown node subscribes to the **grid** and the **footprint** the costmap publishes, plus
+  `measured_vel`, `nav_vel` and `/mower_logic/current_state`
+  ([`uss_slowdown_costmap.cpp:426-430`](../../../mower_comms/src/uss_slowdown_costmap.cpp#L426)), with
+  `grid_topic` defaulting to `/uss_costmap/costmap/costmap`
+  ([`:408`](../../../mower_comms/src/uss_slowdown_costmap.cpp#L408)).
+- Its shipped tuning is `ttc_threshold: 0.8`, `stop_distance: 0.15`, `min_speed: 0.05`
+  ([`_comms.launch:28-32`](../../../open_mower/launch/include/_comms.launch#L28)); the code defaults differ
+  (`ttc_threshold` 1.0, `stop_distance` 0.30, [`:384-388`](../../../mower_comms/src/uss_slowdown_costmap.cpp#L384)).
+- **Therefore every tuning change to this layer changes the hard-stop behaviour**, even though the layer never
+  reaches a planner. Grid resolution, the trust profiles and the merge direction are slowdown inputs.
+- The older raw-range node `uss_slowdown` is **commented out**
+  ([`_comms.launch:33-44`](../../../open_mower/launch/include/_comms.launch#L33)), and the
+  `uss_slowdown_use_costmap` switch its comment advertises **does not exist**: no `<arg>` is declared and
+  `$(arg uss_slowdown_use_costmap, default=true)` is not a valid roslaunch form. Both nodes publish `/uss_vel`
+  at twist_mux priority 70, so if the comment were ever taken literally and both were started, they would
+  fight at the same priority.
+
+As this repo ships it — a launch file here is not authoritative for a deployed machine; `PARAMS_PATH` plus
+`OM_EXT_COMMS_PARAMS` can change what `mower_comms` loads
+([`_comms.launch:10`](../../../open_mower/launch/include/_comms.launch#L10)). To settle what a given robot
+does, list the running nodes and check whether `uss_slowdown` or `uss_slowdown_costmap` is among them.
+
+## The input contract
+
+`sensor_msgs/Range`, one topic per sensor or several on one topic — the layer subscribes to every name in the
+`topics` list with the same callback ([`src/range_sensor_layer.cpp:90-120`](src/range_sensor_layer.cpp#L90)).
+Shipped: `topics: ["/mower/uss"]` ([`uss_costmap_params.yaml:40`](../../../open_mower/params/uss_costmap_params.yaml#L40)).
+`mower_comms` publishes it with `header.frame_id` naming the sensor link — the STRIGA URDF defines
+`uss_0 … uss_4`
+([`urdf.xml`](../../../open_mower/params/hardware_specific/STRIGA/urdf.xml)).
+
+Three fields of the message are load-bearing, and the layer reads all of them:
+
+- **`field_of_view`** sets the cone half-angle: `max_angle_ = field_of_view / 2`
+  ([`:314`](src/range_sensor_layer.cpp#L314)). It is taken per message, so a mixed fleet of sensors with
+  different FOVs is fine — but `max_angle_` is a **member**, so the last message processed in a cycle decides
+  the cone for the whole cycle.
+- **`min_range` / `max_range`** select the handler: `min == max` is treated as a fixed-distance ranger and only
+  ±Inf are valid ([`:262-293`](src/range_sensor_layer.cpp#L262)); otherwise out-of-range readings are
+  **silently dropped** ([`:297-301`](src/range_sensor_layer.cpp#L297)).
+- **`header.frame_id`** must be transformable to the costmap's global frame at the message stamp, within
+  `transform_tolerance_`; otherwise the reading is dropped with a throttled error
+  ([`:320-331`](src/range_sensor_layer.cpp#L320)).
+
+## The plugin ABI — the migration surface
+
+Derives from **`costmap_2d::CostmapLayer`**, exported as `costmap_2d::Layer`
+([`costmap_plugins.xml:2`](costmap_plugins.xml#L2), [`package.xml:28`](package.xml#L28),
+[`PLUGINLIB_EXPORT_CLASS` at `:15`](src/range_sensor_layer.cpp#L15)). Same two-phase contract as the sibling
+[`contact_sensor_layer`](../contact_sensor_layer/README.md): `onInitialize` → per-update `updateBounds`
+(drains the message buffer into the layer's **own** grid, widens the shared window) → `updateCosts` (merges
+into the master, in plugin-list order). `default_value_ = to_cost(0.5)`
+([`:39`](src/range_sensor_layer.cpp#L39)) — the neutral probability, not free space.
+
+**The merge direction is the fork's most important change**, and it is a plain parameter, not a `.cfg` one:
+
+```cpp
+nh.param("allow_clearing", allow_clearing_, false);   // :59
+```
+
+The comment at [`:582-594`](src/range_sensor_layer.cpp#L582) states both behaviours:
+
+- **`false` (default, legacy): one-way.** Only `NO_INFORMATION` cells are filled and costs are raised; a strong
+  clear signal cannot lower a master cell. Safe in a multi-layer costmap, because the static layer rewrites
+  the master region every cycle.
+- **`true`: authoritative.** A strong occupied signal raises the cell to `LETHAL_OBSTACLE` and a strong clear
+  signal lowers it to `FREE_SPACE`. **Required when this layer is the sole layer of its costmap** — as it is in
+  `uss_costmap`, where nothing else ever rewrites the master grid, so a raise-only merge would keep every
+  marked cell lethal forever and decay could never clear the published map.
+  The shipped config sets `allow_clearing: true` and says why
+  ([`uss_costmap_params.yaml:69-74`](../../../open_mower/params/uss_costmap_params.yaml#L69)).
+- Cells in the band `[clear_threshold, mark_threshold]` are left untouched either way
+  ([`:612`](src/range_sensor_layer.cpp#L612)).
+
+`current_` works the same as in the sibling: `no_readings_timeout` exceeded with no buffered readings sets the
+layer not-current, which makes the whole costmap report not-current
+([`:557-569`](src/range_sensor_layer.cpp#L557)). Shipped `no_readings_timeout: 1.0`
+([`uss_costmap_params.yaml:42`](../../../open_mower/params/uss_costmap_params.yaml#L42)).
+
+## The parameter surface — 14 in the `.cfg`, 6 outside it
+
+Server namespace: `"~/" + name_` ([`:34`](src/range_sensor_layer.cpp#L34)) → for the shipped instance,
+`/uss_costmap/costmap/uss_layer/`. **Nothing in this repository spawns or changes these at runtime** — there
+is no `dynamic_reconfigure` spawner in the launch tree; values arrive only from the yaml at startup.
+
+**Fourteen in [`cfg/RangeSensorLayer.cfg`](cfg/RangeSensorLayer.cfg)** (`.cfg` default → shipped where
+different, from [`uss_costmap_params.yaml:39-74`](../../../open_mower/params/uss_costmap_params.yaml#L39)):
+
+| parameter | default | shipped | effect |
+|---|---|---|---|
+| `enabled` | `True` | — | `updateCosts` returns early when false ([`:574-576`](src/range_sensor_layer.cpp#L574)) |
+| `phi` | `1.2` | — | the near/far crossover distance of the `delta()` trust ramp ([`:150-153`](src/range_sensor_layer.cpp#L150)). The `.cfg` description calls it *"Phi value (sensor 50% trust zone), m"* — the unit is right, but the same name is used for a **distance** in the sensor model and for an **angle** in `gamma()`; see [Naming and small defects](#naming-and-small-defects). |
+| `gamma_exp` | `2.0` | **`1.5`** | exponent of the **marking** angular profile: `1 - (|theta|/max_angle)^exp` ([`:134-148,176`](src/range_sensor_layer.cpp#L134)) |
+| `gamma_exp_clear` | `2.5` | **`3.0`** | exponent of the **clearing** profile, used for free space ahead of the reading ([`:177`](src/range_sensor_layer.cpp#L177)) — **see the contradiction below** |
+| `delta_slope` | `2.0` | — | sharpness of the near/far transition around `phi` (`tanh`); *"stock=2"* ([`:12,152`](cfg/RangeSensorLayer.cfg#L12)) |
+| `inflate_cone` | `1` | — | fraction of the sensor triangle to update; `< 1.0` enables the barycentric test ([`:419-429`](src/range_sensor_layer.cpp#L419)) |
+| `no_readings_timeout` | `0.0` | **`1.0`** | seconds before the layer declares itself not-current |
+| `clear_threshold` | `0.2` | **`0.60`** | probability below which a cell is treated as free in the merge ([`:580,607`](src/range_sensor_layer.cpp#L580)) |
+| `mark_threshold` | `0.8` | **`0.90`** | probability above which a cell is treated as occupied |
+| `min_obstacle_thickness` | `0.1` | **`0.2`** | floor on the obstacle band thickness; also floored at the map resolution in code ([`:219`](src/range_sensor_layer.cpp#L219)) |
+| `obstacle_center_offset` | `0.0` | **`0.35`** | shifts the band centre by a fraction of its thickness: `-0.5` toward the sensor, `+0.5` away ([`:185-188`](src/range_sensor_layer.cpp#L185)) |
+| `clear_on_max_reading` | `False` | `false` | a max-range (or `+Inf`) reading clears the cone ([`:283-307`](src/range_sensor_layer.cpp#L283)) |
+| `use_decay` | `False` | **`false`** | enables `marked_point_history_` bookkeeping and `removeOutdatedReadings()` ([`:441-470,506-523`](src/range_sensor_layer.cpp#L441)) |
+| `pixel_decay` | `10.0` | **`2.0`** | seconds a marked cell survives once it stops being marked |
+
+**Six that are not in the `.cfg`** — read once at `onInitialize`, invisible to `rqt_reconfigure`:
+
+| parameter | default | shipped |
+|---|---|---|
+| `topics` | hard-coded list containing `/sonar`, built from an **inline XML string** ([`:46-49`](src/range_sensor_layer.cpp#L46)) | `["/mower/uss"]` |
+| `ns` | empty | — |
+| `input_sensor_type` | `"ALL"` (`VARIABLE` \| `FIXED` \| `ALL`; an unrecognised value logs an error and leaves the callback unset) ([`:54-74,103-114`](src/range_sensor_layer.cpp#L54)) | `ALL` |
+| `debug_publisher` | `false` | **`true`** — the layer publishes **its own grid** as a `Costmap2DPublisher` under its namespace ([`:128-130,624-626`](src/range_sensor_layer.cpp#L128)), in addition to the costmap node's own publish |
+| `allow_clearing` | `false` | **`true`** |
+| `transform_tolerance_` | `0.3` | not set — **the parameter name has a trailing underscore** ([`:60`](src/range_sensor_layer.cpp#L60)); `transform_tolerance` is silently ignored |
+
+## The shipped tuning contradicts its own tuning note
+
+[`uss_costmap_params.yaml:49-60`](../../../open_mower/params/uss_costmap_params.yaml#L49) records a sweep on
+real US geometry and concludes, verbatim:
+
+> *"So: stock mark profile, clear 2.5 (slightly flatter than stock, fewer near-miss frames, wall distance
+> preserved)."* — and, for 3.0: *"clear 3.0 -> catastrophic (footprint ringed by phantoms, 100% hard-stop
+> frames)"*
+
+The values the same file then sets are
+[`gamma_exp: 1.5`](../../../open_mower/params/uss_costmap_params.yaml#L61) (not the stock 2.0 the note
+recommends) and
+[`gamma_exp_clear: 3.0`](../../../open_mower/params/uss_costmap_params.yaml#L62) — **the value the note says is
+catastrophic**. The note also describes fill+decay as the operating mode
+([`:63-66`](../../../open_mower/params/uss_costmap_params.yaml#L63)) while `use_decay: false`
+([`:67`](../../../open_mower/params/uss_costmap_params.yaml#L67)) disables it.
+
+This is a live configuration file, not a comment on dead code: `uss_costmap` runs with it
+([`_move_base.launch:33-35`](../../../open_mower/launch/include/_move_base.launch#L33)), and the grid it
+publishes is what `uss_slowdown_costmap` brakes on. **Whether the robot is actually behaving badly is not
+verifiable from this repository** — the sweep numbers come from bags, and the phantom-wall symptom depends on
+sensor geometry. What is verifiable is that the file argues against the values it sets, so nobody should read
+that block as documentation of the current state.
+
+## The model, in the terms the code uses
+
+For a cell at polar coordinates `(phi, theta)` from the sensor origin, relative to the boresight
+([`sensor_model:168-206`](src/range_sensor_layer.cpp#L168)):
+
+- `delta(phi)` is a `tanh` ramp centred on `phi_v_` with slope `delta_slope_` — near cells trusted, far cells
+  not ([`:150-153`](src/range_sensor_layer.cpp#L150)).
+- `gamma(theta, exp)` is the angular trust, zero beyond `max_angle_`
+  ([`:134-148`](src/range_sensor_layer.cpp#L134)). Two profiles: `lbda_mark` with `gamma_exp`, `lbda_clear`
+  with `gamma_exp_clear`.
+- The obstacle band has thickness `max(2·resolution·r, min_obstacle_thickness)` centred at
+  `r + obstacle_center_offset · thickness` ([`:179-188`](src/range_sensor_layer.cpp#L179)).
+- Four radial regions: free space ahead, a quadratic ramp, the band (marking), and beyond the band the neutral
+  `0.5` ([`:190-205`](src/range_sensor_layer.cpp#L190)).
+- The cell is then updated as an occupancy probability against its **existing cost as a prior**
+  ([`update_cell:472-525`](src/range_sensor_layer.cpp#L472)).
+- The update box is the sensor **triangle**, sized from the far edge of the band, not from the raw reading:
+  `cone_depth = 1.2 · (d + (obstacle_center_offset + 0.5) · full_t)`
+  ([`:370-381`](src/range_sensor_layer.cpp#L370)). The comment explains why the upstream `1.2·d` was wrong —
+  `1.2·d·cos(max_angle) = 1.04·d` along the boresight, so with the thickness floor or a positive offset the
+  outer part of the band fell outside the box and was never updated.
+- Inside the box, cells are filtered by a barycentric test against the triangle, with the comment
+  *"this is not mathematically sound at all, but it works!"* ([`:425-428`](src/range_sensor_layer.cpp#L425)).
+
+### Two fork fixes worth knowing, because both were field incidents
+
+1. **`fabs` inside `gamma()`** ([`:139-146`](src/range_sensor_layer.cpp#L139)). `theta` is signed;
+   `pow(negative, non-integer)` is NaN, which propagates to a negative "clear" sensor value, which the
+   `to_cost` unsigned-char cast wraps to ~250 — so a *clear* operation wrote a **lethal** cell. The comment
+   names the incident: *"the 2026-09-07 clear-gamma-3.0 phantom wall"*. Any port of this model must keep the
+   `fabs` or clamp the exponent to an integer.
+2. **`NO_INFORMATION` is not a probability** ([`:486-493`](src/range_sensor_layer.cpp#L486)). `to_prob(255)`
+   exceeds 1, which made a clear *raise* the occupancy and a mark stick at 1 — *"the creeping phantom wall"*.
+   Unknown cells are now treated as the neutral 0.5, and the prior is floored at 0.1. This matters in
+   `uss_costmap` because that costmap sets `track_unknown_space: true`
+   ([`uss_costmap_params.yaml:36`](../../../open_mower/params/uss_costmap_params.yaml#L36)), so unknown cells
+   are the common case, not the exception.
+
+### Decay, and why the keys are world-lattice indices
+
+With `use_decay: true`, a cell whose computed cost exceeds `to_cost(mark_threshold)` is recorded in
+`marked_point_history_` ([`:506-513`](src/range_sensor_layer.cpp#L506)); `removeOutdatedReadings()` then
+resets expired entries to `FREE_SPACE` directly
+([`:445-470`](src/range_sensor_layer.cpp#L445)). The map is keyed by the cell's **fixed world-lattice index**
+(`worldCellKey`, [`include/range_sensor_layer/range_sensor_layer.h:224-228`](include/range_sensor_layer/range_sensor_layer.h#L224)),
+not by cell index — because in a rolling costmap the origin moves with the robot and renumbers every cell, so
+cell-index keys would point at the wrong world cells after a move and decay could never clear what it marked
+([header comment `:233-237`](include/range_sensor_layer/range_sensor_layer.h#L233)). Entries for cells that
+have scrolled out of the window are dropped ([`:459-465`](src/range_sensor_layer.cpp#L459)).
+**Shipped `use_decay: false`**, so none of this runs today.
+
+## Naming and small defects
+
+- **`phi` means two different things.** In the `.cfg` and `delta(phi_v_)` it is a **distance** (the near/far
+  crossover, metres). In `sensor_model(r, phi, theta)` the local `phi` is a **distance from the sensor**, and
+  `theta` is the angle. The `.cfg` description for `phi` says *"Phi value (sensor 50% trust zone), m"*
+  ([`cfg/RangeSensorLayer.cfg:9`](cfg/RangeSensorLayer.cfg#L9)) — correct unit, misleading name.
+- `min_obstacle_thickness` description has a typo: *"thicnkness"*
+  ([`:17`](cfg/RangeSensorLayer.cfg#L17)).
+- `reconfigureCB` silently raises `min_obstacle_thickness` to at least the map resolution
+  ([`:219`](src/range_sensor_layer.cpp#L219)) — with `resolution: 0.03`
+  ([`uss_costmap_params.yaml:26`](../../../open_mower/params/uss_costmap_params.yaml#L26)) the shipped 0.2 is
+  unaffected, but a smaller value would be.
+- `compare_range()` is defined and its use is commented out
+  ([`:239-242,253-256`](src/range_sensor_layer.cpp#L239)) — sorting the buffer by range was tried and left in.
+- A divide-by-zero guard that only logs: `ROS_ERROR("[range_sensor_layer] Divide by zero???")` and then divides
+  anyway ([`:496-499`](src/range_sensor_layer.cpp#L496)).
+- `activate()` and `deactivate()` both **clear the pending message buffer**
+  ([`:639-647`](src/range_sensor_layer.cpp#L639)), so `reset()` drops readings that had not been processed yet.
+- `scripts/send_message.py` publishes on `/sonar` with `frame_id = '/base_laser_link'` and `max_range = 100`
+  ([`scripts/send_message.py:7-12`](scripts/send_message.py#L7)) — a frame that does not exist in the STRIGA
+  URDF, so running it as-is produces only transform errors.
+- `updateBounds` ignores the robot heading with `robot_yaw = 0 + robot_yaw;` and the comment *"Avoid error if
+  variable not in use"* ([`:538`](src/range_sensor_layer.cpp#L538)).
+
+## Stale and current upstream content
+
+The README this page replaces was five lines documenting the decay option
+(`use_decay`, `pixel_decay`). That content is accurate and is carried above under
+[Decay](#decay-and-why-the-keys-are-world-lattice-indices).
+
+## Provenance, dependencies, ROS 2
+
+- **Upstream**: `range_sensor_layer` from **DLu/navigation_layers** — the changelog's issue links
+  ([`CHANGELOG.rst:6`](CHANGELOG.rst#L6), 0.4.0 dated 2018-08-31), maintainer *David V. Lu!!* and author
+  *David!!* ([`package.xml:8-9`](package.xml#L8)), copyright *"David V. Lu!!"* at
+  [`src/range_sensor_layer.cpp:1`](src/range_sensor_layer.cpp#L1). **Our changes are not marked in the source
+  and there is no fork commit record in this checkout** — the dated comments (`2026-09-05/06/07`) are the only
+  markers. Diffing against upstream is not possible from this tree.
+- License **BSD**, and this package **does** ship a `LICENSE` file — unlike the sibling
+  [`contact_sensor_layer`](../contact_sensor_layer/README.md), which declares BSD but ships none.
+- Dependencies ([`package.xml:16-25`](package.xml#L16)): `costmap_2d`, `dynamic_reconfigure`, `pluginlib`,
+  `angles`, `geometry_msgs`, `roscpp`, `rospy`, `sensor_msgs`, `tf2_geometry_msgs`, `roslint` (test).
+  `rospy` is used only by the test script.
+- The metapackage [`../navigation_layers/package.xml:10-12`](../navigation_layers/package.xml#L10) lists all
+  three layers as `exec_depend`; `open_mower` depends on `range_sensor_layer` and `contact_sensor_layer` but
+  **not** on `social_navigation_layers` ([`open_mower/package.xml:40-41`](../../../open_mower/package.xml#L40)).
+- **ROS 2**: `costmap_2d` is unreleased; Nav2's `nav2_costmap_2d::Layer` differs in lifecycle
+  (`configure`/`activate`), in how `current`/`enabled` are reported, and in the `updateBounds`/`updateCosts`
+  signatures — so this is a rewrite. `dynamic_reconfigure` has no ROS 2 equivalent, so the 14 `.cfg`
+  parameters become a Nav2 parameter file while the 6 `nh.param` values become plain node parameters; the
+  split between the two halves is the thing to fix while moving, not after.
+
+## `social_navigation_layers` — the third package here, and an owner decision
+
+The sibling [`../social_navigation_layers`](../social_navigation_layers) ships two more costmap plugins
+(`ProxemicLayer`, `PassingLayer`, [`costmap_plugins.xml:2-7`](../social_navigation_layers/costmap_plugins.xml#L2))
+with six parameters in
+[`cfg/ProxemicLayer.cfg:10-15`](../social_navigation_layers/cfg/ProxemicLayer.cfg#L10)
+(`enabled`, `cutoff`, `amplitude`, `covariance`, `factor`, `keep_time`).
+
+**As this repo ships it, it is dead weight.** No launch file and no parameter file in this repository names
+either plugin; `open_mower` does not depend on the package
+([`open_mower/package.xml:40-41`](../../../open_mower/package.xml#L40)); and it depends on `people_msgs`
+([`social_navigation_layers/package.xml:18`](../social_navigation_layers/package.xml#L18)), which is **not in
+this tree** and has no publisher in the launch graph. It is still built, because it sits in the workspace and
+the metapackage pulls it in ([`../navigation_layers/package.xml:12`](../navigation_layers/package.xml#L12)).
+
+**The owner decision, not ours:** drop the package, or keep it and source-build `people_msgs` for the target
+distro. It is not deleted by this task, and nothing here should be read as a recommendation that the social
+layers are unwanted — only that nothing in this repository uses them.
