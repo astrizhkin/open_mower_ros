@@ -433,8 +433,18 @@ Two consequences worth knowing before you automate a mowing run in sim:
 - **`extern void setEmergencyMode(bool emergency);` in `IdleBehavior.cpp:23` does not match the actual
   function**, which takes four arguments (`mower_logic.cpp:393`). Nothing calls it today, so it is dead —
   but it will not fail until someone uses it. Should be deleted or fixed.
-- **`mower_logic/mowing_path` is advertised and never published** (`mower_logic.cpp:990`). Is it reserved
-  for `mower_utils/planner_test`, or is it a leftover?
+- **`mower_logic/mowing_path` is advertised and never published** (`mower_logic.cpp:990`). **Answered on the
+  follow-up pass — it is neither reserved nor a leftover, it is a visualization topic.** There are exactly two
+  publishers, with identical calls: this package
+  ([`:990`](src/mower_logic/mower_logic.cpp#L990)) and
+  `mower_utils`' `planner_test`
+  ([`planner_test.cpp:23`](../mower_utils/src/planner_test.cpp#L23)) — both `nav_msgs::Path`, queue 100,
+  **latched**. **No node subscribes to it**; the only consumers in the tree are rviz displays in
+  [`record_map.rviz`](../open_mower/rviz/record_map.rviz#L328) (`:328,352`) and
+  [`playback.rviz`](../open_mower/rviz/playback.rviz#L322) (`:322,346`). So `mower_logic` reserves the name and publishes nothing, while
+  the dev tool publishes into it — which also means **two latched publishers exist on one topic**, and a late
+  subscriber gets whichever published last. See
+  [the `mower_utils` page](../mower_utils/README.md).
 - **`ManualBehavior` subscribes `/joy` and stores it in `last_joy`
   (`ManualBehavior.cpp:39,58-60`) but nothing reads `last_joy`.** Meanwhile the gamepad node is remapped to
   publish `/teleop_joy` for every gamepad except `xbox360`

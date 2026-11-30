@@ -140,33 +140,27 @@ status.rpm = vel_estimate_rads * 60 / (2 * M_PI);
 ([`ODriveDrive.hpp:52`](../../../mower_comms/src/ODriveDrive.hpp#L52))
 
 i.e. **it treats `ControllerStatus.vel_estimate` as rad/s** — the variable name asserts the unit rather than
-deriving it. Whether ODrive's `EncoderEstimates` velocity is rad/s or rev/s is a question about the drive's
+deriving it. **Narrowed by the follow-up pass on this package:** the producer of that field is
+`odrive_ros_control`'s hardware interface, and it multiplies the raw CAN value by 2π on the way in
+([`odrive_hardware_interface.cpp:573`](../odrive_ros_control/src/odrive_hardware_interface.cpp#L573)), so the two
+ends of this repository's chain are **consistent with each other**. What remains open is upstream's convention —
+whether ODrive's CAN `EncoderEstimates` velocity is rad/s or rev/s — which is a question about the drive's
 protocol documentation, not about this repository; **if it is rev/s, the reported rpm is overstated by 2π.**
 Marked unverified deliberately, and it is the same family as the other drive paths: the xesc path copies a value
 straight through (`mower_comms.cpp:329`), the hoverboard path synthesises one, and
 [the `mower_msgs` page](../../../mower_msgs/README.md) owns the statement that `rpm` has no consistent meaning
 across them.
 
-## A selection defect this page found in `mower_comms`, not here
+## The drive-backend selection defect — pointer only
 
-```cpp
-if (drive_type == "hoverboard") {
-    wheel_drive = std::make_unique<HoverboardDrive>();
-} if(drive_type == "odrive") {          // not else-if
-    wheel_drive = std::make_unique<ODriveDrive>();
-} else {
-    ROS_FATAL_STREAM("[mower_comms] Unknown drive_type: " << drive_type);
-    return 1;
-}
-```
-([`mower_comms.cpp:1242-1249`](../../../mower_comms/src/mower_comms.cpp#L1242), default `drive_type` is `"odrive"`
-at [`:1201`](../../../mower_comms/src/mower_comms.cpp#L1201))
+This is the switch that decides whether an ODrive machine gets the ODrive backend at all, so it belongs on this
+page as a pointer — but **the defect is owned by
+[the `mower_comms` page, which records it as finding 5](../../../mower_comms/README.md#L267)**, including the
+code, the consequence, and the reason it is latent today. Read it there.
 
-Because the second branch is a **separate `if`**, a machine with `drive_type=hoverboard` constructs the hoverboard
-driver and then falls into the `else`, logging *"Unknown drive_type: hoverboard"* and exiting with 1. **As this repo
-ships it, the hoverboard backend cannot start.** The authoritative home for this defect is arguably
-[the `mower_comms` page](../../../mower_comms/README.md); it is stated here because it is the odrive-vs-hoverboard
-switch and because it was found while reading this package — say the word and it moves.
+The only thing this page adds is the local consequence: **as this repo ships it, the ODrive backend is the only
+one that can start**, so everything above about `odrive_can` being load-bearing for messages only, and about
+`odrive_ros_control` being the live node, describes the single reachable configuration.
 
 ## `odrive_base` is not a package, and the build reaches outside the package directory
 

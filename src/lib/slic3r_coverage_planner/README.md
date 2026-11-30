@@ -229,7 +229,9 @@ Item by item, in the order a reviewer can check them:
 - **The dev tool is the only other caller.** `mower_utils`' `planner_test`
   ([`planner_test.cpp:25-65`](../../mower_utils/src/planner_test.cpp#L25), launched by
   [`planner_test.launch`](../../mower_utils/launch/planner_test.launch)) pulls a map area and plans with
-  hard-coded `outline_count = 4`, `distance = 0.3`. It asserts nothing.
+  hard-coded `outline_count = 4`, `distance = 0.3`. It asserts nothing — and note that the `outline_count`
+  **parameter** the launch sets is read and then ignored; that defect is owned by
+  [the `mower_utils` page](../../mower_utils/README.md).
 - **Is the 64-call search worth its cost, and is `evaluate_path`'s sum-of-|Δyaw| the right objective?** It is
   the only place the system expresses "which mowing direction is better", and it is expressed as a proxy
   computed by repeated full plans.

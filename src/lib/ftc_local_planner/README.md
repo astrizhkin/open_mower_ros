@@ -258,7 +258,9 @@ be **stricter than the mower is today** and will time out on goals it currently 
    control-point error independently and publishes it as `test_error`
    ([`ftc_planner_test.cpp:94-98`](../../mower_utils/src/ftc_planner_test.cpp#L94)). It asserts nothing and
    is not launched anywhere — it is a second implementation of the error computation used for eyeballing, so
-   it can drift out of sync with the plugin without anything noticing.
+   it can drift out of sync with the plugin without anything noticing. The package's three executables, and
+   which of them any launch file actually starts, are on
+   [the `mower_utils` page](../../mower_utils/README.md).
 
 ## Open questions
 
