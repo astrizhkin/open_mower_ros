@@ -133,7 +133,8 @@ orientation, `0x0802` battery %, `0x0803` GPS %, `0x0804` charging, `0x0805` eme
 
 **`e3_keys.json` is read by nothing in the code** (searched the tree). It is a contract artifact, and the
 same numbers are hand-copied into C++ here and in `mower_logic`. Two copies of a wire contract, no test
-tying them together.
+tying them together. The codec side — the frame format, the two disagreeing key maps, and the 31-vs-30 key
+count — is stated once on the [`e3_lib` module page](../e3_lib/README.md).
 
 **Range mismatch worth an owner's attention.** Inbound dispatch only accepts keys `0x0200-0x02FF`
 ([`:763`](src/xbot_monitoring.cpp#L763)) and looks them up in `e3_key_to_action`, which is built from

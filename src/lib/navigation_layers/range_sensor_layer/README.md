@@ -49,10 +49,12 @@ mower_comms ──/mower/uss (sensor_msgs/Range)──> uss_costmap node ──>
   reaches a planner. Grid resolution, the trust profiles and the merge direction are slowdown inputs.
 - The older raw-range node `uss_slowdown` is **commented out**
   ([`_comms.launch:33-44`](../../../open_mower/launch/include/_comms.launch#L33)), and the
-  `uss_slowdown_use_costmap` switch its comment advertises **does not exist**: no `<arg>` is declared and
-  `$(arg uss_slowdown_use_costmap, default=true)` is not a valid roslaunch form. Both nodes publish `/uss_vel`
-  at twist_mux priority 70, so if the comment were ever taken literally and both were started, they would
-  fight at the same priority.
+  `uss_slowdown_use_costmap` switch its comment advertises **does not exist**. The authoritative statement of
+  that defect is in the [`mower_comms` module page](../../../mower_comms/README.md) at
+  [`:277-284`](../../../mower_comms/README.md#L277) — no `<arg>` is declared anywhere, the
+  `$(arg name, default=true)` form is not a valid roslaunch substitution, and uncommenting the node as-is fails
+  at launch time rather than falling back. Both nodes publish `/uss_vel` at twist_mux priority 70, so if the
+  comment were ever taken literally and both were started, they would fight at the same priority.
 
 As this repo ships it — a launch file here is not authoritative for a deployed machine; `PARAMS_PATH` plus
 `OM_EXT_COMMS_PARAMS` can change what `mower_comms` loads

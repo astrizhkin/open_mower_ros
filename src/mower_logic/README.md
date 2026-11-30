@@ -179,7 +179,7 @@ using a **prefix per behaviour**, so the id an external caller must send is
 | Sent id | Declared | Effect |
 |---|---|---|
 | `mower_logic/reset_emergency` | `mower_logic.cpp:954-960` (`e3_key 0x03E0`) | pre-dispatch: clears every emergency bit |
-| `mower_logic/new_map` | `mower_logic.cpp:962-967` (`0x03E1`) | pre-dispatch: `handleNewMapAction`, only from `IDLE`/`AREA_RECORDING` and only with an RTCM 1005 fix younger than 60 s (`:865-873`) |
+| `mower_logic/new_map` | `mower_logic.cpp:962-967` (`0x03E1`) | pre-dispatch: `handleNewMapAction`, only from `IDLE`/`AREA_RECORDING` and only with an RTCM 1005 fix younger than 60 s (`:865-873`); the key-table divergence around `0x03E1` is documented on the [`e3_lib` page](../lib/e3_lib/README.md) |
 | `mower_logic:idle/start_mowing` | `IdleBehavior.cpp:198` (`0x0300`) | `command_start()`; optional `parameters` = comma-separated area names (`:207-209`) |
 | `mower_logic:idle/start_area_recording` | `:199` (`0x0301`) | → `AREA_RECORDING` |
 | `mower_logic:idle/start_manual_mode` | `:200` (`0x0302`) | → `MANUAL` |
