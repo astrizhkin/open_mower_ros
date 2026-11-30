@@ -8,7 +8,7 @@ breaking change that needs the owner** — the other side will not fail loudly, 
 data.
 
 Producer side, everything below: [`src/lib/xbot_monitoring/src/xbot_monitoring.cpp`](src/lib/xbot_monitoring/src/xbot_monitoring.cpp)
-(node name `xbot_monitoring`, `:803`; started at `src/open_mower/launch/open_mower.launch:86-95` with
+(node name `xbot_monitoring`, `:803`; started at `src/open_mower/launch/open_mower.launch:91-104` with
 `respawn="true"`).
 Consumer side: `../OpenMowerApp/lib/io/mqtt_connection.dart` (all line numbers below are that file).
 
@@ -22,9 +22,11 @@ Consumer side: `../OpenMowerApp/lib/io/mqtt_connection.dart` (all line numbers b
 `<topic>/json` is emitted only through `try_publish`
 ([`:92-105`](src/lib/xbot_monitoring/src/xbot_monitoring.cpp#L92)), which is gated on `publish_json` —
 default `false` ([`:80`](src/lib/xbot_monitoring/src/xbot_monitoring.cpp#L80), read from the parameter at
-[`:816`](src/lib/xbot_monitoring/src/xbot_monitoring.cpp#L816)). `publish_json` is set in **no launch
-file, no yaml and no env file in this project** (searched: `src/`, `striga-container/`), so **no `/json`
-topic exists in any configuration we run.** The app decodes BSON everywhere
+[`:816`](src/lib/xbot_monitoring/src/xbot_monitoring.cpp#L816)). `publish_json` is exposed as
+`OM_MQTT_PUBLISH_JSON` in `open_mower.launch:101` with default `False`, and is set in **no env file and no
+yaml we ship** — so `<topic>/json` exists **only when a developer sets that variable on purpose.** The
+headline is unchanged: **BSON is the contract, JSON is a test/observability affordance.** Nothing in the app
+or the firmware may depend on a `/json` topic. The app decodes BSON everywhere
 (`mqtt_connection.dart:219,:225,:231,:237,:243,:249,:293`) and never parses JSON inbound. Design against
 `*/bson`; treat `/json` as something a developer turns on by hand while debugging.
 
@@ -32,7 +34,7 @@ topic exists in any configuration we run.** The app decodes BSON everywhere
 `external_mqtt_topic_prefix` to every publish and every subscribe
 ([`:97,:99,:111,:113,:270-278`](src/lib/xbot_monitoring/src/xbot_monitoring.cpp#L97)), and appends a
 trailing `/` if you set one without it ([`:819-823`](src/lib/xbot_monitoring/src/xbot_monitoring.cpp#L819)).
-It comes from `OM_MQTT_TOPIC_PREFIX` (`open_mower.launch:92`), which is **commented out** in
+It comes from `OM_MQTT_TOPIC_PREFIX` (`open_mower.launch:97`), which is **commented out** in
 `striga-container/striga.env:258` → the prefix is empty, so `robot_state/bson` is literally
 `robot_state/bson` and the inbound action topic is literally `actionJson`.
 The app subscribes to fixed, unprefixed names (`mqtt_connection.dart:306-312`) and publishes to
@@ -93,8 +95,8 @@ All produced by `xbot_monitoring.cpp`. "Topic" column is the name **as it exists
 | `sensor_infos/bson` | BSON `{"d": [ … ]}` | yes / 1 | `:421-504` | `d[]`: `sensor_id`, `sensor_name` (`:430-431`), `value_type` (`DOUBLE`/`STRING`/`UNKNOWN`), `value_description` (`TEMPERATURE`, `VOLTAGE`, `CURRENT`, `PERCENT`, `RPM`-as-`REVOLUTIONS`, `DEGREE`, `SIGNAL`, …), `unit`, `has_min_max`, `min_value`, `max_value`, `has_critical_low`, `lower_critical_value`, `has_critical_high`, `upper_critical_value`, `e3_key` (`:493-501`) |
 | `sensors/<id>/bson` | BSON `{"d": <scalar>}` | no / 0 | `:525` (double), `:554` (string) | the value itself |
 | `parameterState/bson` | BSON `{"d": {"node","config"}}` | yes / 1 | `:336` | `config`: only `mower_power`, `sensor_behavior`, `perimeter_dry_run`, `dock_station_at_home` (`:331-334`) |
-| `version/bson` | BSON `{"d": {"version": …}}` | yes / 1 | `:414-418` | from the `software_version` param (`:811`, `open_mower.launch:93`) |
-| `<any of the above>/json` | JSON, **unwrapped** for sensors (`:519,:548`) | varies | `:92-105` | **absent in every configuration we run** (rule 1) |
+| `version/bson` | BSON `{"d": {"version": …}}` | yes / 1 | `:414-418` | from the `software_version` param (`:811`, `open_mower.launch:102`) |
+| `<any of the above>/json` | JSON, **unwrapped** for sensors (`:519,:548`) | varies | `:92-105` | **absent unless `OM_MQTT_PUBLISH_JSON=True`** (`open_mower.launch:101`) — rule 1 |
 
 The sensor set is discovered, not configured: `xbot_monitoring` polls the ROS topic list at 10 Hz for
 `/xbot_monitoring/sensors/<id>/info` and subscribes to the matching `/data`
@@ -142,7 +144,7 @@ all at QoS 0.
 |---|---|---|---|
 | `actionJson` | JSON `{"action": "<id>", "parameters": "<string>"}` (`parameters` optional, `:341-343`; `action` required, `:301-304`) | `:298-345` | `action == "setParameter"` → writes `mower_power`, `sensor_behavior`, `perimeter_dry_run`, `dock_station_at_home` onto the `mower_logic` reconfigure server (`:307-323`); `action == "getParameter"` → republishes `parameterState/bson` (`:324-336`); **anything else** → `xbot_msgs/ActionData` on ROS `xbot/action_ext` (`:337-344`) |
 | `action` | plain action-id string | `:346-350` | `std_msgs/String` on ROS `xbot/action` |
-| `teleop` | BSON `{"vx": …, "vz": …}` | `:288-297` | ROS `xbot_monitoring/remote_cmd_vel`, remapped to **`/joy_vel`** (`open_mower.launch:94`) |
+| `teleop` | BSON `{"vx": …, "vz": …}` | `:288-297` | ROS `xbot_monitoring/remote_cmd_vel`, remapped to **`/joy_vel`** (`open_mower.launch:103`) |
 | `command` | — | **none** | subscribed at `:276` and matched by no branch in `message_arrived`. **A dead topic — do not use it.** |
 | `/teleop`, `/command`, `/action` (leading slash) | — | only `/action` (`:351-357`, logs a deprecation warning) | deprecated; `/teleop` and `/command` are subscribed at `:270-271` and silently dropped |
 
@@ -202,7 +204,7 @@ run (`IdleBehavior.cpp:207-209` → `MowingBehavior.cpp:65-79`, a comma-separate
   listens on 1883 (`.../40-striga/files/home_ros/docker-compose.yaml:7`,
   `.../mosquitto/mosquitto.conf:2`). The ROS container is host-networked, so nothing maps 11883. Either
   the real machine runs a second listener or this setting is wrong; it needs the owner's machine to
-  settle. Note that with `OM_MQTT_ENABLE=False` (the launch default, `open_mower.launch:87`) the port is
+  settle. Note that with `OM_MQTT_ENABLE=False` (the launch default, `open_mower.launch:92`) the port is
   ignored entirely and 1883 is used (`xbot_monitoring.cpp:394-397`).
 - **The mosquitto config mount points at a file that does not exist**: the compose mounts
   `./mosquitto/mosquitto.config` (`docker-compose.yaml:10`) while the staged file is
@@ -213,7 +215,7 @@ run (`IdleBehavior.cpp:207-209` → `MowingBehavior.cpp:65-79`, a comma-separate
   `prefix + "teleop"` (`:288`) and drops `/teleop` (`:270`). `sendJoystick` has no callers anywhere in
   the app, so nothing hits this today — the live joystick goes over a websocket to port 9002
   (`../OpenMowerApp/lib/controllers/remote_controller.dart:103,:106` → `xbot_remote`,
-  `src/lib/xbot_remote/src/xbot_remote.cpp:69-70`, remapped to `/joy_vel` at `open_mower.launch:102`).
+  `src/lib/xbot_remote/src/xbot_remote.cpp:69-70`, remapped to `/joy_vel` at `open_mower.launch:111`).
   Delete the MQTT path or fix the topic; do not "fix" it by assuming it works.
 - **`current_action_progress` is always 0.** It is in the message
   (`src/lib/xbot_msgs/msg/RobotState.msg:6`), copied into the payload (`xbot_monitoring.cpp:571`) and

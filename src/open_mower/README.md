@@ -80,7 +80,7 @@ The switch is **opt-out**: unset or `True` keeps the robot exactly as it was; a 
   files, remaps and namespaces. The `<group>` wrapper adds no namespace. **The default is provably
   unchanged.**
 - **Absolute counts are only facts next to their env.** The recorder (`OM_ENABLE_RECORDING`,
-  `_record.launch:13`), `heatmap_generator` (`OM_HEATMAP_SENSOR_IDS`, `launch/open_mower.launch:102`)
+  `_record.launch:13`), `heatmap_generator` (`OM_HEATMAP_SENSOR_IDS`, `launch/open_mower.launch:106`)
   and the radio pair (`OM_RADIO_MODE=split` at `_gps.launch:32` starts `xbot_radio` `:35` and
   `radio_bridge` `:49`) each add nodes. Resolved with
   roslaunch's own `XmlLoader` under the env this machine actually uses — `striga-container/striga.env`
@@ -134,7 +134,7 @@ and a global remap renames the node as well as the topic — `rosnode list` in t
 greps for `/joy` gets a false negative.
 
 Turning teleop off does **not** disable remote driving. `xbot_monitoring` remaps `remote_cmd_vel` →
-`/joy_vel` (`launch/open_mower.launch:99`) and `xbot_remote` remaps `cmd_vel` → `/joy_vel` (`:107`), so
+`/joy_vel` (`launch/open_mower.launch:103`) and `xbot_remote` remaps `cmd_vel` → `/joy_vel` (`:111`), so
 the app and the web remote feed the same path with `OM_TELEOP_ENABLED=False`. The switch removes the
 physical gamepad and nothing else.
 
@@ -175,8 +175,15 @@ from `/imu/data_raw` + `/mower/measured_vel` through `xbot_positioning`. Measure
 | `RECORDINGS_PATH` | required only when a recorder runs | `_record.launch:14,17` | bag output directory |
 | `OM_MQTT_ENABLE` | `False` | `launch/open_mower.launch:92` | MQTT off means no remote, no app |
 | `OM_MQTT_HOSTNAME` / `_PORT` / `_USER` / `_PASSWORD` / `_TOPIC_PREFIX` | `''` | `launch/open_mower.launch:93-97` | broker address and topic prefix |
-| `OM_HEATMAP_SENSOR_IDS` | `UNSET` | `launch/open_mower.launch:102` | `heatmap_generator` starts only when set |
+| `OM_MQTT_PUBLISH_JSON` | `False` | `launch/open_mower.launch:101` | also publishes `<topic>/json` beside the BSON product — test/observability only, never a contract; see `MQTT.md` rule 1 |
+| `OM_HEATMAP_SENSOR_IDS` | `UNSET` | `launch/open_mower.launch:106` | `heatmap_generator` starts only when set |
 | `OM_AUTOMATIC_MODE` | `0` | `launch/open_mower.launch:29` | `mower_logic` automatic mode |
+
+`OM_MQTT_PUBLISH_JSON` is the exception that proves the `$(env X)` rule above: it is `False` by default and
+production leaves it `False`, so the JSON topics do not exist on a real mower. `botctrl` is the one consumer
+that needs `True`, because it reads JSON and deliberately does not decode BSON (the tool lives in the sibling
+`striga_cli` repo, `ros/botctrl.py`). It is **not** one of the two switches that change what starts — it
+changes what is published.
 
 ## The other launch files in this package
 
