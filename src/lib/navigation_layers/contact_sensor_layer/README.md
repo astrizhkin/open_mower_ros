@@ -38,6 +38,10 @@ whether any contact at index 0 or 3 is actually configured `MONITOR` — that is
 `CONTACT_MODE` config write ([`mower_comms.cpp:1124-1126`](../../../mower_comms/src/mower_comms.cpp#L1124)),
 so it is a low-level-board state, not a file in this repo.
 
+**This page holds the authoritative statement of that mismatch.** The
+[`mower_comms` module page](../../../mower_comms/README.md) publishes the topic and links here rather than
+restating it, so the two copies cannot drift apart.
+
 ## The plugin ABI — this is the migration surface
 
 The class derives from **`costmap_2d::CostmapLayer`**
@@ -128,8 +132,11 @@ if it appears in that costmap's `plugins` list, so **those parameters are read b
 costmap**. A bumper hit therefore marks the local costmap only, and reaches the global plan indirectly, through
 the planner's reaction, not through the global costmap.
 
-> **Correction to a merged page.** [`mower_comms/README.md:79`](../../../mower_comms/README.md#L79) says the
-> bumper feeds "both navigation costmaps". As this repo ships it, it feeds the **local** one only.
+> **Publisher side.** The same topic is catalogued in the
+> [`mower_comms` module page](../../../mower_comms/README.md) — the `mower/bumper` row at
+> [`:79`](../../../mower_comms/README.md#L79) — which records the same local-costmap-only wiring and points
+> here for the frame-name mismatch. (That row previously said "both navigation costmaps"; it was corrected in a
+> separate docs-only commit, so the two pages now agree.)
 
 ## What you lose if the layer is dropped
 

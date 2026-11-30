@@ -24,7 +24,7 @@ the launch file on every restart. Parameters come from
 radio mode**, and an external file can replace it entirely via `OM_EXT_GPS_PARAMS`
 ([`:11`](../../open_mower/launch/include/_gps.launch#L11)).
 
-`radio_node` is documented on the `e3_lib` module page — it owns the radio's serial port,
+`radio_node` is documented on the [`e3_lib` module page](../e3_lib/README.md) — it owns the radio's serial port,
 parses RTCM3 (`0xD3`) and E3 (`0xE3`) frames off it, and enforces the half-duplex TX window. This page covers
 the GPS side and the chain between them.
 
@@ -212,7 +212,11 @@ base coordinates into the `mower_map` new-map service ([`:878-880`](../../mower_
 ([`driver_gps_node.cpp:322-324`](src/driver_gps_node.cpp#L322)). The gate is reached from the `new_map`
 action, registered as E3 key `0x03E1`
 ([`mower_logic.cpp:966`](../../mower_logic/src/mower_logic/mower_logic.cpp#L966)) — a key that is **not listed
-in the protocol spec file** [`../xbot_monitoring/e3_keys.json`](../xbot_monitoring/e3_keys.json).
+in the protocol spec file** [`../xbot_monitoring/e3_keys.json`](../xbot_monitoring/e3_keys.json). The divergence
+between that file and the keys the behaviours actually register — **31 registered, 30 listed** — is documented
+once, on the [`e3_lib` module page](../e3_lib/README.md). What this page adds is the consequence on this side of
+the chain: **the gate that decides whether a map can be created at all sits behind a key the protocol spec does
+not list.**
 
 ## Defects and traps
 
@@ -282,7 +286,7 @@ and wheel-tick round-trip measurement through ESF-RAW (the three `wheel_tick_*` 
 | `robot_localization` | `LLtoUTM` only | packaged |
 | `rtcm_msgs`, `nmea_msgs` | the correction and VRS topics | not in this tree; external rosdep keys |
 | `xbot_msgs` | `AbsolutePose`, `GNSSInfo` | ours — see the message-pages task |
-| `e3_lib` | only `radio_node` | ours |
+| `e3_lib` | only `radio_node` | ours — [module page](../e3_lib/README.md) |
 
 The `pthread`-based RX/TX threads in [`gps_interface.cpp`](src/interfaces/gps_interface.cpp) and the
 `GpsInterface`/`GpsDevice` split (serial, TCP, and file-backed) are the parts that port cleanly; the transport
