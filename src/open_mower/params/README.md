@@ -1,0 +1,161 @@
+# The parameter surface — what is loaded, what is dead, and what is set twice
+
+**Tier: contract.**
+
+**A decision, written down so the next reader knows it was not an accident:** this page owns the parameter files —
+which exist, which are loaded, into which namespace, and which contradict each other.
+[`../README.md`](../README.md) stays the package entry point and
+[the launch-tree page](../launch/README.md) owns the switches that select these files; neither repeats this table.
+
+## Two premises that look true from the file list and are not
+
+Both were checked before writing, and both change how the directory should be read.
+
+1. **`direct_gps_params.yaml` and `split_gps_params.yaml` are not unreferenced.** No launch file names them, because
+   the filename is **built**: `_gps.launch:12` loads
+   `params/hardware_specific/$(env OM_BODY)/$(env OM_RADIO_MODE)_gps_params.yaml`. A search for the literal name
+   finds nothing; the file is chosen by the value of `OM_RADIO_MODE`.
+2. **`drive4x4.yaml` is not one of three alternatives.** It is loaded by **both** drive includes —
+   [`_hoverboard4x4.launch:2`](../launch/include/_hoverboard4x4.launch#L2) and
+   [`_odrive_can4x4.launch:2`](../launch/include/_odrive_can4x4.launch#L2) — and then the ESC-specific file is loaded
+   on top of it at `:3`. So the drive configuration is **shared base + one overlay**, not three parallel configs, and
+   **the load order decides which value survives where the two files set the same key.**
+
+## What is loaded, by whom, into what namespace
+
+| file | loaded by | condition | lands in |
+|---|---|---|---|
+| `hardware_specific/$(env OM_BODY)/comms_params.yaml` | [`_comms.launch:9`](../launch/include/_comms.launch#L9), [`_comms_sim.launch:9`](../launch/include/_comms_sim.launch#L9) | **`unless`** `OM_EXT_COMMS_PARAMS` is set | `mower_comms` |
+| `…/$(env OM_RADIO_MODE)_gps_params.yaml` | [`_gps.launch:12`](../launch/include/_gps.launch#L12) | **`unless`** `OM_EXT_GPS_PARAMS` is set | `xbot_driver_gps` |
+| `…/radio_params.yaml` | [`_gps.launch:37`](../launch/include/_gps.launch#L37) | **`if`** `OM_EXT_RADIO_PARAMS` is set — **the in-repo file is never loaded** | `xbot_radio` |
+| `…/drive4x4.yaml` | `_hoverboard4x4.launch:2`, `_odrive_can4x4.launch:2` | unconditional, `subst_value="true"` | `front` / `rear` groups |
+| `…/hoverboard4x4.yaml` | `_hoverboard4x4.launch:3` | unconditional, `subst_value="true"` | `front` / `rear` |
+| `…/odrive4x4.yaml` | `_odrive_can4x4.launch:3` | unconditional, `subst_value="true"` | `odrive_driver`, `front`, `rear` |
+| `…/urdf.xml` | [`_move_base.launch:3`](../launch/include/_move_base.launch#L3) | **`unless`** `OM_EXT_URDF` is set | `robot_model` param |
+| `gamepads/$(env OM_GAMEPAD).yaml` | [`_teleop.launch:26`](../launch/include/_teleop.launch#L26), [`remote_gamepad_control.launch:16`](../launch/remote_gamepad_control.launch#L16) | inside the **`unless xbox360`** group | `joy_teleop` |
+
+**`radio_params.yaml` is the odd one out.** Every other in-repo hardware file is loaded when its `OM_EXT_*` override
+is *empty*; this one sits behind `if="$(eval optenv('OM_EXT_RADIO_PARAMS')!='')"` — the same guard as the override —
+so **the file in this repository is loaded only if an external file with the same name exists under `PARAMS_PATH`.**
+Read literally, the in-repo copy is unreachable: the guard tests the override variable, and the path it loads is
+`$(env PARAMS_PATH)/$(env OM_EXT_RADIO_PARAMS)`, not the in-repo path.
+
+## One body, and the serial-port map it implies
+
+`params/hardware_specific/` contains **exactly one body directory, `STRIGA/`, with 8 files**. `$(env OM_BODY)` is a
+required, no-default variable whose only valid value in this repository is `STRIGA`; any other value makes roslaunch
+look for a directory that does not exist.
+
+Because there is one body, the device paths across its files form a single allocation, and reading them together
+shows something no single file does:
+
+| device file | parameter | port |
+|---|---|---|
+| `comms_params.yaml:14` | `ll_serial_port` | `/dev/ttyAMA1` |
+| `comms_params.yaml:18` | `mower_xesc.serial_port` | `/dev/ttyAMA4` |
+| `direct_gps_params.yaml:2` | `serial_port` | `/dev/ttyAMA0` |
+| `split_gps_params.yaml:2` | `serial_port` | `/dev/ttyAMA2` |
+| `radio_params.yaml:2` | `serial_port` | `/dev/ttyAMA0` |
+| `hoverboard4x4.yaml:3` | `rear.hoverboard_driver.port` | **`/dev/ttyAMA2`** |
+| `hoverboard4x4.yaml:18` | `front.hoverboard_driver.port` | `/dev/ttyAMA3` |
+
+**`/dev/ttyAMA2` appears in two files that can be loaded in the same run.** With `OM_RADIO_MODE=split` the GPS node
+takes `ttyAMA2` (`split_gps_params.yaml:2`), and with `OM_DRIVE_ESC_TYPE=hoverboard4x4` the rear hoverboard driver
+takes the same port (`hoverboard4x4.yaml:3`). **That combination opens one UART twice.** It is not reachable on an
+ODrive machine — `odrive4x4.yaml:2` uses `can0`, no serial port — so the conflict is specific to
+`hoverboard4x4` + `split`. **Not verified by running**; it is read from the files, and the files do not know about
+each other.
+
+## `drive4x4.yaml` is not a config file, it is a template
+
+It is the only parameter file in the tree that contains roslaunch substitutions:
+
+```yaml
+wheel_separation : $(env OM_WHEEL_SEPARATION_M)
+wheel_radius : $(env OM_WHEEL_RADIUS_M)
+```
+([`drive4x4.yaml:22-23`](hardware_specific/STRIGA/drive4x4.yaml#L22), repeated for the front at
+[` :81-82`](hardware_specific/STRIGA/drive4x4.yaml#L81))
+
+Those only expand because the loading tags carry `subst_value="true"`
+([`_hoverboard4x4.launch:2-3,5`](../launch/include/_hoverboard4x4.launch#L2)). **A copy of this file placed under
+`PARAMS_PATH` and loaded without `subst_value` would hand `diff_drive_controller` the literal string
+`$(env OM_WHEEL_SEPARATION_M)`.** Anyone wiring an `OM_EXT_DRIVE_PARAMS` override has to carry that flag.
+
+The file is also two near-duplicates: `rear.velocity_controller` (`:8-58`) and `front.velocity_controller` (`:67-117`)
+differ only in the joint names and `odom_frame_id` (`/rear_raw_odom` at `:34`, `/front_raw_odom` at `:93`). **A change
+to a limit, a covariance or a timeout has to be made twice, and nothing enforces that it is.**
+
+The same quantity is configured twice under two different names, in two namespaces, from the same two variables:
+`wheel_separation`/`wheel_radius` here, and `wheel_separation_m`/`wheel_radius_m` for `mower_comms` at
+[`_comms.launch:11-12`](../launch/include/_comms.launch#L11). They agree because both read the same environment
+variables — **not because anything checks that they agree.**
+
+## The same parameter set twice, with different values
+
+**Verified, with all three sites:** `max_gps_accuracy`.
+
+- the node's default is **0.1**: `paramNh.param("max_gps_accuracy", max_gps_accuracy, 0.1)`
+  ([`xbot_positioning.cpp:535`](../../lib/xbot_positioning/src/xbot_positioning.cpp#L535)), used at
+  [`:374`](../../lib/xbot_positioning/src/xbot_positioning.cpp#L374) to drop GPS updates whose
+  `position_accuracy` exceeds it;
+- the product graph sets **0.2** ([`_localization.launch:7`](../launch/include/_localization.launch#L7));
+- playback also sets **0.2** ([`test_playback.launch:33`](../launch/test_playback.launch#L33)).
+
+**The code default is unreachable in every graph in this repository.** That is not a bug — it is the normal
+behaviour of a launch-time parameter — but it means the value a reader sees when they open the source is not the
+value the machine runs, and the only way to know which is which is to know which launch file started the node.
+
+## Files no launch file loads
+
+Checked by searching every `.launch`, `.cpp`, `.py` and `.yaml` in `src/` for each basename. Three are genuinely
+unreferenced — and note that the two name-constructed cases above are *not* in this list, which is why the check had
+to be done by hand rather than by grep:
+
+| file | lines | what it is for |
+|---|---|---|
+| [`ekf.yaml`](ekf.yaml) | 89 | a `robot_localization` EKF config (`ekf_gps_orientation:` at `:1`). **No such node is launched or depended on anywhere in the tree.** |
+| [`sim_ftc_local_planner.yaml`](sim_ftc_local_planner.yaml) | 22 | an FTC planner config for a simulation graph that does not reference it |
+| [`gps.yaml`](gps.yaml) | 5 | an `nmea_navsat_driver` config (`frame_id: gps`, `config_on_startup: false`, `publish: all: true`). This repository uses `xbot_driver_gps`, not that driver. |
+| [`gamepads/xbox360.yaml`](gamepads/xbox360.yaml) | **0** | an **empty file**. It is also unreachable: the `xbox360` branch of `_teleop.launch` (`:2`) uses inline parameters, and the file-loading line (`:26`) is inside the `unless xbox360` group (`:19`). |
+
+`ekf.yaml` at 89 lines is the largest orphan in the package — larger than any of the STRIGA files except
+`urdf.xml` and `drive4x4.yaml`.
+
+## Why this table matters more than it looks
+
+The dynamic-reconfigure census is **134 parameters** across seven `.cfg` files (FTCPlanner 35, MowerLogic 61,
+RangeSensorLayer 14, Hoverboard 7, ProxemicLayer 6, MowerSimulation 8, ContactSensorLayer 3), counted with `\.add(`
+excluding `add_group`. **That number is a floor**, and this directory is most of what sits below it: everything here
+is a parameter with no `.cfg`, no generator, and no runtime interface.
+
+**No `dynamic_reconfigure` spawner exists anywhere in the launch tree.** So every value on this page is applied
+**once, at startup**, and nothing changes it while the machine runs. That makes these files the only durable record
+of a running machine's configuration — and it makes a duplicate assignment, like `max_gps_accuracy`, a permanent
+conflict rather than a transient one.
+
+## What cannot be settled from this repository
+
+- **what `PARAMS_PATH` resolves to**, and therefore whether an `OM_EXT_*` override exists at all — and per the
+  either/or guards above, that decides whether the in-repo `STRIGA` files are read **at all**;
+- **which `OM_BODY`, `OM_RADIO_MODE` and `OM_DRIVE_ESC_TYPE` a machine uses**, which together select three of the
+  files in this directory;
+- **the live values.** On a running machine:
+
+```bash
+rosparam list
+rosparam get /xbot_positioning/max_gps_accuracy
+rosparam get /rear/velocity_controller/wheel_separation
+ls -l /dev/ttyAMA*          # which UARTs actually exist on this board
+```
+
+## ROS 2
+
+- **yaml-per-body has a direct equivalent** — ROS 2 parameter files are loaded the same way — so the *structure*
+  ports. What does not port is `$(env)` interpolation inside the yaml, which is why `drive4x4.yaml` is a template
+  rather than a config file.
+- **A duplicate-assignment audit is exactly what declared defaults prevent.** ROS 2 lets a node declare a parameter
+  with a default and a type; `max_gps_accuracy` with a declared default of 0.1 overridden to 0.2 at launch is then a
+  visible, single-statement fact instead of a value that only exists in the source of a node nobody reads.
+- The orphan files should be deleted during a port rather than migrated. `ekf.yaml` describes a node this project
+  does not run; carrying it forward makes the next audit harder.
