@@ -1,79 +1,214 @@
-# Standalone ODrive ROS2 node
+# odrive_can — the ODrive CAN node, and why this repo uses its messages but not its node
 
-This packages serves as a standalone ROS2 node to control the ODrive via CAN.
+**Tier: contract.** Replaces the upstream 79-line README, whose interface documentation is reproduced below
+because it is accurate about the protocol. Attribution first: this package is part of the **vendored upstream
+`ros_odrive` repository** — MIT, Copyright (c) 2023 ODrive Robotics ([`../LICENSE`](../LICENSE)), described by its
+own README as *"ROS Package for ODrive (3.6 compatible)"* requiring *"ROS >= Noetic"*
+([`../README.md:1,21`](../README.md#L1)).
 
-For information about installation, prerequisites and getting started, check out the ODrive [ROS CAN Package Guide](https://docs.odriverobotics.com/v/latest/guides/ros-package.html).
+## Name, and the sentence that explains the whole layering
 
-## Interface
+- **The directory is `odrive_node/`; the catkin package is `odrive_can`** ([`package.xml:3`](package.xml#L3),
+  [`CMakeLists.txt:2`](CMakeLists.txt#L2)). Every reference elsewhere in this repo uses `odrive_can`, which is why
+  searching for "odrive_node" finds a directory and nothing else.
+- The upstream README states the layering in one line: **"`odrive_node` and `odrive_ros_control` are two alternative
+  approaches and cannot be used at the same time"** ([`../README.md:10`](../README.md#L10)).
+- **The README's own title is wrong about the ROS generation**: *"Standalone ODrive ROS2 node"*
+  (the upstream text this page replaces, repeated at its `:35,46`) in a package that is
+  catkin + `message_generation` + `roscpp` ([`CMakeLists.txt:9-14`](CMakeLists.txt#L9)) on a parent that says
+  Noetic. Everything below says **ROS 1**.
 
-### Parameters
+## As this repo ships it, this node is not launched — but the package is still load-bearing
 
-* `node_id`: The node_id of the device this node will attach to
-* `interface`: the network interface name for the can bus
-* `axis_idle_on_shutdown`: Whether to set ODrive to IDLE state when the node is terminated
+[`_odrive_can4x4.launch:8-9`](../../../open_mower/launch/include/_odrive_can4x4.launch#L8) contains the node for
+this package **commented out**. What actually starts is the *other* alternative:
+`odrive_ros_control`'s `odrive_ros_control_node`, launched under the node name **`odrive_driver`**
+([`:12-16`](../../../open_mower/launch/include/_odrive_can4x4.launch#L12)) plus a `controller_spawner` for
+`/front` and `/rear` velocity controllers
+([`:18-21`](../../../open_mower/launch/include/_odrive_can4x4.launch#L18)).
 
-### Subscribes to
+**Deleting this package would still break the build**, because `mower_comms` includes its generated headers
+([`mower_comms.cpp:27-28`](../../../mower_comms/src/mower_comms.cpp#L27)) and lists it as a catkin component
+([`mower_comms/CMakeLists.txt:20`](../../../mower_comms/CMakeLists.txt#L20)). So the honest statement is:
 
-* `/control_message`: Input setpoints for the ODrive.
+> **As this repo ships it, `odrive_can` is used for its three messages and one service, and not for its node.**
+> The live ODrive status path is `odrive_driver` (from `odrive_ros_control`) → `mower_comms::ODriveDrive`, which
+> subscribes to `/odrive_driver/controller_status` and `/odrive_driver/odrive_status` and calls
+> `odrive_driver/sdo` ([`ODriveDrive.hpp:16-23`](../../../mower_comms/src/ODriveDrive.hpp#L16)).
 
-  The ODrive will interpret the values of input_pos, input_vel and input_torque depending on the control mode. 
+Which ESC stack a given machine runs is **not answerable from this repository**:
+[`_comms.launch:46`](../../../open_mower/launch/include/_comms.launch#L46) includes
+`launch/include/_$(env OM_DRIVE_ESC_TYPE).launch` — **`$(env)` with no default** — and both `hoverboard4x4.yaml`
+and `odrive4x4.yaml` are present under `params/hardware_specific/STRIGA/`. Settling it means
+`echo $OM_DRIVE_ESC_TYPE` on the robot.
 
-  For example: In velocity control mode (2) input_pos is ignored, and input_torque is used as a feedforward term.
+## The wire contract
 
-  **Note:** When changing `input_mode` or `control_mode`, it is advised to set the ODrive to IDLE before doing so. Changing these values during CLOSED_LOOP_CONTROL is not advised.
+CAN identifiers pack the node id and the command id: send is `node_id_ << 5 | CmdId6::k…`
+([`src/odrive_can_node.cpp:42`](src/odrive_can_node.cpp#L42)); receive masks them back out as
+`(can_id >> 5) & 0x3F` for the node and `can_id & 0x1F` for the command
+([`:89,91`](src/odrive_can_node.cpp#L89)) — a **6-bit node id (0–63)** and a **5-bit command id (0–31)**.
+The command table the node implements is the commented enum at
+([`:8-22`](src/odrive_can_node.cpp#L8)): heartbeat `0x001`, error `0x003`, set-axis-state `0x007`, encoder
+estimates `0x009`, controller mode / input pos / input vel / input torque `0x00b–0x00e`, iq `0x014`, temperature
+`0x015`, bus voltage `0x017`, clear errors `0x018`, torques `0x01c`.
 
-### Publishes
+Every payload field is read and written **little-endian** through
+[`include/byte_swap.hpp`](include/byte_swap.hpp#L79) (`read_le<T>` / `write_le<T>`), which
+`static_assert`s `std::has_unique_object_representations_v<T>` ([`:15`](include/byte_swap.hpp#L15)) and branches on
+`std::endian` ([`:25`](include/byte_swap.hpp#L25)) — both **C++20**, which matters below. Each frame's length is
+checked before parsing (`verify_length`, e.g. [`:93`](src/odrive_can_node.cpp#L93)), and commands seen on the bus
+from **another** master are ignored rather than mirrored
+([`:151-158`](src/odrive_can_node.cpp#L151)) — so two hosts can share the bus without double-driving, which is the
+mechanism behind the "cannot be used at the same time" warning.
 
-* `/odrive_status`: Provides ODrive/system level status updates.
+### The publish gate is all-or-nothing, and that is a silent failure mode
 
-  For this topic to work, the ODrive must be configured with the following [cyclic messages](https://docs.odriverobotics.com/v/latest/manual/can-protocol.html#cyclic-messages) enabled:
+A status message is emitted only when **every** member of its group has been seen since the last publish:
 
-  - `error_msg_rate_ms`
-  - `temperature_msg_rate_ms`
-  - `bus_voltage_msg_rate_ms`
-
-  The ROS node will wait until one of each of these CAN messages has arrived before it emits a message on the `odrive_status` topic. Therefore, the largest period set here will dictate the period of the ROS2 message as well.
-
-* `/controller_status`: Provides Controller level status updates. 
-
-  For this topic to work, the ODrive must be configured with the following [cyclic messages](https://docs.odriverobotics.com/v/latest/manual/can-protocol.html#cyclic-messages) enabled:
-
-  - `heartbeat_msg_rate_ms`
-  - `encoder_msg_rate_ms`
-  - `iq_msg_rate_ms`
-  - `torques_msg_rate_ms`
-
-  The ROS node will wait until one of each of these CAN messages has arrived before it emits a message on the `controller_status` topic. Therefore, the largest period set here will dictate the period of the ROS2 message as well.
-
-### Services
-
-* `/request_axis_state`: Sets the axes requested state.
-
-  This service requires regular heartbeat messages from the ODrive to determine the procedure result and will block until the procedure completes, with a minimum call time of 1 second.
-
-  If the requested state is anything other than IDLE, this sends a `clear_errors` request to the ODrive (see below) before sending the state request.
-
-* `/clear_errors`: Manual service call to clear disarm_reason and procedure_result, reset the LED color and re-arm the brake resistor if applicable. See also [`clear_errors()`](https://docs.odriverobotics.com/v/latest/fibre_types/com_odriverobotics_ODrive.html#ODrive.clear_errors).
-
-  This does not affect the axis state.
-
-  If the axis dropped into IDLE because of an error and the intent is to re-enable it, call `/request_axis_state`
-  instead with CLOSED_LOOP_CONTROL, which clears errors automatically.
-
-### Data Types
-
-All of the Message/Service fields are directly related to their corresponding CAN message. For more detailed information about each type, and how to interpet the data, please refer to the [ODrive CAN protocol documentation](https://docs.odriverobotics.com/v/latest/manual/can-protocol.html#messages).
-
-Enum types and their corresponding integer values are listed in the ODrive API reference:
-
-- [AxisState](https://docs.odriverobotics.com/v/latest/fibre_types/com_odriverobotics_ODrive.html#ODrive.Axis.AxisState)
-- [ControlMode](https://docs.odriverobotics.com/v/latest/fibre_types/com_odriverobotics_ODrive.html#ODrive.Controller.ControlMode)
-- [InputMode](https://docs.odriverobotics.com/v/latest/fibre_types/com_odriverobotics_ODrive.html#ODrive.Controller.InputMode)
-
-If you have the `odrive` Python package installed (not mandatory for this ROS node), you translate enums like this:
-
-```py
-from odrive.enums import AxisState
-print(AxisState.CLOSED_LOOP_CONTROL) # 8
-print(AxisState(8).name) # CLOSED_LOOP_CONTROL
+```cpp
+if (ctrl_pub_flag_ == 0b1111) { ctrl_publisher_.publish(ctrl_stat_); ctrl_pub_flag_ = 0; }
+if (odrv_pub_flag_ == 0b111)  { odrv_publisher_.publish(odrv_stat_); odrv_pub_flag_ = 0; }
 ```
+([`:165-173`](src/odrive_can_node.cpp#L165))
+
+The upstream README documents the prerequisite: the ODrive itself must have the cyclic messages enabled —
+`error_msg_rate_ms`, `temperature_msg_rate_ms`, `bus_voltage_msg_rate_ms` for `odrive_status`;
+`heartbeat_msg_rate_ms`, `encoder_msg_rate_ms`, `iq_msg_rate_ms`, `torques_msg_rate_ms` for `controller_status`
+(`README:29-46`). **The consequence this page adds:** if even one of those rates is left at zero in the drive's
+config, the corresponding ROS topic **never publishes at all** — there is no partial message and no warning — and
+`mower_comms::ODriveDrive` then reports the wheel as having no status
+([`ODriveDrive.hpp:184,193`](../../../mower_comms/src/ODriveDrive.hpp#L184)). A misconfigured drive looks like a
+disconnected wheel.
+
+## Parameters
+
+No `.cfg` file exists in this package, so all three are plain reads and **none of them appears in the
+134-parameter census** — the census is a floor. And since **no `dynamic_reconfigure` spawner exists anywhere in the
+launch tree**, they are fixed at startup.
+
+| parameter | default | where | note |
+|---|---|---|---|
+| `interface` | `can0` ([`:55`](src/odrive_can_node.cpp#L55)) | `init()` | the SocketCAN interface name |
+| `node_id` | 0 ([`:56`](src/odrive_can_node.cpp#L56)) | `init()` | see the defect below |
+| `axis_idle_on_shutdown` | false ([`:57`](src/odrive_can_node.cpp#L57)) | `init()` | when true, `deinit()` sends `AXIS_STATE_IDLE` ([`:39-46`](src/odrive_can_node.cpp#L39)) |
+
+CAN bring-up **retries forever**: if the interface is down the node logs a warning and tries again every 3 s until
+ROS shuts down ([`:59-68`](src/odrive_can_node.cpp#L59)) — the comment says *"1 Hz retry"* while the rate is
+`3.0`, so the comment is the thing that's wrong. A node started before `ip link set can0 up` is not failed; it is
+waiting, which is worth knowing when bring-up looks hung.
+
+**Defect, recorded not fixed:** `node_id` is read through a type pun —
+`nh_.param<int>("node_id", reinterpret_cast<int&>(node_id_), 0)` ([`:56`](src/odrive_can_node.cpp#L56)) — while the
+member is declared `uint16_t` ([`include/odrive_can_node.hpp:55`](include/odrive_can_node.hpp#L55)). A 4-byte `int`
+is written into a 2-byte member: an out-of-bounds write of two bytes past the field, on top of the aliasing. It
+happens to work on the compilers and layouts in use; it is still the kind of thing that must not be carried into a
+port as "known good".
+
+## Topic names are not what the README says
+
+`main` constructs the node handle with the **literal string** `"ODriveCanNode"`
+([`src/main.cpp:9`](src/main.cpp#L9)), so the topics and services this node advertises are
+`<ns>/ODriveCanNode/control_message`, `…/controller_status`, `…/odrive_status`, `…/request_axis_state`,
+`…/clear_errors` — **not** the bare `/control_message` etc. that the README documents. The upstream example launch
+sets `namespace: odrive_axis0` ([`launch/example_launch.yaml:7`](launch/example_launch.yaml#L7)), which would make
+them `/odrive_axis0/ODriveCanNode/…`. With four ODrives — `odrive4x4.yaml` assigns CAN node ids
+`front_left 2, front_right 3, rear_left 0, rear_right 1`
+([`odrive4x4.yaml:8-12`](../../../open_mower/params/hardware_specific/STRIGA/odrive4x4.yaml#L8)) — one node per axis
+is required, so the namespace is not cosmetic: without it the four nodes publish the same names.
+
+`launch/example_launch.yaml` is **upstream example material, not the shipped wiring** — and its install rule is
+commented out ([`CMakeLists.txt:73-75`](CMakeLists.txt#L73)), so it is not reachable through
+`$(find odrive_can)/launch/` in an installed workspace.
+
+## The one service blocks for at least a second
+
+`request_axis_state` waits on a condition variable with a **minimum 1 s** hold-off, and additionally waits for the
+procedure to leave `BUSY` unless CLOSED_LOOP was requested
+([`:195-200`](src/odrive_can_node.cpp#L195)). The README states the requirement for heartbeat messages
+(`README:52`). Because `condition_variable::wait` releases its lock while blocked, the CAN receive path keeps
+running during the wait — checked, and stated here so nobody "fixes" a stall that isn't there. What *is* true is
+that the call occupies a ROS callback slot for ≥1 s, so a state change serialises behind it.
+
+## `rpm` on this path — the fourth drive path in `task-61`
+
+`mower_comms` fills the ESC status for the ODrive path as:
+
+```cpp
+status.rpm = vel_estimate_rads * 60 / (2 * M_PI);
+```
+([`ODriveDrive.hpp:52`](../../../mower_comms/src/ODriveDrive.hpp#L52))
+
+i.e. **it treats `ControllerStatus.vel_estimate` as rad/s** — the variable name asserts the unit rather than
+deriving it. Whether ODrive's `EncoderEstimates` velocity is rad/s or rev/s is a question about the drive's
+protocol documentation, not about this repository; **if it is rev/s, the reported rpm is overstated by 2π.**
+Marked unverified deliberately, and it is the same family as the other drive paths: the xesc path copies a value
+straight through (`mower_comms.cpp:329`), the hoverboard path synthesises one, and
+[the `mower_msgs` page](../../../mower_msgs/README.md) owns the statement that `rpm` has no consistent meaning
+across them.
+
+## A selection defect this page found in `mower_comms`, not here
+
+```cpp
+if (drive_type == "hoverboard") {
+    wheel_drive = std::make_unique<HoverboardDrive>();
+} if(drive_type == "odrive") {          // not else-if
+    wheel_drive = std::make_unique<ODriveDrive>();
+} else {
+    ROS_FATAL_STREAM("[mower_comms] Unknown drive_type: " << drive_type);
+    return 1;
+}
+```
+([`mower_comms.cpp:1242-1249`](../../../mower_comms/src/mower_comms.cpp#L1242), default `drive_type` is `"odrive"`
+at [`:1201`](../../../mower_comms/src/mower_comms.cpp#L1201))
+
+Because the second branch is a **separate `if`**, a machine with `drive_type=hoverboard` constructs the hoverboard
+driver and then falls into the `else`, logging *"Unknown drive_type: hoverboard"* and exiting with 1. **As this repo
+ships it, the hoverboard backend cannot start.** The authoritative home for this defect is arguably
+[the `mower_comms` page](../../../mower_comms/README.md); it is stated here because it is the odrive-vs-hoverboard
+switch and because it was found while reading this package — say the word and it moves.
+
+## `odrive_base` is not a package, and the build reaches outside the package directory
+
+`src/lib/ros_odrive/odrive_base/` has **no `package.xml` and no `CMakeLists.txt`** — it is a shared header/source
+collection. This package consumes it by **relative path**: `catkin_package(INCLUDE_DIRS include ../odrive_base/include)`
+and `include_directories(… ../odrive_base/include)`
+([`CMakeLists.txt:36,40-44`](CMakeLists.txt#L36)), and it **compiles the base's sources into its own executable**
+([`:47-53`](CMakeLists.txt#L47)). Consequences:
+
+- the same `socket_can.cpp` / `epoll_event_loop.cpp` are compiled separately by each consumer, so there is no
+  single object and no shared state between them;
+- `odrive_base` is invisible to catkin's dependency graph — editing it does not create a rebuild ordering between
+  the two consumers;
+- exporting `../odrive_base/include` through `catkin_package` publishes a path **outside the package**, which is
+  fragile the moment the package is installed or moved.
+
+**Build hazard:** no C++ standard is declared anywhere in `src/lib/ros_odrive`, and the one attempt is commented
+out — `#target_compile_features(odrive_can_node PRIVATE cxx_std_17)`
+([`CMakeLists.txt:55`](CMakeLists.txt#L55)) — while `byte_swap.hpp` uses C++20 facilities
+(`std::endian`, `std::has_unique_object_representations_v`). Whether this compiles therefore depends on the
+compiler's default standard on the build machine. **Not verified by building** — this is a statement about the
+files, and settling it means running `catkin build` on the target toolchain.
+
+## The ROS 2 example that is not a package
+
+`src/lib/ros_odrive/odrive_botwheel_explorer/` contains a **ROS 2** launch file
+(`launch/botwheel_explorer.launch.py`) and `ros2_control` xacro files
+(`description/urdf/diffbot.ros2_control.xacro`), but **no `package.xml` and no `CMakeLists.txt`** — so neither
+catkin nor colcon will see it. It is upstream example material for the BotWheel Explorer. It is worth knowing it
+exists: it is the only ROS 2 code in this vendored repo, and it is not built.
+
+## ROS 2
+
+- **Reusable:** the CAN layer is plain Linux (`socket_can.cpp`, `epoll_event_loop.cpp`) with no ROS dependency in
+  its logic, and the message/service definitions port mechanically. The protocol constants are the contract and do
+  not change.
+- **Rewrite:** the catkin build (`message_generation`, `catkin_package`, `add_message_files`) and the `roscpp`
+  node handle model.
+- **Decide first:** this package and `odrive_ros_control` are alternatives
+  ([`../README.md:10`](../README.md#L10)); the port should pick one rather than carrying both, and as this repo
+  ships it the one that runs is `odrive_ros_control` — whose own page is
+  [`../odrive_ros_control/README.md`](../odrive_ros_control/README.md) (upstream text, 53 lines; a wave-2 task
+  covers it).
+- **Fix while porting, not after:** the `node_id` type pun, the undeclared C++ standard, and the
+  outside-the-package `odrive_base` include path.
