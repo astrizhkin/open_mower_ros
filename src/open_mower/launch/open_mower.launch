@@ -8,7 +8,12 @@
 
     <include file="$(find open_mower)/launch/include/_move_base.launch"/>
     <include file="$(find open_mower)/launch/include/_localization.launch"/>
-    <include file="$(find open_mower)/launch/include/_teleop.launch"/>
+
+    <!-- Teleop needs a gamepad on /dev/input. Set OM_TELEOP_ENABLED=False to skip it
+         (headless / simulation runs); default True keeps the hardware path unchanged. -->
+    <group if="$(optenv OM_TELEOP_ENABLED True)">
+        <include file="$(find open_mower)/launch/include/_teleop.launch"/>
+    </group>
 
     <node pkg="mower_map" type="mower_map_service" name="map_service" output="screen">
         <!--param name="areaPerimeterTolerance" value="0.05"/>
