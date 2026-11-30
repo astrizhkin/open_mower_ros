@@ -1,2 +1,237 @@
-# slic3r_coverage_planner
-A coverage planner for ROS using libslic3r as core logic
+# slic3r_coverage_planner — and the `slic3r_wrapper` it stands on
+
+**TIER: contract.** This is the seam between *knowing the area* and *having a path to mow it*: `mower_logic`
+hands over a polygon plus holes and gets back a list of poses. Everything downstream — the checkpoint digest,
+the ExePath goals, [`ftc_local_planner`](../ftc_local_planner/README.md) — consumes what this node returns, so
+the shape of that answer is a contract even though it is implemented in 832 lines of one file.
+
+Two packages are documented here, because the second exists only to serve the first:
+
+| | |
+|---|---|
+| `src/lib/slic3r_coverage_planner/` | the ROS node: one service, one message, one service type, ~850 lines of our code |
+| `src/lib/Slic3r/` | **a git submodule**, not a vendored directory — the catkin wrapper around `libslic3r`, package name `slic3r_wrapper` |
+
+> **The submodule is not a folder in this repo.** `git ls-files -s src/lib/Slic3r` returns mode `160000`
+> (a gitlink) pinned at `48ab075c`, and [`.gitmodules`](../../../.gitmodules) points it at
+> `https://github.com/astrizhkin/Slic3r` — our fork of `slic3r/Slic3r`. So there is no page to write *inside*
+> `src/lib/Slic3r/` from this repository: a file there belongs to the fork, and the parent would have to move
+> the gitlink. Everything the wrapper needs to have written down is written down here instead.
+
+## The seam: a service, not an action
+
+The node advertises exactly one service, on the global handle with the namespace spelled into the name
+([`coverage_planner.cpp:828`](src/coverage_planner.cpp#L828)):
+
+```
+slic3r_coverage_planner/plan_path    (slic3r_coverage_planner/PlanPath)
+```
+
+Request and response, in full ([`srv/PlanPath.srv`](srv/PlanPath.srv),
+[`msg/Path.msg`](msg/Path.msg)):
+
+| request field | meaning | line |
+|---|---|---|
+| `fill_type` | `FILL_LINEAR=0` or `FILL_CONCENTRIC=1` | [`:1-3`](srv/PlanPath.srv#L1) |
+| `silent` | suppress the per-step log; also suppresses the marker publish | [`:4`](srv/PlanPath.srv#L4) |
+| `perimeter_only` | outline loops only, no fill, and forces `loops = 1` | [`:5`](srv/PlanPath.srv#L5), [`:514`](src/coverage_planner.cpp#L514) |
+| `angle` | fill direction, radians | [`:6`](srv/PlanPath.srv#L6) |
+| `distance` | line spacing **and** the offset step between outline loops, metres | [`:7`](srv/PlanPath.srv#L7) |
+| `outer_offset` | offset of the outermost outline from the given polygon | [`:8`](srv/PlanPath.srv#L8) |
+| `outline_count` | how many outline loops to generate | [`:9`](srv/PlanPath.srv#L9) |
+| `outline_overlap_count` | how many of those loops are inside the fill region's boundary | [`:10`](srv/PlanPath.srv#L10) |
+| `outline` | `geometry_msgs/Polygon` — the area | [`:11`](srv/PlanPath.srv#L11) |
+| `holes` | `geometry_msgs/Polygon[]` — prohibited areas | [`:12`](srv/PlanPath.srv#L12) |
+| **response** | `Path[] paths`, each `{ bool is_outline; nav_msgs/Path path; }` | [`:14`](srv/PlanPath.srv#L14), [`msg/Path.msg:1-2`](msg/Path.msg#L1) |
+
+**It is synchronous and single-threaded.** `main` ends in `ros::spin()`
+([`:830`](src/coverage_planner.cpp#L830)) and the handler is a plain function returning `bool`
+([`:403`](src/coverage_planner.cpp#L403)). There is no goal, no feedback, no cancel, no preemption — the
+caller blocks for the whole plan, and a second caller waits. A replacement that becomes an action changes the
+caller's failure modes, even if the geometry is identical.
+
+### Who calls it, and how often
+
+`mower_logic` opens the client at [`mower_logic.cpp:993`](../../mower_logic/src/mower_logic/mower_logic.cpp#L993)
+and calls it from `MowingBehavior`. The request is built from the `MowerLogic` config — `outline_count`,
+`outline_overlap_count`, `outline_offset → outer_offset`, `tool_width → distance`,
+`perimeter_dry_run → perimeter_only`
+([`MowingBehavior.cpp:210-220`](../../mower_logic/src/mower_logic/behaviors/MowingBehavior.cpp#L210);
+the parameters themselves are on the [`mower_logic` page](../../mower_logic/README.md), defaults in
+[`MowerLogic.cfg:13,21-23,27`](../../mower_logic/cfg/MowerLogic.cfg#L13)).
+
+**The caller does an angle search, and that is the dominant cost of this seam.**
+[`MowingBehavior.cpp:227-249`](../../mower_logic/src/mower_logic/behaviors/MowingBehavior.cpp#L227) calls
+`plan_path` **once every 0.1 radian over 2π — 63 full plans** — scoring each with `evaluate_path`
+([`:285-305`](../../mower_logic/src/mower_logic/behaviors/MowingBehavior.cpp#L285), a sum of absolute yaw
+changes between consecutive poses), then calls it a **64th time** with the best angle and `silent = false`.
+So the planner is asked to plan the same area 64 times before the mower moves, and `silent` exists precisely to
+keep those 63 probes from flooding the log and the markers
+([`:244`](../../mower_logic/src/mower_logic/behaviors/MowingBehavior.cpp#L244),
+[`coverage_planner.cpp:793`](src/coverage_planner.cpp#L793)).
+
+The answer is then hashed: `MowingBehavior.cpp:255-267`
+([`:255`](../../mower_logic/src/mower_logic/behaviors/MowingBehavior.cpp#L255)) runs SHA-256 over the **raw
+bytes of every `geometry_msgs::Pose` of every returned path** and compares it to the stored checkpoint digest
+([`:270-280`](../../mower_logic/src/mower_logic/behaviors/MowingBehavior.cpp#L270)). Any change in point
+spacing, point order, or float output changes the digest and the mower restarts the area from pose 0. The
+digest/checkpoint semantics belong to the [`mower_logic` page](../../mower_logic/README.md); what belongs here
+is that **this node's output ordering and discretisation are load-bearing for that hash**.
+
+`is_outline` has exactly one consumer: with `add_fake_obstacle` on (default off,
+[`MowerLogic.cfg:67`](../../mower_logic/cfg/MowerLogic.cfg#L67)), `mower_logic` inserts a nav point at the
+start of an outline path to help the approach
+([`MowingBehavior.cpp:408-413`](../../mower_logic/src/mower_logic/behaviors/MowingBehavior.cpp#L408)).
+
+### The node's own surface
+
+| | |
+|---|---|
+| subscribes | **nothing** |
+| publishes | `slic3r_coverage_planner/path_marker_array` — `visualization_msgs/MarkerArray`, **latched**, and only when `visualize_plan` ([`:823-826`](src/coverage_planner.cpp#L823)); the first marker is a `DELETEALL` ([`:796-804`](src/coverage_planner.cpp#L796)) |
+| service | `slic3r_coverage_planner/plan_path` ([`:828`](src/coverage_planner.cpp#L828)) |
+| parameters | **one**: `visualize_plan`, private, default **`true`** ([`:821`](src/coverage_planner.cpp#L821)) |
+| `dynamic_reconfigure` | none — this is a plain node, not a plugin, and not configurable at runtime |
+| hard-coded | frame `map` ([`:677`](src/coverage_planner.cpp#L677)), `header.seq = 0` ([`:678`](src/coverage_planner.cpp#L678)), marker namespace `mower_map_service_lines` ([`:152`](src/coverage_planner.cpp#L152)) |
+
+Launched in the product at [`open_mower.launch:83`](../../open_mower/launch/open_mower.launch#L83) and in the
+simulation at [`sim_mower_logic.launch:17`](../../open_mower/launch/sim_mower_logic.launch#L17) (there
+`required="true"`, so a planner that dies takes the sim down).
+
+## What the planner does — the behaviour a replacement must reproduce
+
+Not a coverage-optimiser in the robotics sense. It is a **2D slicer**: it reuses the geometry engine that
+generates 3D-print toolpaths, pointed at a lawn.
+
+1. **Integer geometry, microns.** Every coordinate goes through `scale_()` / `unscale_()` — libslic3r's
+   10⁶-per-metre fixed point — because the work is done by Clipper
+   ([`:408-410`](src/coverage_planner.cpp#L408)). Sub-metre decisions are exact; sub-micron ones do not exist.
+2. **Hole hygiene, which is ours, not libslic3r's.** Holes outside the outline are dropped; holes inside holes
+   are removed; intersecting holes are merged with a Clipper union and the merge loop **restarts** via
+   `goto CHECK_INTERSECTIONS` ([`:442-474`](src/coverage_planner.cpp#L442)); a hole that straddles the boundary
+   is **subtracted from the outline** and removed from the hole list
+   ([`:479-494`](src/coverage_planner.cpp#L479)). Both boolean helpers degrade loudly rather than failing:
+   a union that yields more than one polygon reverts to the subject
+   ([`:351-356`](src/coverage_planner.cpp#L351)), and a difference that yields several picks the largest by
+   area ([`:375-391`](src/coverage_planner.cpp#L375)). This is the part of the file most likely to have been
+   written against real, badly-drawn maps.
+3. **Outline loops.** `loops = perimeter_only ? 1 : outline_count`; each loop is an inward offset of the last,
+   the first by `outer_offset` and the rest by `distance`; `outline_overlap_count` marks which loops count as
+   inside the fill region ([`:510-546`](src/coverage_planner.cpp#L510)).
+4. **Loop nesting and traversal.** Contours and hole loops are nested by containment, area outlines traversed
+   outside-in (`traverse_from_right`), obstacle outlines inside-out (`traverse_from_left`) and then point-reversed
+   ([`:568-627`](src/coverage_planner.cpp#L568)).
+5. **Fill.** `FillRectilinear` for `FILL_LINEAR`, `FillConcentric` otherwise, with `min_spacing = distance`
+   (i.e. **line spacing = `tool_width`**) and `angle` as the direction
+   ([`:642-661`](src/coverage_planner.cpp#L642)). Note `link_max_length` is set to `scale_(1.0)` at
+   [`:648`](src/coverage_planner.cpp#L648) and then **overwritten to `0`** at
+   [`:657`](src/coverage_planner.cpp#L657) — a dead assignment that decides whether fill segments get joined,
+   and nothing documents which value was intended.
+6. **Discretisation to poses.** Everything is resampled with `equally_spaced_points(scale_(0.1))` — **0.1 m** —
+   for outlines ([`:223`](src/coverage_planner.cpp#L223)) and for fill lines
+   ([`:750`](src/coverage_planner.cpp#L750)); each pose's orientation is the direction to the next point, `z`
+   is always 0, and the final pose repeats the previous orientation
+   ([`:781-788`](src/coverage_planner.cpp#L781)). Anything that changes 0.1 m changes the digest above.
+7. **Loop-to-loop transitions are smoothed, with a collision check.** For each next loop the code picks the
+   point nearest the previous end, then tries a "spiral" entry three points further on, and only accepts it if
+   the connecting segment does not intersect the next outer polygon
+   ([`:230-272`](src/coverage_planner.cpp#L230)).
+8. **Obstacles are visited nearest-first, then approached from outside.** A greedy nearest-neighbour ordering
+   of obstacle groups by distance to the previous end point
+   ([`:698-727`](src/coverage_planner.cpp#L698)), then each obstacle path is **reversed** so the mower arrives
+   at the obstacle's outside edge rather than starting beside it
+   ([`:729-739`](src/coverage_planner.cpp#L729)). The comment at [`:696-697`](src/coverage_planner.cpp#L696)
+   says why: the 3D-printing sweep order is inefficient for a mower.
+
+## The dependency: what `slic3r_wrapper` is, and what it costs
+
+- **It is a fork, pinned by commit.** Submodule at `48ab075c` ("wrap as catkin package"), remote
+  `https://github.com/astrizhkin/Slic3r`, upstream `slic3r/Slic3r`. The checkout is a **detached HEAD**, so a
+  reproducible build depends on that commit still existing on the fork.
+- **It is old.** `slic3r_wrapper` declares version **1.3.0** ([`../Slic3r/package.xml`](../Slic3r/package.xml))
+  — the 2016-era Slic3r line, whose geometry engine we depend on.
+- **It is AGPL-3.0**, and so is the planner: `package.xml:7` of this package says `AGPLv3` and
+  [`LICENSE`](LICENSE) is the 661-line Affero text; the wrapper says the same
+  ([`../Slic3r/package.xml`](../Slic3r/package.xml), `../Slic3r/LICENSE`). Whatever replaces the planner, the
+  licence boundary of anything derived from this code is a question for the owner, not something to answer in
+  a migration task.
+- **The build cost is real.** `xs/src` holds **278 tracked files and 102,472 lines** of C/C++, of which 35,545
+  are `libslic3r` proper; the rest is bundled geometry — `clipper`, `expat`, `poly2tri`, `polypartition`,
+  `admesh`, `BSpline`, `miniz`, `ZipArchive`, `exprtk`, plus `boost/nowide` headers. The wrapper builds **nine
+  static libraries** (`SLIC3R_STATIC ON` at [`../Slic3r/src/CMakeLists.txt:7`](../Slic3r/src/CMakeLists.txt#L7);
+  the library list at [`../Slic3r/CMakeLists.txt:16-25`](../Slic3r/CMakeLists.txt#L16)), and the header install
+  is admittedly crude — it copies `xs/src/` wholesale to `${CATKIN_PACKAGE_INCLUDE_DESTINATION}/..`
+  ([`../Slic3r/CMakeLists.txt:43-56`](../Slic3r/CMakeLists.txt#L43)); the wrapper's own two-line README says
+  *"Install phase for headers looks dirty"*.
+- **A clean build needs the network.** Every build path runs `git submodule update --init --recursive`
+  ([`docker/Dockerfile:29`](../../../docker/Dockerfile#L29), and the same in `Dockerfile.incremental:11`,
+  `Dockerfile.proxy:39`, `Dockerfile.omdebug:33`). Without it, `slic3r_wrapper` is an empty directory and the
+  workspace cannot configure.
+- **The version string comes from git.** The wrapper's build runs `git rev-parse --short HEAD`
+  ([`../Slic3r/src/CMakeLists.txt:55`](../Slic3r/src/CMakeLists.txt#L55)), so building from a tarball or a
+  git-less checkout silently changes it.
+- **This package's own build** links `${catkin_LIBRARIES} ${Boost_LIBRARIES}`
+  ([`CMakeLists.txt:217`](CMakeLists.txt#L217)) — the nine static libraries arrive transitively through
+  `slic3r_wrapper`'s `catkin_package(LIBRARIES …)` — and `find_package(Boost REQUIRED COMPONENTS system
+  thread)` at [`:23`](CMakeLists.txt#L23). The `-std=c++11` line is commented out at
+  [`:6`](CMakeLists.txt#L6), one of the packages with no declared standard.
+
+### The fact that changes the migration decision
+
+**`slic3r_coverage_planner` is not the only consumer.** `mower_map` links `slic3r_wrapper` directly
+([`mower_map/CMakeLists.txt:31`](../../mower_map/CMakeLists.txt#L31),
+[`mower_map/package.xml:22,34`](../../mower_map/package.xml#L22)) and uses it for plain polygon work:
+`Polygon`/`Point`/`scale_`/`unscale_`, `poly.area()`
+([`mower_map_service.cpp:239-245`](../../mower_map/src/mower_map_service.cpp#L239)) and Clipper-based
+`poly.simplify(tolerance, out)` with a largest-area fallback for self-intersecting areas
+([`:267-300`](../../mower_map/src/mower_map_service.cpp#L267)). It includes exactly one header,
+`ClipperUtils.hpp` ([`:23`](../../mower_map/src/mower_map_service.cpp#L23)), and gets the rest transitively.
+
+So replacing this planner with Fields2Cover or `opennav_coverage` **does not remove the vendored AGPL
+dependency** — `mower_map` would still need it, or would need its own small rewrite onto bare Clipper. The
+distro-availability story for the planner (no ROS 2 package for `opennav_coverage`; Fields2Cover current at
+2.1.1, with a v3 line that is a frozen branch — recorded in the team workspace's
+`team/research/ros2-migration.md`, which is **not** part of this repository) is only half the decision.
+
+## What a drop-in replacement must match
+
+Item by item, in the order a reviewer can check them:
+
+1. the **service shape** — or an explicit, agreed change to it (async, cancel, feedback), because the caller
+   currently blocks;
+2. the **64-call budget** — the angle search at `MowingBehavior.cpp:227` calls this node 64 times per area;
+   a planner that is 5× slower is not a drop-in, and a replacement that offers its own angle choice makes
+   those 63 calls wasted work worth deleting;
+3. **digest stability** — output must be deterministic and, if the checkpoint hash is to survive, byte-identical
+   in pose order and spacing;
+4. **0.1 m resampling** of both outlines and fill lines, orientation from the segment to the next point, `z = 0`;
+5. **hole hygiene semantics** — outside holes dropped, holes-in-holes dropped, straddling holes subtracted from
+   the outline, and the largest-polygon fallbacks;
+6. **outline loop semantics** — `outline_count`, `outline_overlap_count`, `outer_offset`, and the fact that
+   `perimeter_only` forces one loop and skips fill;
+7. **fill spacing = `tool_width`**, direction = `angle`;
+8. **obstacle ordering** — nearest-first between obstacles, each approached from the outside;
+9. **`is_outline`** set on outline paths, because `add_fake_obstacle` depends on it;
+10. the **latched `path_marker_array`** with its `DELETEALL` first marker, if rviz debugging is to keep working.
+
+## Hazards and open questions
+
+- **No cancel, no timeout.** One slow plan blocks mowing start; 64 of them are the normal case.
+- **`FILL_CONCENTRIC` is dead.** The constant exists ([`srv/PlanPath.srv:2`](srv/PlanPath.srv#L2)) and **no
+  caller in the tree sets it** — `mower_logic` and `mower_utils`' `planner_test` both use `FILL_LINEAR`
+  ([`planner_test.cpp:61`](../../mower_utils/src/planner_test.cpp#L61)). A replacement need not implement it
+  unless someone wants it.
+- **`link_max_length` is assigned twice** ([`:648`](src/coverage_planner.cpp#L648),
+  [`:657`](src/coverage_planner.cpp#L657)); the second wins. Whether joined fill lines were intended is not
+  recorded anywhere.
+- **`OutlinePoly` is an empty class** ([`src/OutlinePoly.h:10-11`](src/OutlinePoly.h#L10)) compiled into the
+  binary ([`CMakeLists.txt:213-214`](CMakeLists.txt#L213)) — residue, not structure.
+- **The dev tool is the only other caller.** `mower_utils`' `planner_test`
+  ([`planner_test.cpp:25-65`](../../mower_utils/src/planner_test.cpp#L25), launched by
+  [`planner_test.launch`](../../mower_utils/launch/planner_test.launch)) pulls a map area and plans with
+  hard-coded `outline_count = 4`, `distance = 0.3`. It asserts nothing.
+- **Is the 64-call search worth its cost, and is `evaluate_path`'s sum-of-|Δyaw| the right objective?** It is
+  the only place the system expresses "which mowing direction is better", and it is expressed as a proxy
+  computed by repeated full plans.
+- **Does the owner want to keep an AGPL-3.0 geometry engine at all**, given that `mower_map` would keep it alive
+  even if the planner were replaced?
