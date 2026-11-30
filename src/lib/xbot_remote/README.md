@@ -68,7 +68,22 @@ void joyVelReceived(const geometry_msgs::Twist::ConstPtr &joy_vel) {
 So a phone command and an autonomous command are **not arbitrated by the mux's priority numbers**; they are
 arbitrated by one boolean from the current behaviour — `redirect_joystick()`
 ([`Behavior.h:191`](../../mower_logic/src/mower_logic/behaviors/Behavior.h#L191), *"return true to redirect
-joystick speeds to the controller"*). Two consequences worth stating:
+joystick speeds to the controller"*). **It is pure virtual, so every behaviour decides for itself — and only two
+of the eight implementations say yes:** `ManualBehavior`
+([`ManualBehavior.cpp:67`](../../mower_logic/src/mower_logic/behaviors/ManualBehavior.cpp#L67)) and
+`AreaRecordingBehavior`
+([`AreaRecordingBehavior.cpp:447`](../../mower_logic/src/mower_logic/behaviors/AreaRecordingBehavior.cpp#L447)).
+`IdleBehavior` ([`:184`](../../mower_logic/src/mower_logic/behaviors/IdleBehavior.cpp#L184)),
+`MowingBehavior` ([`:670`](../../mower_logic/src/mower_logic/behaviors/MowingBehavior.cpp#L670)),
+`DockingBehavior` ([`:320`](../../mower_logic/src/mower_logic/behaviors/DockingBehavior.cpp#L320)),
+`UndockingBehavior` ([`:195`](../../mower_logic/src/mower_logic/behaviors/UndockingBehavior.cpp#L195)),
+`DebugBehavior` ([`:270`](../../mower_logic/src/mower_logic/behaviors/DebugBehavior.cpp#L270)) and
+`PerimeterBase` ([`PerimeterDocking.cpp:342`](../../mower_logic/src/mower_logic/behaviors/PerimeterDocking.cpp#L342))
+all return **false**. The state list
+itself is owned by [the behaviours page](../../mower_logic/src/mower_logic/behaviors/README.md); what this page
+adds is the consequence: **the app's stick does nothing while the mower is IDLE.** A remote-control test that
+starts from idle and sees no motion is not a broken bridge — it is the gate working. Two further consequences
+worth stating:
 
 - **Reversal is re-signed in the supervisor**: when `linear.x < 0` the angular component is **negated** before
   republish ([`mower_logic.cpp:932-937`](../../mower_logic/src/mower_logic/mower_logic.cpp#L932)), with the comment
@@ -120,8 +135,8 @@ establish is that if the websocket is reachable, it is **unauthenticated and pla
 ## Build and dependency notes
 
 - **`nlohmann/json` is fetched from the internet at build time**, pinned to v3.11.3
-  ([`CMakeLists.txt:2,29-30`](CMakeLists.txt#L2)) — the same `FetchContent` route `mower_map` takes
-  (`src/mower_map/CMakeLists.txt`), and the same consequence: an air-gapped build fails.
+  ([`CMakeLists.txt:2,29-30`](CMakeLists.txt#L2)) — the same `FetchContent` route
+  [`mower_map` takes](../../mower_map/README.md), and the same consequence: an air-gapped build fails.
 - `find_package(websocketpp REQUIRED)` ([`:21`](CMakeLists.txt#L21)) expects a distro-provided CMake config;
   `package.xml` declares `libwebsocketpp-dev` as a **build_depend only**
   ([`package.xml:14`](package.xml#L14)) — there is no `exec_depend`, which is defensible for a header-only
