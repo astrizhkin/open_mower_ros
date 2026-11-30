@@ -30,6 +30,19 @@ or the firmware may depend on a `/json` topic. The app decodes BSON everywhere
 (`mqtt_connection.dart:219,:225,:231,:237,:243,:249,:293`) and never parses JSON inbound. Design against
 `*/bson`; treat `/json` as something a developer turns on by hand while debugging.
 
+**The tool that exercises this contract from a terminal is not in this repo.** `botctrl` lives in the sibling
+checkout `../striga_cli`, at `ros/botctrl.py` — a different repository on a different forge (Gitea,
+`mower.org`) — because it is a client of this interface, not a ROS node. It reads the JSON twin, which is the
+only reason `OM_MQTT_PUBLISH_JSON` exists. References to it in this page are by **repo and path, never by
+line number**: a cross-repo line number rots the moment either repo moves.
+
+**One rule, two copies — this page is the authoritative one.** `striga_cli/ros/README.md` restates the
+BSON/JSON rule because its reader does not have this file next to them. That text is a **copy**: when rule 1
+changes, the copy changes in the same change, not later. If the two ever disagree, **this page wins** and the
+other is a bug. The rule runs both ways — a copy must not cite line numbers from the other repo either, and as
+of this writing `striga_cli/ros/README.md:108` does exactly that (`xbot_monitoring.cpp:816,92,120`); convert
+it to a repo-and-path reference the next time that file is touched.
+
 **2. The prefix is empty here, and the app does not know about prefixes at all.** The mower prepends
 `external_mqtt_topic_prefix` to every publish and every subscribe
 ([`:97,:99,:111,:113,:270-278`](src/lib/xbot_monitoring/src/xbot_monitoring.cpp#L97)), and appends a
