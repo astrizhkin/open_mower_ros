@@ -74,7 +74,8 @@ each stage logs at a different rate:
    a message whose accuracy field is unset (therefore `0.0`) passes the gate. The same shape as
    `mower_logic::isGpsGood()`, whose finding is owned by the `xbot_msgs` page (wave 2,
    [`../xbot_msgs/README.md`](../xbot_msgs/README.md)); the consequence here is that the *filter* also accepts the
-   zero, so it is not caught downstream.4. Acceptance requires **any one** of `pose_valid`, `motion_vector_valid`, `position_accuracy_valid`
+   zero, so it is not caught downstream.
+4. Acceptance requires **any one** of `pose_valid`, `motion_vector_valid`, `position_accuracy_valid`
    ([`:379-384`](src/xbot_positioning.cpp#L379)) — one valid flag is enough to let the sample through.
 
 Then two acquisition rules that are easy to mistake for a fault:
@@ -122,7 +123,7 @@ block above. Per §4.1, everything in this table is *"as this repo ships it"*; o
 | out | `odom_3d_out` | [`:561`](src/xbot_positioning.cpp#L561); consumers `mower_logic` ([`mower_logic.cpp:1021`](../../mower_logic/src/mower_logic/mower_logic.cpp#L1021), **queue 0**), `monitoring` ([`:314`](../../mower_logic/src/monitoring/monitoring.cpp#L314)), `mower_utils` ([`ftc_planner_test.cpp:96`](../../mower_utils/src/ftc_planner_test.cpp#L96)), `debug/slip.launch` |
 | out | `xb_pose_out` → `xbot_positioning/xb_pose` | [`:567`](src/xbot_positioning.cpp#L567), remapped at [`_localization.launch:6`](../../open_mower/launch/include/_localization.launch#L6); consumers `mower_logic` ([`:1020`](../../mower_logic/src/mower_logic/mower_logic.cpp#L1020), **queue 0**), `AreaRecordingBehavior` ([`:156,420,429`](../../mower_logic/src/mower_logic/behaviors/AreaRecordingBehavior.cpp#L156), including `waitForMessage`), `monitoring`, `heatmap_generator` |
 | out | `odom_2d_out`, `kalman_state`, `debug_expected_motion_vector`, `gps_vel`, `gps_baselink` | only when the gates above open ([`:563-574`](src/xbot_positioning.cpp#L563)) |
-| service | `xbot_positioning/set_gps_state` | [`:528`](src/xbot_positioning.cpp#L528); client `mower_logic.cpp:999` — this is the service whose identically-shaped twin in `mower_msgs` is dead in this repo (wave 2, `src/mower_msgs/README.md`) |
+| service | `xbot_positioning/set_gps_state` | [`:528`](src/xbot_positioning.cpp#L528); client `mower_logic.cpp:999` — this is the live one; the identically-shaped twin in `mower_msgs` (`srv/GPSControlSrv.srv`) has **no server and no client anywhere in this repo**, and [the `mower_msgs` page](../../mower_msgs/README.md#L178) records it as an owner decision, not ours |
 | service | `xbot_positioning/set_robot_pose` | [`:529`](src/xbot_positioning.cpp#L529) |
 
 `KalmanState.msg` ([`msg/KalmanState.msg`](msg/KalmanState.msg)) is explicitly *"intended for debug purposes"* and
