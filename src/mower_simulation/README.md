@@ -67,17 +67,130 @@ The sensor streams are constants too, in the same way:
   `contact_0…contact_3` ([`:402`](src/mower_comms_sim.cpp#L402)). **The bumper can never fire**, so
   [the `contact_sensor_layer` page](../lib/navigation_layers/contact_sensor_layer/README.md) describes a plugin
   whose input is hard-wired off in the only simulation that runs it.
-- **IMU**: `sensor_msgs::Imu` on `imu/data_raw` ([`:406`](src/mower_comms_sim.cpp#L406)) — the same topic the real
-  receiver's IMU uses, per [the `xbot_driver_gps` page](../lib/xbot_driver_gps/README.md).
+- **IMU**: `sensor_msgs::Imu` on `imu/data_raw` ([`:406`](src/mower_comms_sim.cpp#L406)). **Corrected on the
+  follow-up pass:** the real producer of that topic is **`mower_comms` itself**
+  ([`mower_comms.cpp:1228`](../mower_comms/src/mower_comms.cpp#L1228)), not the GPS receiver — the receiver
+  advertises `imu` in its own private namespace
+  ([`driver_gps_node.cpp:484`](../lib/xbot_driver_gps/src/driver_gps_node.cpp#L484)) and nothing remaps it onto
+  `/imu/data_raw`. So this really is a like-for-like comparison against the node it replaces, which is what the
+  table below relies on.
 - **`cmd_vel_safe`**: published by the simulator ([`:407`](src/mower_comms_sim.cpp#L407)) — **and no node in this
-  repository publishes `/cmd_vel_safe` in the real graph**, which the ODrive page records. So a simulation-driven
+  repository publishes `/cmd_vel_safe` in the real graph**, as
+  [the `odrive_ros_control` page](../lib/ros_odrive/odrive_ros_control/README.md) records. So a simulation-driven
   test of the ros_control drive path sees a producer that the shipped machine does not have. That is the single
   most consequential divergence on this page.
 
-**What I did not compare on this pass, stated as a gap rather than a zero:** a field-by-field diff of
-`ESCStatus`, `HighLevelStatus` and `Imu` between `mower_comms` and `mower_comms_sim`. The table above covers
-`Status`, USS and Contact, which is where the safety flags live; the remaining three need the same treatment and
-should be added here rather than guessed at.
+## `ESCStatus`, `HighLevelStatus` and `Imu`, field by field
+
+The table above covers `Status`, USS and Contact. This closes the three I left open. **Nothing here was run**:
+every row is read from source, and where a value is derived I say what it is derived from.
+
+### `ESCStatus` — five identical copies, and two of them are non-zero constants
+
+The simulator has **one** fill and applies it to **all five** ESC fields — four wheels **and the blade**
+([`mower_comms_sim.cpp:215-219`](src/mower_comms_sim.cpp#L215)):
+
+| field | real producer ([`mower_comms.cpp`](../mower_comms/src/mower_comms.cpp)) | sim ([`:147-154`](src/mower_comms_sim.cpp#L147)) | observable in sim? |
+|---|---|---|---|
+| `status` | derived from the xESC fault code: `OFF` when `esc_power` is false (`:305`), `DISCONNECTED` (`:310`), `ERROR` (`:314`), `OK` (`:317`), `OVERHEATED` on either over-temp bit (`:320-324`) | **`ESC_STATUS_OK`, always** | **No.** `DISCONNECTED`, `ERROR`, `OVERHEATED`, `STALLED`, `SLIP` can never appear. |
+| `temperature_motor` | `vesc_status.state.temperature_motor` (`:331`) | **`40`, always** | **No — and this is the trap.** It is not zero, it is a plausible reading. |
+| `temperature_pcb` | `vesc_status.state.temperature_pcb` (`:332`) | **`45`, always** | **No.** Same shape. |
+| `rpm` | `vesc_status.state.rpm` (`:329`) | **`0`, always** | **No.** See the consequence below. |
+| `tacho` | `vesc_status.state.tacho` (`:328`) | `0`, always | No. |
+| `current` | `vesc_status.state.current_input` (`:330`) | `0`, always | No. |
+| `xesc_status` | the raw fault bits, OR-ed across an axle (`:482-483`) | **never assigned** — default-initialised | No. |
+
+Two consequences that are not stylistic:
+
+- **`rpm = 0` while `mow_enabled = true`.** `mower_logic` implements a genuine safety check: with
+  `enable_mower` set and commanded blade power above zero, `mow_esc_status.rpm < 1000` sustained for 10 s raises
+  `EMERGENCY_ESC` with reason *"mower blade low RPM"*
+  ([`mower_logic.cpp:606-621`](../mower_logic/src/mower_logic/mower_logic.cpp#L606)). The simulator reports
+  `mow_enabled = true` ([`mower_comms_sim.cpp:172`](src/mower_comms_sim.cpp#L172)) and `rpm = 0`
+  ([`:151`](src/mower_comms_sim.cpp#L151)) at the same time. **I did not run this, so I am not reporting an
+  observed trip** — the statement is that the two fields the check reads are hard-coded to values on opposite
+  sides of it, and one mowing sim run settles it either way.
+- **`fillEscStatus` ignores `esc_power`.** The real node's first branch is `esc_power == false → ESC_STATUS_OFF`
+  ([`mower_comms.cpp:305`](../mower_comms/src/mower_comms.cpp#L305)), and `esc_power` is the one `Status` field
+  the simulator *does* derive ([`mower_comms_sim.cpp:165`](src/mower_comms_sim.cpp#L165)). So in the simulator the
+  ESCs report **OK while the board is de-energised** — a state the real node represents explicitly and the sim
+  cannot.
+- **Two of `mower_logic`'s emergencies read exactly the fields the sim pins.** The over-temperature emergency
+  fires if **any** of the five ESC fields reports `ESC_STATUS_OVERHEATED`
+  ([`mower_logic.cpp:594-601`](../mower_logic/src/mower_logic/mower_logic.cpp#L594)) — and those are the same five
+  fields the simulator fills with one constant, so it can never fire. The motor-control-error emergency is a
+  **`<=` comparison**: `status <= ESC_STATUS_ERROR` on all five fields
+  ([`:575-579`](../mower_logic/src/mower_logic/mower_logic.cpp#L575)), which because `DISCONNECTED = 99` and
+  `ERROR = 100` catches **a disconnected ESC as well as a faulted one**. The sim's constant `ESC_STATUS_OK = 200`
+  never satisfies it. **A disconnected wheel is the most ordinary real fault there is, and the simulator has no
+  state in which it can be seen.** A sim run that never raises an ESC emergency is therefore not evidence that
+  any of these emergencies works.
+
+### `HighLevelStatus` — not produced by either comms node, but several of its fields are downstream of the constants
+
+**Ownership first, because the framing matters:** `HighLevelStatus` is published by **`mower_logic`**, not by
+`mower_comms` or the simulator. The simulator only **consumes** it
+([`mower_comms_sim.cpp:413`](src/mower_comms_sim.cpp#L413)) and uses one field — `state` — to derive `esc_power`
+([`:165`](src/mower_comms_sim.cpp#L165)). So there is no sim-vs-real diff for the message itself. **The diff is in
+what `mower_logic` computes from it**, and that is where a green sim run stops being evidence:
+
+| `HighLevelStatus` field | computed by `mower_logic` from | value in a sim run |
+|---|---|---|
+| `emergency` | `last_status.emergency` ([`mower_logic.cpp:492`](../mower_logic/src/mower_logic/mower_logic.cpp#L492)) | **genuinely modelled** — see the correction below |
+| `is_charging` | `last_status.charging` ([`:493`](../mower_logic/src/mower_logic/mower_logic.cpp#L493)) | **`false`, always** — the sim hard-codes `charging = false` ([`mower_comms_sim.cpp:163`](src/mower_comms_sim.cpp#L163)) |
+| `battery_percent` | `last_status.battery_soc`, clamped to 0–100 ([`:728-734`](../mower_logic/src/mower_logic/mower_logic.cpp#L728)) | **95, always** ([`mower_comms_sim.cpp:211`](src/mower_comms_sim.cpp#L211)) — so the `battery_shutdown_soc` branch ([`:748`](../mower_logic/src/mower_logic/mower_logic.cpp#L748)) can never fire in sim |
+| `gps_quality_percent` | the positioning estimate, with `0` and **`-1`** sentinels ([`:668-685`](../mower_logic/src/mower_logic/mower_logic.cpp#L668)) | derived from the fake pose that `mower_simulation` publishes — see [the `xbot_positioning` page](../lib/xbot_positioning/README.md) |
+| `current_area` / `current_path` / `current_pose_index` | `MowingBehavior::INSTANCE` ([`:427-438`](../mower_logic/src/mower_logic/mower_logic.cpp#L427)), **`-1` when not mowing** ([`:443-445`](../mower_logic/src/mower_logic/mower_logic.cpp#L443)) | real — these come from the behaviour, not from the comms stand-in |
+| `state`, `state_name`, `sub_state_name` | the current behaviour ([`:449-456`](../mower_logic/src/mower_logic/mower_logic.cpp#L449)) | real; the packed `state` word and its sentinels are owned by [the `mower_msgs` page](../mower_msgs/README.md) |
+
+**A correction to my own earlier paragraph on this page.** I wrote that `Status`'s fields are constants, and read
+as a whole that sentence over-reaches. `publishStatus()` continues past where I quoted it and sets
+`emergency = isEmergency()` and `temporary_emergency = isTemporaryEmergency()`
+([`mower_comms_sim.cpp:205-206`](src/mower_comms_sim.cpp#L205)) from a per-bit model that the service handlers
+drive, with durations and auto-reset on expiry ([`:110-115`](src/mower_comms_sim.cpp#L110)). **Those two fields
+are genuinely modelled, and the emergency semantics are the most faithful part of the simulator.** The constants
+are the *timeout and fault* flags (`uss_timeout`, `imu_timeout`, `bms_timeout`, `ll_timeout`, `battery_empty`,
+`rain_detected`, `mower_status`, `mow_enabled`) and the battery numbers
+(`v_battery = 39.0`, `v_charge = 0.0`, `battery_soc = 95`, [`:208-211`](src/mower_comms_sim.cpp#L208)).
+
+### `Imu` — the gyro is a copy of the command, so it cannot disagree with it
+
+| field | real producer ([`mower_comms.cpp:998-1008`](../mower_comms/src/mower_comms.cpp#L998)) | sim ([`mower_comms_sim.cpp:317-327`](src/mower_comms_sim.cpp#L317)) | observable in sim? |
+|---|---|---|---|
+| `linear_acceleration.x`, `.y` | `imu->acceleration_mss[]` through the per-axis index and sign multipliers | **`0`, always** | No lateral or longitudinal acceleration ever appears. |
+| `linear_acceleration.z` | same | **`9.8`, always** | A constant gravity vector. |
+| `angular_velocity.x`, `.y` | `imu->gyro_rads[]` with the same remapping | **`0`, always** | No roll or pitch rate. |
+| `angular_velocity.z` | `imu->gyro_rads[]` | **`last_cmd_vel_safe.angular.z`** — the simulator's own commanded yaw rate | **No, and this is the important one.** |
+| `orientation` | never set | never set | — |
+| all three covariance arrays | **never set** | **never set** | — |
+
+- **The gyro is feedback, not a sensor.** `angular_velocity.z` is the yaw rate the simulator decided to command
+  ([`:325`](src/mower_comms_sim.cpp#L325)), echoed straight back. Any test that asks *"does the estimator notice
+  when measured rotation disagrees with commanded rotation"* is **vacuous in this simulation** — by construction
+  the two always agree.
+- **The axis remapping is not exercised.** The real node routes each axis through `imu_accel_idx` /
+  `imu_accel_multiplier` / `imu_gyro_idx` / `imu_gyro_multiplier`, set by the `imu_accel_axes` / `imu_gyro_axes`
+  parameters — which are **commented out** in the sim launch
+  ([`_comms_sim.launch:14-15`](../open_mower/launch/include/_comms_sim.launch#L14)). A wrong axis mapping is one of
+  the easier ways to break a real machine, and the simulator has no path that can reveal it.
+- **The unset covariances are *not* a sim artefact** — the real node leaves them unset too, so this is a shared
+  property rather than a divergence. Worth recording anyway, because under the REP-103 convention the "unknown"
+  marker is `-1` in the leading diagonal, and an all-zero array reads as *zero uncertainty*. Both the real and
+  the simulated stream have that problem; only a real machine can show what consumers do with it.
+- **The `imu_timeout` flag is derived from this message's own stamp in the real node**
+  ([`mower_comms.cpp:404`](../mower_comms/src/mower_comms.cpp#L404)) and hard-coded `false` in the sim
+  ([`mower_comms_sim.cpp:168`](src/mower_comms_sim.cpp#L168)) — so the sim cannot demonstrate the failure mode the
+  flag exists for. Consumers are `xbot_positioning` ([`xbot_positioning.cpp:576`](../lib/xbot_positioning/src/xbot_positioning.cpp#L576))
+  and the antislip layer ([`antislip.cpp:155`](../mower_comms/src/antislip.cpp#L155)), both remapped to
+  `/imu/data_raw` (`_localization.launch:3`, `_comms.launch:20`).
+
+### What a green sim run is, and is not, evidence about
+
+Pulling the three tables together: a sim run is evidence about **behaviour transitions, the action registry, the
+planner, the emergency-bit model, and the `HighLevelStatus` fields derived from the behaviour**. It is **not**
+evidence about any ESC telemetry, any battery state, any timeout flag, any IMU axis except commanded yaw, or the
+`is_charging` and `battery_percent` numbers an operator sees in the app. Acceptance pages that quote those
+numbers from a sim run are quoting constants, and should say so.
 
 ## The 8 `dynamic_reconfigure` parameters — and which node owns them
 
