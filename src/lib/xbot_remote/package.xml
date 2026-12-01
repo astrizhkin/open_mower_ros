@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<package format="2">
+<package format="3">
   <name>xbot_remote</name>
   <version>0.0.0</version>
   <description>The xbot_remote package</description>
@@ -8,21 +8,27 @@
 
   <url type="website">https://github.com/ClemensElflein</url>
 
-  <buildtool_depend>catkin</buildtool_depend>
-  <build_depend>xbot_msgs</build_depend>
-  <build_depend>roscpp</build_depend>
-  <build_depend>libwebsocketpp-dev</build_depend>
-  <build_export_depend>xbot_msgs</build_export_depend>
-  <build_export_depend>roscpp</build_export_depend>
-  <exec_depend>xbot_msgs</exec_depend>
-  <exec_depend>roscpp</exec_depend>
+  <!-- ament_cmake, declared rather than inferred. This is the change that makes
+       colcon treat the package as an ament package: with no <build_type> element,
+       catkin_pkg reports the default `catkin` and colcon builds through its
+       plain-CMake path, which is why `source install/setup.bash` used to put zero
+       entries on AMENT_PREFIX_PATH. format="3" is what allows the buildtool_depend
+       / build_depend split below to be read as ament intends. -->
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>rclcpp</depend>
   <depend>geometry_msgs</depend>
-  <depend>std_msgs</depend>
 
+  <!-- System dependencies the CMakeLists requires directly. nlohmann_json is not
+       listed because it is fetched by FetchContent at configure time. -->
+  <build_depend>libwebsocketpp-dev</build_depend>
+  <build_depend>libboost-dev</build_depend>
 
-  <!-- The export tag contains other, unspecified, tags -->
+  <!-- Deliberately absent: xbot_msgs, roscpp, std_msgs. The node uses no xbot_msgs
+       or std_msgs type and there is no ROS 1 build on this branch. xbot_msgs is not
+       ported in this milestone, and nothing here needs it. -->
+
   <export>
-    <!-- Other tools can request additional information be placed here -->
-
+    <build_type>ament_cmake</build_type>
   </export>
 </package>
