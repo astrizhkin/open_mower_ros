@@ -131,6 +131,13 @@ docker exec omqa-broker mosquitto_sub -h localhost -t 'robot_state' -W 5   # bro
 - **`docker exec` through the guard occasionally resets its socket.** `smoke.sh`
   retries four times and prints each failure. A red run that prints retry lines is a
   harness artifact, not a product failure — check before filing it.
+- **The guard can also kill a long-lived detached process**, which is how the stack
+  is started here. `sim-up.sh` confirms roslaunch is actually running before saying
+  "up", and `smoke.sh` restarts it (bounded) if it disappears. If a run keeps dying
+  this way on your machine, the structural fix is to make the stack the container's
+  main process instead of a detached exec — seed `/tmp/ros` first, then
+  `docker exec` is only ever short.
+
 - **`ros2` is not involved.** This harness is the ROS 1 simulation inside the ROS 1
   graph. ROS 1 and ROS 2 are separate graphs and no message crosses between them
   (plan §2e).
