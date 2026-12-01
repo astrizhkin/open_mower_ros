@@ -16,8 +16,17 @@ WS=/path/the/daemon/sees bash src/open_mower_ros/docker/dev/sim-up.sh
 ```
 
 **How to find that path:** run it once **without** `WS`. The guard denies the bind and
-the denial names the allowed root — read the path out of that error and use it.
-(`docker inspect` on another container is not an option here: the guard denies it.)
+the denial names the **allowed root** — not the workspace path. Append `/striga` to the
+root it prints. Worked example, from this host's actual denial
+`outside allowed roots [/home/andy/Projects/dsh/dsh-workspace]`:
+
+```bash
+WS=/home/andy/Projects/dsh/dsh-workspace/striga bash src/open_mower_ros/docker/dev/sim-up.sh
+```
+
+(`docker inspect` on another container is not an option here: the guard denies it, so the
+denial is the only instrument.)
+
 
 
 ## Prerequisites (all three must already be true)
@@ -104,7 +113,7 @@ If a row does not match what you are seeing, the host changed — not the page.
 | leg | observed | at |
 |---|---|---|
 | `sim-up.sh` bring-up (broker, container created + seeded + started, botctrl copy) | green, runs 17–19 | 2026-12-01, `8b63651`–`af71b74` |
-| readiness gate (3 nodes + a publisher on `/mower/status`) | green at **+2 s** (run19) and **+35 s** (runs 16–18); **not** green at a 300 s budget in run12, because a cold stack under qemu reaches readiness about five minutes in — the budget was wrong, not the stack | 2026-12-01, `0e563f3` / `af71b74` |
+| readiness gate (3 nodes + a publisher on `/mower/status`) | green at **+35 s** (runs 16–18) and at **+2 s** in runs 19–20 — **but the +2 s is not a cold measurement**: `sim-up.sh` had already given the stack ~79 s of head start before the gate began (QA recorded this against run19/20, and it applies to my own transcripts too). What run12 actually established is narrower than the sentence I wrote there: at a 300 s budget the stack was **not ready at 308 s**, and 15 nodes with a publisher were present when I checked by hand about five minutes later. **"About five minutes under qemu" is therefore an inference from one run, not a measured cold-start figure — and QA's run neither confirmed nor contradicted it.** The budget is 600 because 300 was observed to be too small, not because 600 is the right estimate. | 2026-12-01, `0e563f3` / `af71b74`; correction from QA's cold run at `a23ba1d` |
 | `botctrl status --once`, state check, `start-mowing` | green in run19: `IDLE` → published `mower_logic:idle/start_mowing` → state after `MOWING / mow-0`, pose `(0.00,3.00)` → `(-3.72,11.44)` | 2026-12-01, `af71b74` |
 | `/cmd_vel` measurement | **green in run19: 1197 samples, peak 0.600, PASS** over the 60 s window. `/joy_vel`: 0 samples, reported not judged — nothing publishes it with `OM_TELEOP_ENABLED=False` | 2026-12-01, `af71b74` |
 | **`SMOKE OK`** | **run19, 103 s, exit 0** — the first one anywhere. Runs 1–18 produced only 1s, 2s, 3s and 4s. **Re-verified as run20 after the sentinel, label-scoped teardown, publishers-only gate and send-once changes: 71 s, exit 0, `/cmd_vel` 1200 samples peak 0.600 PASS, after-state `MOWING / mow-0` pose `(-3.73,11.43)`** | 2026-12-01, `af71b74` then `df9df42`–`d1c33b6` |
@@ -177,8 +186,21 @@ create is not a harness. Run19's widened search found seven more host bags outsi
 docker exec omqa-dev python3 /tmp/botctrl.py status --once
 docker exec omqa-dev python3 /tmp/botctrl.py start-mowing
 docker exec omqa-dev python3 /tmp/botctrl.py pose --duration 60 --csv /tmp/pose.csv
-docker exec omqa-broker mosquitto_sub -h localhost -t 'robot_state' -W 5   # broker side
+docker exec omqa-broker mosquitto_sub -h localhost -t 'robot_state/#' -W 5   # broker side
 ```
+
+**Use the wildcard.** The product never publishes a bare `robot_state` topic —
+`try_publish_all()` in `src/lib/xbot_monitoring/src/xbot_monitoring.cpp:120-128` writes
+`robot_state/json` (only when `OM_MQTT_PUBLISH_JSON` is on) and `robot_state/bson`. I
+read that from the source; QA measured the consequence on a cold run at `a23ba1d`:
+`-t 'robot_state'` returned **0 bytes, exit 27** seconds after a green smoke run, while
+`-t 'robot_state/#'` on the same broker at the same moment returned both streams. A cold
+reader holding only the first line would honestly conclude "the broker is silent", which
+is false.
+
+**`-W` is not a pass/fail signal.** `mosquitto_sub -W N` exits non-zero when the wait
+expires, so a non-zero status here means "no message in the window", not "the product is
+broken" — and with the wrong filter it always means that.
 
 ## What is a measurement and what is a sim constant
 
@@ -187,6 +209,11 @@ docker exec omqa-broker mosquitto_sub -h localhost -t 'robot_state' -W 5   # bro
 | `/cmd_vel` sample count and peak | **measured on the wire** — this is the proof the command reached the behaviour |
 | `/joy_vel` | **measured, but silent by design** — `OM_TELEOP_ENABLED=False`, so nothing publishes it; reported, never judged |
 | pose / position deltas | **sim dead reckoning** — GPS is not published in simulation, so drift is expected and is a finding, not a bug |
+| `sensors/om_battery_soc` 95, `om_v_battery` 39, `om_battery_temperature` 20, `om_*_esc_temp` 45, `om_mow_motor_temp` 40 | **sim constants** — the simulator reports them; they are not measurements of anything on your machine. `battery_soc = 95` is literally assigned in `src/mower_simulation/src/mower_comms_sim.cpp:211`. Paste `45` into an acceptance page as a temperature and you have written a fiction |
+| `sensors/om_mow_motor_rpm` **0**, `om_mow_motor_current` **0**, `om_gps_accuracy` **999**, `om_v_charge` 0, `om_battery_current` 0 | **sim constants that read like measurements** — a zero with a plausible name. `om_mow_motor_rpm` is `mow_esc_status.rpm`, which the sim never fills (`src/mower_logic/src/monitoring/monitoring.cpp:96`); `om_gps_accuracy` is declared with no value source at all (`monitoring.cpp:97`), so `999` means "no GPS in simulation", not a bad fix |
+
+| `sensors/om_height`, `om_surface_angle` | **vary, but derived** — they come from the sim's own pose, so they move when the model moves and prove nothing about terrain |
+
 | blade / mowing behaviour | **not modelled** — `OM_ENABLE_MOWER=False`; a run that "proves the blade" is proving nothing |
 | map used | the owner's `striga-container/ros_home/map.geojson`, **copied** into the container's `/tmp/ros` |
 
