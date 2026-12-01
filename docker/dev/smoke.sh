@@ -172,7 +172,7 @@ echo "== motion check: ${MOTION_SECONDS}s on /cmd_vel (judged) and /joy_vel (rep
 # on the wire. The pose the sim reports is dead reckoning (no GPS in sim) and
 # OM_ENABLE_MOWER=False means the blade is not modelled - those are harness
 # properties, not product behaviour.
-docker cp "$DEV/motion_check.py" "$NAME:/tmp/motion_check.py" || { echo "SMOKE NOT OK: could not copy motion_check.py"; exit 1; }
+docker cp "$DEV/motion_check.py" "$NAME:/tmp/motion_check.py" || { echo "BLOCKED BY EXEC TEARDOWN: could not copy the measurement tool into the container - no measurement was taken"; exit 4; }
 # Run it DETACHED and poll, rather than holding one 60s foreground exec open.
 # A long-lived exec through the guard is exactly what its socket resets kill, and
 # the failure looks like "the measurement produced nothing" (observed: the check
