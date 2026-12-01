@@ -92,6 +92,12 @@ def main():
     import rospy
     from geometry_msgs.msg import Twist
 
+    # init_node first. Without it the subscriber is anonymous and never registers
+    # with the master: no exception, no traceback, and a clean-looking samples=0 for
+    # a topic publishing at 20 Hz (run18, reproduced by hand while `rostopic hz` in
+    # the same container counted every message).
+    rospy.init_node("motion_check", anonymous=True, disable_signals=True)
+
     counts = {t: 0 for t in wanted}
     peaks = {t: 0.0 for t in wanted}
 
