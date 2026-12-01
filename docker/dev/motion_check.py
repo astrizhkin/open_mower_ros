@@ -1,12 +1,20 @@
 #!/usr/bin/env python3
 """motion_check.py - measure the topics a mowing command actually moves.
 
-Run INSIDE the sim container (it uses rospy, which is in the image; nothing else is
-needed - stdlib + rospy only).
+Run in a container that shares the sim container's network namespace (smoke.sh
+starts it with `docker run --network container:<sim>`), so rospy and the geometry
+messages come from the image and nothing needs installing.
 
-    python3 motion_check.py --duration 60 --topic /joy_vel --topic /cmd_vel
+    python3 motion_check.py --duration 60 --topic '/cmd_vel=10:0.05' --topic '/joy_vel=0'
 
-One line per topic, exit 0 only if every topic met its own expectation.
+One line per topic, exit 0 only if every judged topic met its own expectation.
+
+Exit codes:
+    0  every judged topic met its expectation
+    1  a topic was measured and did not meet it
+    4  no measurement was possible (the ROS master could not be reached, or the
+       node was shut down mid-window). A count of zero from a tool that never
+       subscribed is not a "no" - it is the absence of an answer.
 
 Why expectations are PER TOPIC and not one shared number: /joy_vel is what the
 joystick bridge publishes and /cmd_vel is what the twist mux outputs. The mux
@@ -14,6 +22,12 @@ reshapes that stream - its own rate, its own zeroing between commands - so a sin
 "expected samples" figure copied across both topics is wrong the moment it is
 applied to the second one (M1.1 review minor 14). Each topic gets its own floor and
 its own peak, and a topic with no expectation is REPORTED but not judged.
+
+Why a sample COUNT is not enough on its own (T1.3 review finding 1): a floor of ten
+samples is met by ten zero Twists, which a stationary mower publishes whether or not
+any command was ever sent. The peak is what makes the measurement mean what the test
+claims - so a judged topic needs BOTH a count floor and a minimum peak magnitude,
+and `TOPIC=10` alone is deliberately not enough to pass.
 
 What is real and what is a sim constant (task-85): the numbers printed here are
 measured on the wire. Whether a nonzero /cmd_vel is meaningful depends on the sim -
@@ -23,6 +37,7 @@ readings to trust.
 """
 import argparse
 import math
+import os
 import sys
 import time
 
@@ -31,16 +46,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--duration", type=float, default=60.0)
     ap.add_argument("--topic", action="append", default=[],
-                    help="repeatable: TOPIC or TOPIC=FLOOR, where FLOOR is that "
-                         "topic's own minimum sample count (0 = report only, do "
-                         "not judge). Per-topic because the mux reshapes /cmd_vel "
-                         "and teleop may not publish /joy_vel at all.")
+                    help="repeatable: TOPIC or TOPIC=FLOOR[:PEAKMIN]. FLOOR is that "
+                         "topic's own minimum sample count (0 = report only, do not "
+                         "judge). PEAKMIN is the minimum peak speed magnitude, and a "
+                         "judged topic without it is not really judged - ten zero "
+                         "Twists pass a bare count.")
     ap.add_argument("--min-samples", type=int, default=1,
                     help="default floor for topics given without =FLOOR")
-    ap.add_argument("--expect-peak", type=float, default=None,
-                    help="if set, every topic's peak must match it (use only when"
-                         " the same command drives every topic)")
-    ap.add_argument("--peak-tol", type=float, default=0.05)
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args()
 
@@ -48,14 +60,30 @@ def main():
         print("motion_check: no --topic given", file=sys.stderr)
         return 2
 
-    # topic -> floor
+    # topic -> (sample floor, minimum peak magnitude)
     wanted = {}
     for spec in args.topic:
         if "=" in spec:
-            name, floor = spec.rsplit("=", 1)
-            wanted[name] = int(floor)
+            name, rest = spec.rsplit("=", 1)
+            if ":" in rest:
+                floor_s, peak_s = rest.split(":", 1)
+            else:
+                floor_s, peak_s = rest, "0"
+            wanted[name] = (int(floor_s), float(peak_s))
         else:
-            wanted[spec] = args.min_samples
+            wanted[spec] = (args.min_samples, 0.0)
+
+    master = os.environ.get("ROS_MASTER_URI", "http://127.0.0.1:11311")
+    import xmlrpc.client
+    try:
+        xmlrpc.client.ServerProxy(master).getTopics()
+    except Exception as exc:
+        # Nothing can be measured without the master, and reporting samples=0 FAIL
+        # from here would be a verdict about the product that was never observed.
+        print("motion_check: cannot reach the ROS master at %s (%s) - no measurement"
+              % (master, exc))
+        print("motion: NOT MEASURED")
+        return 4
 
     import rospy
     from geometry_msgs.msg import Twist
@@ -75,17 +103,30 @@ def main():
         rospy.Subscriber(t, Twist, make_cb(t), queue_size=50)
 
     deadline = time.time() + args.duration
-    while time.time() < deadline and not rospy.is_shutdown():
+    interrupted = False
+    while time.time() < deadline:
+        if rospy.is_shutdown():
+            interrupted = True
+            break
         time.sleep(0.5)
 
+    if interrupted:
+        # The window was cut short. The partial counts are not a measurement of the
+        # window the caller asked for, so they are not judged either way.
+        for t, (floor, peak_min) in wanted.items():
+            print("%-14s : samples=%d peak=%.3f  NOT MEASURED (window ended early)"
+                  % (t, counts[t], peaks[t]))
+        print("motion: NOT MEASURED")
+        return 4
+
     failed = []
-    for t, floor in wanted.items():
+    for t, (floor, peak_min) in wanted.items():
         reasons = []
         if floor and counts[t] < floor:
             reasons.append("samples %d < floor %d" % (counts[t], floor))
-        if args.expect_peak is not None and abs(peaks[t] - args.expect_peak) > args.peak_tol:
-            reasons.append("peak %.3f != expected %.3f (+-%.3f)"
-                           % (peaks[t], args.expect_peak, args.peak_tol))
+        if peak_min and peaks[t] < peak_min:
+            reasons.append("peak %.3f < minimum %.3f (a count alone is met by zeros)"
+                           % (peaks[t], peak_min))
         if not floor:
             verdict = "reported, not judged (floor 0)"
         elif reasons:
