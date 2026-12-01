@@ -148,10 +148,9 @@ echo "== starting roslaunch (log: /tmp/roslaunch.log inside $NAME)"
 ROSLAUNCH_UP=0
 for attempt in 1 2 3; do
     docker exec -d "$NAME" bash -c \
-        "setsid bash -c 'source /opt/ros/noetic/setup.bash && source /opt/prebuilt/slic3r/setup.bash && \
+        "source /opt/ros/noetic/setup.bash && source /opt/prebuilt/slic3r/setup.bash && \
          source /opt/open_mower_ros/devel/setup.bash && cd /opt/open_mower_ros && \
-         roslaunch open_mower open_mower.launch > /tmp/roslaunch.log 2>&1' \
-         </dev/null >/dev/null 2>&1" >/dev/null 2>&1
+         roslaunch open_mower open_mower.launch > /tmp/roslaunch.log 2>&1" >/dev/null 2>&1
     sleep 12
     if docker exec "$NAME" test -s /tmp/roslaunch.log; then
         ROSLAUNCH_UP=1

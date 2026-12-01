@@ -55,10 +55,9 @@ echo "== readiness gate (up to ${READY_WAIT}s): assert facts, do not sleep"
 RESTARTS=0
 start_stack() {
     docker exec -d "$NAME" bash -c \
-        "setsid bash -c 'source /opt/ros/noetic/setup.bash && source /opt/prebuilt/slic3r/setup.bash && \
+        "source /opt/ros/noetic/setup.bash && source /opt/prebuilt/slic3r/setup.bash && \
          source /opt/open_mower_ros/devel/setup.bash && cd /opt/open_mower_ros && \
-         roslaunch open_mower open_mower.launch >> /tmp/roslaunch.log 2>&1' \
-         </dev/null >/dev/null 2>&1" >/dev/null 2>&1
+         roslaunch open_mower open_mower.launch >> /tmp/roslaunch.log 2>&1" >/dev/null 2>&1
 }
 READY=0
 while [ $((SECONDS - START)) -lt "$READY_WAIT" ]; do
@@ -91,7 +90,14 @@ if [ "$READY" -ne 1 ]; then
         echo "  roslaunch is still running - this is a slow start, not a crash."
         echo "  Re-run with a bigger budget: READY_WAIT=1200 bash docker/dev/smoke.sh"
     else
-        echo "  roslaunch is NOT running - it exited. Its tail:"
+        if [ "$RESTARTS" -ge 3 ]; then
+            echo "  BLOCKED BY EXEC TEARDOWN: roslaunch was started $((RESTARTS + 1)) times"
+            echo "  and every detached start was torn down before the stack came up. This is"
+            echo "  the environment, not the simulation - report it, do not repair the harness"
+            echo "  around it."
+        else
+            echo "  roslaunch is NOT running - it exited. Its tail:"
+        fi
     fi
     docker exec "$NAME" tail -20 /tmp/roslaunch.log 2>&1 | sed 's/^/    /'
     exit 1
@@ -152,12 +158,12 @@ docker cp "$DEV/motion_check.py" "$NAME:/tmp/motion_check.py" || { echo "SMOKE N
 # printed no line at all and the run went red while the mower was demonstrably
 # MOWING). Short retried execs against a log file survive that.
 start_motion() {
-    docker exec -d "$NAME" bash -c "rm -f /tmp/motion.log; setsid bash -c \
-        'source /opt/ros/noetic/setup.bash && source /opt/prebuilt/slic3r/setup.bash && \
+    docker exec -d "$NAME" bash -c "rm -f /tmp/motion.log; \
+        source /opt/ros/noetic/setup.bash && source /opt/prebuilt/slic3r/setup.bash && \
          source /opt/open_mower_ros/devel/setup.bash && \
          python3 /tmp/motion_check.py --duration $MOTION_SECONDS \
          --topic \"/cmd_vel=10\" --topic \"/joy_vel=0\" > /tmp/motion.log 2>&1; \
-         echo RC=\$? >> /tmp/motion.log' </dev/null >/dev/null 2>&1" >/dev/null 2>&1
+         echo RC=\$? >> /tmp/motion.log" >/dev/null 2>&1
 }
 MOTION_RC=1
 for attempt in 1 2 3; do
