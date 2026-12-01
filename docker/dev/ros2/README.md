@@ -53,15 +53,53 @@ checkout has no build output to source.
 export WS=/home/andy/Projects/dsh/dsh-workspace/striga
 docker rm -f omdev2 2>/dev/null
 docker run -d --name omdev2 --platform linux/arm64 --entrypoint sleep \
+  -e ROS_DOMAIN_ID=42 \
+  -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
   -v $WS/src/open_mower_ros:/opt/open_mower_ros \
   striga-ros2-dev:jazzy infinity
 
 docker exec omdev2 bash -c "source /opt/ros/jazzy/setup.bash && ros2 doctor --report"
 ```
 
+or just `docker/dev/ros2/run.sh`, which sets the same two variables and prints them
+so a transcript shows which graph produced a number.
+
 Never use a bare `docker exec omdev2 <cmd>` for ROS work — no `ROS_*`, no `PATH`,
 no `RMW_IMPLEMENTATION`. Source `/opt/ros/<distro>/setup.bash` first, then the
 workspace's `install/setup.bash` if one exists.
+
+## Discovery: domain, range, and what actually collides
+
+Two settings, both set by `run.sh`:
+
+| setting | value here | why |
+|---|---|---|
+| `ROS_DOMAIN_ID` | **42** | keeps this graph off the DDS domain every ROS 2 tutorial, CI job and other person's container defaults to (0). |
+| `ROS_AUTOMATIC_DISCOVERY_RANGE` | **LOCALHOST** | the graph does not announce itself onto the LAN at all. |
+
+**What the hazard actually is — and what it is not.** `ros2/rmw_fastrtps#797`
+("Running a subscriber on Humble with publishing from Jazzy / Rolling uses up all
+memory", Jan 2025) documents a **ROS 2 ↔ ROS 2, cross-distro** failure: an older
+Fast DDS participant can be driven to OOM by discovery traffic from a newer one on
+the same domain and network — `ros2 topic list` from the newer side is enough to
+trigger it. A maintainer in that thread gives exactly the two mitigations above
+(`ROS_DOMAIN_ID`, or `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`), and the reporter
+notes the domain split "only makes it less likely", which is why both are set.
+
+**ROS 1 is not a DDS participant.** Noetic discovery runs through the rosmaster, not
+RTPS, so `omdev` does not have a domain id to conflict with and "ROS 1 and ROS 2 are
+both on domain 0" is not, by itself, the collision in that issue. What is real:
+
+- this container and **any other ROS 2 graph on the host** — a future ROS 2 sim, a
+  second developer's container, a CI job — share domain 0 by default;
+- the ROS 1 and ROS 2 graphs cannot see each other at all (no bridge for Jazzy), so
+  the risk between them is not cross-talk but **silence mistaken for evidence**;
+- if a second ROS 2 graph is added to this project it must get its own id — the
+  reservation here is **42 for the dev graph; 43 reserved for a future ROS 2 sim
+  graph**. Nobody else should be on 42 or 43.
+
+These are dev-container settings. They are deliberately **not** in any production
+launch file and **not** in the owner's env files.
 
 ## The trap to know before the first build
 
@@ -110,6 +148,62 @@ source, run the sim side under ROS 2, or prove each half in its own graph and sa
 
 That decision belongs to the coordinator, not to whoever is editing a CMakeLists at
 11 p.m. If you hit it, report it; do not quietly grow the task.
+
+## Two things the first ported package exposed (both container-level, neither solved here)
+
+### 1. `colcon build` succeeds and the package still is not on `AMENT_PREFIX_PATH`
+
+`source install/setup.bash` after a successful build leaves `AMENT_PREFIX_PATH`
+pointing only at `/opt/ros/<distro>`, so `ros2 run <pkg> <exe>` reports
+"Package not found". Diagnosis, so the next person does not re-derive it: the
+generated `install/<pkg>/share/<pkg>/package.dsv` lists only the colcon hooks
+(`cmake_prefix_path`, `pkg_config_path`, `ros_package_path`) and **not** the ament
+`local_setup` entry that carries `AMENT_PREFIX_PATH` and `PATH`. A normal ament
+package has that line. The difference tracks the manifest: ament's CMake side reads
+`package.xml`, and for a dual-build package that is the **catkin** manifest — the
+conditional `package_ament_cmake.xml` is only what colcon uses to identify the
+package.
+
+Workaround in use by the evidence scripts, and it is a workaround, not a fix:
+
+```bash
+source /opt/ros/<distro>/setup.bash
+source /opt/ros2_ws/install/<pkg>/share/<pkg>/local_setup.bash   # ament's own prefix setup
+```
+
+Options, **not chosen** — this is a plan decision and it will hit every package in
+the milestone:
+
+| option | what it means | cost |
+|---|---|---|
+| keep the conditional manifest + source the package-level setup | nothing in the tree changes; the extra `source` line is permanent | every script and every human has to remember a non-standard line |
+| make `package.xml` itself dual-declarative (`<export><build_type>ament_cmake</build_type>`) | one manifest, standard sourcing | needs verification that catkin and colcon's catkin support both ignore what they should; risk of the ROS 1 build silently changing identification |
+| ROS 2 packages live in their own overlay tree (`src/ros2/<pkg>`) with normal ament manifests | cleanest build behaviour, no dual manifest | the same source appears twice, or the tree has to move — a packaging decision, not a build flag |
+| generate `package.xml` per build system at configure time | one source of truth for metadata | build-time magic; hardest to review |
+
+### 2. Under QEMU arm64, Fast DDS discovery fails between two processes in one container
+
+`ros2 topic pub` sits in "Waiting for at least 1 matching subscription(s)" with a
+live listener on the same host, with and without `ROS_LOCALHOST_ONLY`. Cyclone works
+when pinned to loopback with multicast off:
+
+```bash
+export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+export CYCLONEDDS_URI='<CycloneDDS><Domain><General><Interfaces><NetworkInterface address="127.0.0.1"/></Interfaces><AllowMulticast>false</AllowMulticast></General></Domain></CycloneDDS>'
+```
+
+Control experiment (no project code involved): `src/lib/xbot_remote/tools/rmw_discovery_probe.sh`.
+
+Re-checked 2026-12-01 so nobody wastes an hour on the obvious shortcut: setting the
+modern `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` with **Fast DDS** does **not** fix
+it under emulation — the listener still sees nothing and the publisher times out.
+Cyclone pinned to loopback is the path that works here, which is why `run.sh` sets
+the range (for the LAN hazard) and the evidence scripts still choose Cyclone.
+
+**Scope of that claim: QEMU on an x86 host.** It is not a measurement of ARM
+hardware and must not be cited as support for the Cyclone-on-ARM hypothesis. Add to
+the Pi checklist: **does Fast DDS discover at all between two local processes on
+native arm64**, and only then the throughput comparison above.
 
 ## Probes this container is expected to pass
 
