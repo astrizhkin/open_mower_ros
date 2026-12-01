@@ -19,7 +19,9 @@ source /opt/open_mower_ros/devel/setup.bash
 
 VX=${VX:-0.3}
 VZ=${VZ:-0.1}
+HZ=${HZ:-10}
 DURATION=${DURATION:-10}
+SEND_DELAY=${SEND_DELAY:-3}
 MEASURE=${MEASURE:-30}
 TOOLS=/opt/open_mower_ros/src/lib/xbot_remote/tools
 
@@ -44,14 +46,38 @@ sleep 5
 echo "== topics"
 rostopic list | sed 's/^/  /'
 
+# Attribution: rostopic info names the publishing node, so the reading is tied to
+# the node this script started rather than to whatever else is on the topic name.
+echo "== who publishes /joy_vel"
+rostopic info /joy_vel | sed 's/^/  /'
+if ! rostopic info /joy_vel 2>/dev/null | grep -q "xbot_remote"; then
+    echo "  /joy_vel has no xbot_remote publisher - the node never joined the graph."
+    echo "  This is a harness failure, not a measurement of the node."
+    exit 1
+fi
+
+# The window must outlast the listener's own start-up; the assertion keeps the
+# ordering from being reintroduced by someone editing one number.
+if [ "$MEASURE" -le "$((SEND_DELAY + DURATION))" ]; then
+    echo "MEASURE=$MEASURE cannot cover SEND_DELAY=$SEND_DELAY + DURATION=$DURATION. Refusing to run."
+    exit 1
+fi
+
 echo "== measuring /joy_vel for ${MEASURE}s while sending ${VX} m/s for ${DURATION}s"
-python3 "$TOOLS/measure_twist.py" --duration "$MEASURE" --threshold 0.2 --min-window 2 /joy_vel &
+python3 "$TOOLS/measure_twist.py" --duration "$MEASURE" --threshold 0.2 --min-window 2 \
+    --expect-peak "$VX" --expect-samples-file /tmp/ws_sent_frames.txt /joy_vel &
 MEASURE_PID=$!
-sleep 3
-python3 "$TOOLS/ws_send.py" --host 127.0.0.1 --port 9002 --duration "$DURATION" --hz 10 \
-    --vx "$VX" --vz "$VZ"
+sleep "$SEND_DELAY"
+python3 "$TOOLS/ws_send.py" --host 127.0.0.1 --port 9002 --duration "$DURATION" --hz "$HZ" \
+    --vx "$VX" --vz "$VZ" > /tmp/ws_sent_frames.txt 2>&1
+SEND_RC=$?
+cat /tmp/ws_sent_frames.txt | sed 's/^/  /'
 wait $MEASURE_PID
 MEASURE_RC=$?
+if [ "$SEND_RC" -ne 0 ]; then
+    echo "ws_send.py exited $SEND_RC - the frames did not all go out; the run is invalid."
+    MEASURE_RC=$SEND_RC
+fi
 
 echo "== node log (first 4 lines)"
 head -4 /tmp/xbot_remote_ros1.log | sed 's/^/  /'

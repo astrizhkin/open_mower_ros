@@ -19,8 +19,15 @@ DISTRO=${DISTRO:-jazzy}
 WS=${ROS2_WS:-/opt/ros2_ws}
 VX=${VX:-0.3}
 VZ=${VZ:-0.1}
-DURATION=${DURATION:-4}
-MEASURE=${MEASURE:-6}
+HZ=${HZ:-10}
+DURATION=${DURATION:-20}
+# These two are the emulated host's startup costs, measured on this machine, not
+# guesses: an rclcpp process needs tens of seconds before it is on the graph.
+NODE_WAIT=${NODE_WAIT:-60}
+LISTENER_WAIT=${LISTENER_WAIT:-75}
+# MEASURE is derived further down from LISTENER_WAIT + DURATION + margin. Set it in
+# the environment only if you know why; the script refuses a value that cannot
+# cover the send.
 
 # colcon's install/setup.bash does NOT put this package on AMENT_PREFIX_PATH (see
 # the task notes: the generated package.dsv lists only the colcon hooks, not the
@@ -59,24 +66,57 @@ ros2 run xbot_remote xbot_remote --ros-args -r xbot_remote/cmd_vel:=/joy_vel \
 NODE_PID=$!
 trap 'kill -INT $NODE_PID 2>/dev/null' EXIT
 # Under qemu-aarch64 an rclcpp process takes tens of seconds to come up; a 20 s
-# wait measured "no topics" on a node that was still starting. 60 s is what this
-# host needs, and the script says how long it waited so nobody reads a timeout as
-# a result.
-sleep ${NODE_WAIT:-60}
+# wait measured "no topics" on a node that was still starting. The waits are sized
+# for this host and the script prints them, so nobody reads a timeout as a result.
+echo "== waiting up to ${NODE_WAIT}s for the node to appear on the graph"
+PUBLISHER_SEEN=0
+for i in $(seq 1 "$NODE_WAIT"); do
+    info=$(ros2 topic info -v /joy_vel 2>/dev/null)
+    if echo "$info" | grep -qE 'Publisher count: [1-9]'; then
+        echo "  publisher visible after ${i}s"
+        echo "$info" | grep -E 'Node name|Node namespace|Topic type|Publisher count|QoS profile:|  Reliability|  History' | sed 's/^/    /'
+        PUBLISHER_SEEN=1
+        break
+    fi
+    sleep 1
+done
+if [ "$PUBLISHER_SEEN" -ne 1 ]; then
+    echo "  NO PUBLISHER on /joy_vel after ${NODE_WAIT}s - the node never joined the graph."
+    echo "  This is a harness/environment failure, not a measurement of the port."
+    head -20 /tmp/xbot_remote_node.log | sed 's/^/    /'
+    exit 1
+fi
 
-echo "== topics"
-ros2 topic list | sed 's/^/  /'
+# The window has to outlast the listener's own startup, or the measurement closes
+# before the first frame is sent and the only possible outcome is NO SAMPLES.
+# MEASURE is derived from the other two so the ordering bug cannot come back, and
+# the assertion below is what keeps it that way.
+MEASURE=${MEASURE:-$((LISTENER_WAIT + DURATION + 20))}
+if [ "$MEASURE" -le "$((LISTENER_WAIT + DURATION))" ]; then
+    echo "MEASURE=$MEASURE cannot cover LISTENER_WAIT=$LISTENER_WAIT + DURATION=$DURATION"
+    echo "The send would start after the measurement window closed. Refusing to run."
+    exit 1
+fi
 
-echo "== measuring /joy_vel for ${MEASURE}s while sending ${VX} m/s for ${DURATION}s"
-python3 "$TOOLS/measure_twist.py" --duration "$MEASURE" --threshold 0.2 --min-window 2 /joy_vel &
+echo "== measuring /joy_vel for ${MEASURE}s; frames sent after a ${LISTENER_WAIT}s listener start-up"
+python3 "$TOOLS/measure_twist.py" --duration "$MEASURE" --threshold 0.2 --min-window 2 \
+    --expect-peak "$VX" --expect-samples-file /tmp/ws_sent_frames.txt /joy_vel &
 MEASURE_PID=$!
 # The listener is another rclcpp process: under emulation it needs the same tens of
 # seconds to appear on the graph, so the frames have to keep coming after it lands.
-sleep ${LISTENER_WAIT:-40}
-python3 "$TOOLS/ws_send.py" --host 127.0.0.1 --port 9002 --duration "$DURATION" --hz 10 \
-    --vx "$VX" --vz "$VZ"
+sleep "$LISTENER_WAIT"
+python3 "$TOOLS/ws_send.py" --host 127.0.0.1 --port 9002 --duration "$DURATION" --hz "$HZ" \
+    --vx "$VX" --vz "$VZ" > /tmp/ws_sent_frames.txt 2>&1
+SEND_RC=$?
+cat /tmp/ws_sent_frames.txt | sed 's/^/  /'
+if [ "$SEND_RC" -ne 0 ]; then
+    echo "ws_send.py exited $SEND_RC - the frames did not all go out; the run is invalid."
+fi
 wait $MEASURE_PID
 MEASURE_RC=$?
+if [ "$SEND_RC" -ne 0 ]; then
+    MEASURE_RC=$SEND_RC
+fi
 
 echo "== node log (first 6 lines)"
 head -6 /tmp/xbot_remote_node.log | sed 's/^/  /'
