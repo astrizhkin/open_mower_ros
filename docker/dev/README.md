@@ -15,6 +15,10 @@ tells you; the fix is to pass the daemon's path:
 WS=/path/the/daemon/sees bash src/open_mower_ros/docker/dev/sim-up.sh
 ```
 
+**How to find that path:** run it once **without** `WS`. The guard denies the bind and
+the denial names the allowed root — read the path out of that error and use it.
+(`docker inspect` on another container is not an option here: the guard denies it.)
+
 
 ## Prerequisites (all three must already be true)
 
@@ -66,24 +70,41 @@ itself if nothing is running, so this one command is the whole test.
 
 A red with exit 3 or 4 is not a product failure. Read the line above it.
 
-**Known blocked leg on the current host.** Under the Docker guard as it behaves
-today, the 60 s motion check's detached process is torn down before it can measure,
-and `smoke.sh` exits **4** with `BLOCKED BY EXEC TEARDOWN` after three bounded
-attempts. Bring-up, the readiness gate, `botctrl status` and `start-mowing` all work
-(verified repeatedly, most recently at `529072d`). If you hit exit 4, **that is the
-known blocker — report it, do not work around it** and do not treat it as a failure
-of the simulation.
+**What has actually been observed, and when.** Each row is a specific run on this
+host (x86 + qemu-aarch64, Docker guard), with the commit the page and scripts were at.
+If a row does not match what you are seeing, the host changed — not the page.
+
+| leg | observed | at |
+|---|---|---|
+| `sim-up.sh` bring-up (broker, container, fixture, botctrl copy, roslaunch started) | green, runs 8–10 | 2026-12-01, `d06b1f0`–`529072d` |
+| readiness gate (3 nodes + live `/mower/status`) | green in **run9 (+3 s)** and **run10**; **did not come up** in QA's cold run the same evening | 2026-12-01, `529072d` / `83a42b0` |
+| `botctrl status --once` and `start-mowing` | green: `IDLE` → published `mower_logic:idle/start_mowing`; in run2 the state then went `MOWING` and the pose moved | 2026-12-01, `b3093a7` (run2) and `529072d` (run10) |
+| `/cmd_vel` motion measurement | **never observed green** — blocked, see below | — |
+
+The readiness row is the honest one: it worked minutes before QA ran it and not
+during their run. That is the environment varying, and it is why the rows carry
+dates. Do not read "green" here as a promise about your minute.
+
+**Known blocked leg.** Under the Docker guard as it behaves on this host, the 60 s
+motion check's detached process is torn down before it can measure, and `smoke.sh`
+exits **4** with `BLOCKED BY EXEC TEARDOWN` after three bounded attempts (observed in
+run10 at `529072d`). If you hit exit 4, **that is the known blocker — report it, do
+not work around it**, and do not treat it as a failure of the simulation.
+
 
 
 
 **Timing:** the brief's "under two minutes" does not hold under QEMU emulation —
 roslaunch alone takes several minutes there. The readiness wait is bounded by
-`READY_WAIT` (default 300 s) and every step prints its elapsed time, so a slow
-machine shows up as a number instead of a mystery. On native arm64 the same script
-is expected to be far quicker; that has not been measured here.
+`READY_WAIT` (**default 300 s**, and the script and this page must agree — when the
+script defaulted to 600 while the page said 300, the smoke phase ran **666 s** in
+QA's cold run, over the 10-minute cap in TEAM.md §4.5). Every step prints its
+elapsed time, so a slow machine shows up as a number instead of a mystery. On native
+arm64 the same script is expected to be far quicker; that has not been measured here.
 Measured on this host (x86 + qemu-aarch64): readiness gate **69 s** from a stack that
-was already launching; the full `smoke.sh` including the 60 s motion window ran
-**~270 s**.
+was already launching, **3 s** in run9; the full `smoke.sh` including the 60 s motion
+window ran **~270 s** when the stack came up, and **666 s** when it did not.
+
 
 **Re-running smoke.sh needs a fresh stack.** `mower_logic` dispatches an action to the
 *current* behaviour, so a stack left `MOWING` by the previous run cannot exercise the
