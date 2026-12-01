@@ -39,23 +39,29 @@ LISTENER_WAIT=${LISTENER_WAIT:-75}
 # the environment only if you know why; the script refuses a value that cannot
 # cover the send.
 
-# Why this extra source line exists, stated accurately (the earlier version of this
-# comment named a manifest file that no longer exists and called it "the
-# dual-manifest question" - that phrase is now dead, and this is the last place a
-# reader met it):
+# Why the workspace setup is now enough on its own.
 #
-# colcon identifies this package by reading package.xml, which has no <build_type>
-# element, so catkin_pkg reports the default `catkin` and colcon builds it through
-# its plain-CMake path. Nothing about the package says "ament", so colcon's
-# install/setup.bash puts ZERO entries on AMENT_PREFIX_PATH even though the ament
-# index marker is installed and the build succeeds. Sourcing the package-level
-# local_setup.bash puts one.
+# This script used to source the package-level install/xbot_remote/share/xbot_remote/
+# local_setup.bash as a workaround, because package.xml had no <build_type> element:
+# catkin_pkg reported the default `catkin`, colcon built the package through its
+# plain-CMake path, and install/setup.bash put ZERO entries on AMENT_PREFIX_PATH even
+# though the build and the ament index marker succeeded.
 #
-# This is a workaround for a packaging decision that is still open (task-96 spike:
-# a generated-manifest overlay, or something else). If that spike lands, this line
-# should go away - if it is still here after M2.1, that is the signal, not a detail.
+# package.xml now declares <build_type>ament_cmake</build_type> (format="3"), so
+# colcon uses the ament hook and install/setup.bash is correct. The workaround line is
+# deleted rather than kept "just in case" - a workaround that outlives its cause is a
+# lie about the build. The script below asserts the entry is present instead of
+# assuming it.
 source /opt/ros/$DISTRO/setup.bash
-source "$WS/install/xbot_remote/share/xbot_remote/local_setup.bash"
+source "$WS/install/setup.bash"
+if ! echo "$AMENT_PREFIX_PATH" | tr ':' '\n' | grep -q "install/xbot_remote$"; then
+    echo "SETUP BROKEN: install/setup.bash did not put xbot_remote on AMENT_PREFIX_PATH."
+    echo "  AMENT_PREFIX_PATH=$AMENT_PREFIX_PATH"
+    echo "  This is a packaging failure, not a product result - do not read the rest."
+    exit 4
+fi
+echo "  AMENT_PREFIX_PATH carries xbot_remote (ament_cmake manifest verified)"
+
 
 # Fast DDS discovery between two processes in one container under qemu-aarch64
 # emulation did not work at all on this host: `ros2 topic pub` sat in
