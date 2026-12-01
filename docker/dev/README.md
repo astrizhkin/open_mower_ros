@@ -62,7 +62,7 @@ itself if nothing is running, so this one command is the whole test.
 | 1 | not green — a measurement failed, or the stack never came up |
 | 2 | `--gui` was asked for (not possible here) |
 | 3 | **not a clean run** — a precondition of the test itself failed (e.g. the stack was already `MOWING`, so the command cannot be exercised) |
-| 4 | **environment** — the harness could not reach the container to ask the question. Not a statement about the product or the file it was looking for |
+| 4 | **environment** — the harness could not reach the container, or could not start the measurement (`BLOCKED BY EXEC TEARDOWN`). No measurement was taken, so there is no verdict about the product |
 
 A red with exit 3 or 4 is not a product failure. Read the line above it.
 

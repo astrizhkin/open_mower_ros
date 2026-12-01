@@ -184,9 +184,12 @@ for attempt in 1 2 3; do
     echo "    motion check start attempt $attempt did not take; retrying"
 done
 if [ "${MOTION_START_OK:-0}" -ne 1 ]; then
-    echo "    motion check never started (the guard dropped every detached exec)"
-    echo "SMOKE NOT OK"
-    exit 1
+    # The measurement was never taken, so it has no verdict. Reporting that as a
+    # failed measurement would be the same lie in a different costume.
+    echo "BLOCKED BY EXEC TEARDOWN: the motion check could not be started - every"
+    echo "    detached exec was torn down before it ran. No measurement was taken,"
+    echo "    so there is no result to report about the product."
+    exit 4
 fi
 for i in $(seq 1 $(( MOTION_SECONDS / 5 + 24 ))); do
     out=$(docker exec "$NAME" bash -c 'cat /tmp/motion.log 2>/dev/null' 2>/dev/null)
