@@ -4,12 +4,35 @@ Dev-only. Nothing here is installed on a mower, and nothing here is part of the
 production image path — that is `docker/Dockerfile.proxy`, built by Gitea Actions,
 devops scope. Do not "improve" this file into that path or the reverse.
 
-## Why the distro is a build argument
+## The distro is a build argument — and the current default is Jazzy
 
-The owner has not chosen between **Lyrical** and **Jazzy**, and the first ROS 2
-milestone must not wait on that choice. So the distro is `ARG ROS2_DISTRO` and
-nothing in the tree branches on it. Pick one to develop against today; switching
-later is a build argument, not a patch.
+**Decision, 2026-12-01 (owner, from the Pi run): `ROS2_DISTRO=jazzy` is the default.
+This supersedes the 2026-11-30 preference for Lyrical.** It is still a build
+argument and nothing in the tree branches on it — that is what makes "for now"
+safe.
+
+Why it flipped, measured on native arm64 rather than inferred:
+
+- **Both** images build clean on the Pi and **both** report `ros2 doctor`
+  "All 5 checks passed". The Lyrical `network` failure the team had been carrying
+  was a QEMU artifact, not a property of the distro (see the emulator section at the
+  bottom of this file).
+- With neither distro blocked on our hardware, the choice collapses to packaging —
+  and **Jazzy has `grid_map` and `serial_driver` as arm64 apt packages; Lyrical does
+  not.** That was the entire price of Lyrical.
+- Jazzy keeps the **C++17 floor**, so the seven packages with the standard flag
+  commented out are not forced into C++20 before anyone has decided to.
+
+**Do not delete the lyrical leg.** It is the rehearsal for the 2029 move and it
+costs one build argument. Keep building it occasionally; a rehearsal that has not
+been run recently is not a rehearsal.
+
+One observation from the Pi, not a failure but worth knowing before someone reads a
+check they trust: Lyrical's `ros2 doctor` printed roughly **85 "package has been
+updated to a new version" warnings** against Jazzy's **1**. Same verdict, very
+different noise floor, and it hints the Lyrical base sits further behind the apt
+index at build time. If a future doctor run on Lyrical shows a new error, count it
+against that background before treating it as a signal.
 
 Both bases publish `linux/arm64/v8` on Docker Hub, and this container is built and
 run on **arm64** on purpose: the Pi runner is the only place the production image
@@ -228,6 +251,8 @@ UserWarning: Unable to access network interface statistics for eth0:
 The same probe on the same host under `--platform linux/amd64` returns
 `errno=14 Bad address` — the syscall exists and is dispatched, only my buffer was
 wrong. Jazzy's `ros2doctor` hits the same warning and still reports `All 5 checks
-passed`; Lyrical's counts it as a failed check. **Re-run on native arm64 (the Pi
-runner) before treating this as an image defect** — and do not "fix" it by disabling
-the check.
+passed`; Lyrical's counts it as a failed check. **Closed on native arm64
+[owner's Pi run, 2026-12-01]: both images build clean and both report `All 5 checks
+passed` there.** So the Lyrical failure was the emulator, exactly as suspected, and
+this section stays as the record of how to tell the two apart — not as an open
+defect. Do not "fix" it by disabling the check.
