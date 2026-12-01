@@ -8,10 +8,12 @@
 #
 # Timing, stated honestly: the task brief targets "under two minutes". That is not
 # achievable under QEMU emulation, and pretending otherwise would make the first
-# red run look like a product failure. Measured on this host (x86 + qemu-aarch64):
-# roslaunch to readiness is several minutes on its own. The wait is therefore
-# bounded by READY_WAIT (default 300 s) and the script prints its own elapsed time
-# at every step, so a slow machine shows up as a number rather than as a mystery.
+# red run look like a product failure. The wait is bounded by READY_WAIT, default
+# 300 s - the value the README advertises, and the two must agree: a bounded wait
+# twice what the page promises turned the smoke phase into 666 s on this host, over
+# the 10-minute cap in TEAM.md §4.5. Raise it deliberately on a slow machine
+# (READY_WAIT=1200) and accept that the phase then exceeds the cap; the script
+# prints its own elapsed time at every step so the cost is visible, not hidden.
 # No `set -u`: the ROS setup scripts read variables they do not define.
 set -o pipefail
 
@@ -22,7 +24,7 @@ WS=${WS:-"$(cd "$DEV_DIR/../../../.." && pwd)"}
 REPO="$WS/src/open_mower_ros"
 DEV="$REPO/docker/dev"
 NAME=${SIM_NAME:-omqa-dev}
-READY_WAIT=${READY_WAIT:-600}
+READY_WAIT=${READY_WAIT:-300}
 MOTION_SECONDS=${MOTION_SECONDS:-60}
 SRC='source /opt/ros/noetic/setup.bash && source /opt/prebuilt/slic3r/setup.bash && source /opt/open_mower_ros/devel/setup.bash'
 
@@ -89,18 +91,26 @@ if [ "$READY" -ne 1 ]; then
     if docker exec "$NAME" pgrep -f roslaunch >/dev/null 2>&1; then
         echo "  roslaunch is still running - this is a slow start, not a crash."
         echo "  Re-run with a bigger budget: READY_WAIT=1200 bash docker/dev/smoke.sh"
+        NOT_READY_RC=1
     else
         if [ "$RESTARTS" -ge 3 ]; then
             echo "  BLOCKED BY EXEC TEARDOWN: roslaunch was started $((RESTARTS + 1)) times"
             echo "  and every detached start was torn down before the stack came up. This is"
             echo "  the environment, not the simulation - report it, do not repair the harness"
             echo "  around it."
+            # Same rule as everywhere else in this script: 4 means the test could not
+            # be asked, 1 means it was asked and the answer was no. The banner above
+            # says "environment", so the exit code has to agree with it - a cold
+            # reader told one thing by the text and another by the code learns to
+            # distrust both.
+            NOT_READY_RC=4
         else
             echo "  roslaunch is NOT running - it exited. Its tail:"
+            NOT_READY_RC=1
         fi
     fi
     docker exec "$NAME" tail -20 /tmp/roslaunch.log 2>&1 | sed 's/^/    /'
-    exit 1
+    exit "$NOT_READY_RC"
 fi
 
 echo "== botctrl status --once"
