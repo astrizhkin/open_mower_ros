@@ -68,6 +68,10 @@ def main():
     ap.add_argument("--expect-peak", type=float, default=None,
                     help="the vx that was sent; peak must match within --peak-tol")
     ap.add_argument("--peak-tol", type=float, default=0.01)
+    ap.add_argument("--min-samples", type=int, default=1,
+                    help="absolute floor on samples, independent of what the sender "
+                         "claims it sent - the count tie alone cannot catch a sender "
+                         "that truncated and then reported the truncated count")
     ap.add_argument("topics", nargs="+")
     args = ap.parse_args()
 
@@ -90,14 +94,20 @@ def main():
 
     expect_samples = args.expect_samples
     if expect_samples is None and args.expect_samples_file:
+        found = False
         try:
             with open(args.expect_samples_file) as f:
                 for line in f:
                     if line.startswith("SENT_FRAMES="):
                         expect_samples = int(line.split("=", 1)[1].strip())
+                        found = True
         except OSError as e:
             print("could not read %s: %s" % (args.expect_samples_file, e))
-            expect_samples = -1     # a sender that reported nothing fails the run
+        if not found:
+            # The file existing is not the sender having reported. A sender that
+            # died before printing SENT_FRAMES would otherwise leave the count
+            # assertion switched off, and the run would PASS against nothing.
+            expect_samples = -1
 
     ok = True
     for t in args.topics:
@@ -111,9 +121,18 @@ def main():
         reasons = []
         if window < args.min_window:
             reasons.append("window %.2fs < %.2fs" % (window, args.min_window))
+        if len(samples) < args.min_samples:
+            reasons.append("samples %d < floor %d" % (len(samples), args.min_samples))
         if expect_samples is not None and len(samples) != expect_samples:
             # The tie between what was sent and what arrived. Without it, three
             # frames and three hundred read the same.
+            #
+            # Scope note for task-4: this compares against ONE sender, so it is only
+            # meaningful for the topic that sender drives. Add /cmd_vel to the topic
+            # list and this assertion becomes wrong for it - the twist mux reshapes
+            # the stream (its own rate, its own zeroing), so /cmd_vel needs its own
+            # expectation, not this one. Per-topic expectations are the fix; do not
+            # just widen the tolerance.
             reasons.append("samples %d != frames sent %d" % (len(samples), expect_samples))
         if args.expect_peak is not None and abs(peak - abs(args.expect_peak)) > args.peak_tol:
             # Attribution: the value has to be the one that was sent, not merely

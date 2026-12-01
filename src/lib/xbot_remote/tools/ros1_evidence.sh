@@ -64,8 +64,12 @@ if [ "$MEASURE" -le "$((SEND_DELAY + DURATION))" ]; then
 fi
 
 echo "== measuring /joy_vel for ${MEASURE}s while sending ${VX} m/s for ${DURATION}s"
+# Same floor as the ROS 2 script: the count tie is self-referential if the sender
+# truncates, so the measurement line needs a bound the sender cannot move.
+MIN_SAMPLES=${MIN_SAMPLES:-$((DURATION * HZ / 2))}
 python3 "$TOOLS/measure_twist.py" --duration "$MEASURE" --threshold 0.2 --min-window 2 \
-    --expect-peak "$VX" --expect-samples-file /tmp/ws_sent_frames.txt /joy_vel &
+    --expect-peak "$VX" --expect-samples-file /tmp/ws_sent_frames.txt \
+    --min-samples "$MIN_SAMPLES" /joy_vel &
 MEASURE_PID=$!
 sleep "$SEND_DELAY"
 python3 "$TOOLS/ws_send.py" --host 127.0.0.1 --port 9002 --duration "$DURATION" --hz "$HZ" \

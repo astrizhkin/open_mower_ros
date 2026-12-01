@@ -29,11 +29,21 @@ LISTENER_WAIT=${LISTENER_WAIT:-75}
 # the environment only if you know why; the script refuses a value that cannot
 # cover the send.
 
-# colcon's install/setup.bash does NOT put this package on AMENT_PREFIX_PATH (see
-# the task notes: the generated package.dsv lists only the colcon hooks, not the
-# ament local_setup entry, because ament reads package.xml - the catkin one - and
-# not package_ament_cmake.xml). Sourcing the package-level setup is the workaround
-# until the dual-manifest question is settled.
+# Why this extra source line exists, stated accurately (the earlier version of this
+# comment named a manifest file that no longer exists and called it "the
+# dual-manifest question" - that phrase is now dead, and this is the last place a
+# reader met it):
+#
+# colcon identifies this package by reading package.xml, which has no <build_type>
+# element, so catkin_pkg reports the default `catkin` and colcon builds it through
+# its plain-CMake path. Nothing about the package says "ament", so colcon's
+# install/setup.bash puts ZERO entries on AMENT_PREFIX_PATH even though the ament
+# index marker is installed and the build succeeds. Sourcing the package-level
+# local_setup.bash puts one.
+#
+# This is a workaround for a packaging decision that is still open (task-96 spike:
+# a generated-manifest overlay, or something else). If that spike lands, this line
+# should go away - if it is still here after M2.1, that is the signal, not a detail.
 source /opt/ros/$DISTRO/setup.bash
 source "$WS/install/xbot_remote/share/xbot_remote/local_setup.bash"
 
@@ -69,19 +79,38 @@ trap 'kill -INT $NODE_PID 2>/dev/null' EXIT
 # wait measured "no topics" on a node that was still starting. The waits are sized
 # for this host and the script prints them, so nobody reads a timeout as a result.
 echo "== waiting up to ${NODE_WAIT}s for the node to appear on the graph"
+# Bounded on SECONDS, not on loop iterations: an earlier version slept 1 s per
+# attempt and printed "publisher visible after ${i}s", which was only true when the
+# query itself took no time - under qemu it took several, so the label lied about the
+# thing the number exists to report.
 PUBLISHER_SEEN=0
-for i in $(seq 1 "$NODE_WAIT"); do
+WAIT_START=$SECONDS
+while [ $((SECONDS - WAIT_START)) -lt "$NODE_WAIT" ]; do
     info=$(ros2 topic info -v /joy_vel 2>/dev/null)
-    if echo "$info" | grep -qE 'Publisher count: [1-9]'; then
-        echo "  publisher visible after ${i}s"
+    count=$(echo "$info" | grep -E 'Publisher count:' | grep -oE '[0-9]+')
+    if [ "${count:-0}" -eq 1 ]; then
+        echo "  publisher visible after $((SECONDS - WAIT_START))s"
         echo "$info" | grep -E 'Node name|Node namespace|Topic type|Publisher count|QoS profile:|  Reliability|  History' | sed 's/^/    /'
+        # Assert, do not print. The reading has to be attributable to the node this
+        # script started; the ROS 1 script already does this and the ROS 2 one only
+        # displayed it.
+        if ! echo "$info" | grep -qE 'Node name: *xbot_remote$'; then
+            echo "  the publisher on /joy_vel is NOT xbot_remote - not attributable."
+            exit 1
+        fi
         PUBLISHER_SEEN=1
         break
+    elif [ "${count:-0}" -gt 1 ]; then
+        # Two publishers means something else is on the topic; the measurement would
+        # be a mixture and the peak/count assertions could still pass.
+        echo "  $count publishers on /joy_vel - the graph is not clean, refusing to measure."
+        echo "$info" | grep -E 'Node name' | sed 's/^/    /'
+        exit 1
     fi
     sleep 1
 done
 if [ "$PUBLISHER_SEEN" -ne 1 ]; then
-    echo "  NO PUBLISHER on /joy_vel after ${NODE_WAIT}s - the node never joined the graph."
+    echo "  NO PUBLISHER on /joy_vel after $((SECONDS - WAIT_START))s - the node never joined the graph."
     echo "  This is a harness/environment failure, not a measurement of the port."
     head -20 /tmp/xbot_remote_node.log | sed 's/^/    /'
     exit 1
@@ -99,8 +128,16 @@ if [ "$MEASURE" -le "$((LISTENER_WAIT + DURATION))" ]; then
 fi
 
 echo "== measuring /joy_vel for ${MEASURE}s; frames sent after a ${LISTENER_WAIT}s listener start-up"
+# A floor the sender cannot lower. The count tie compares samples against whatever
+# the sender says it sent, so a send that dies at frame 25 produces
+# "samples 25 == frames sent 25" and the measurement line reads PASS on its own.
+# The wrapper's SEND_RC catches that today, but task-4's harness will read the
+# measurement line, not the wrapper - so the line itself has to refuse a run that
+# delivered far fewer frames than the schedule promised.
+MIN_SAMPLES=${MIN_SAMPLES:-$((DURATION * HZ / 2))}
 python3 "$TOOLS/measure_twist.py" --duration "$MEASURE" --threshold 0.2 --min-window 2 \
-    --expect-peak "$VX" --expect-samples-file /tmp/ws_sent_frames.txt /joy_vel &
+    --expect-peak "$VX" --expect-samples-file /tmp/ws_sent_frames.txt \
+    --min-samples "$MIN_SAMPLES" /joy_vel &
 MEASURE_PID=$!
 # The listener is another rclcpp process: under emulation it needs the same tens of
 # seconds to appear on the graph, so the frames have to keep coming after it lands.

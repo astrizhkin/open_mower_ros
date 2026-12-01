@@ -44,6 +44,13 @@ add_compile_options(-std=c++17)
 ## silently built the catkin variant in a ROS 2 environment - the failure was
 ## `Could not find a package configuration file provided by "catkin"`, which is a
 ## confusing way to say "the switch defaulted and then lost".
+## Known rough edge, deliberately not coded around: a -DXBOT_ROS2=OFF left in
+## CMakeCache.txt outlives the environment that set it, so a build directory reused
+## across a ROS 1/ROS 2 switch keeps the old variant even though ROS_VERSION now
+## says otherwise. The cure is a fresh build directory (or `cmake -UXBOT_ROS2 .`).
+## A warning when the cache disagrees with $ENV{ROS_VERSION} is the right fix and
+## belongs with whichever task next touches this file - not a silent re-default,
+## which would make the cache lie in the other direction.
 if(DEFINED XBOT_ROS2)
     # -DXBOT_ROS2=ON/OFF on the command line wins.
 elseif(DEFINED ENV{ROS_VERSION} AND "$ENV{ROS_VERSION}" STREQUAL "2")
