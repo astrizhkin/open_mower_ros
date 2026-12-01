@@ -108,11 +108,22 @@ echo "== botctrl status --once"
 # "botctrl is missing" for a file that is sitting right there - a false diagnosis
 # that sends the next person to the wrong repo.
 BOTCTRL_OK=0
+CHECK_ERRORS=0
 for i in 1 2 3 4; do
     if docker exec "$NAME" test -f /tmp/botctrl.py; then BOTCTRL_OK=1; break; fi
+    CHECK_ERRORS=$((CHECK_ERRORS + 1))
     echo "    check attempt $i failed"; sleep 3
 done
 if [ "$BOTCTRL_OK" -ne 1 ]; then
+    if [ "$CHECK_ERRORS" -ge 4 ]; then
+        # Four failures means we could not ask the question, which is not the same
+        # as the answer being "no". Say which one it is - a red that blames a file
+        # that is sitting right there sends the next person to the wrong repo.
+        echo "NOT A CLEAN RUN: could not reach the container to check for botctrl"
+        echo "    ($CHECK_ERRORS exec attempts failed). This is the environment, not the"
+        echo "    harness, and it is not a statement that the file is missing."
+        exit 4
+    fi
     echo "    /tmp/botctrl.py is missing in the container."
     echo "    botctrl lives in striga_cli/ros/botctrl.py (NOT in this repo); sim-up.sh copies it in."
     exit 1
