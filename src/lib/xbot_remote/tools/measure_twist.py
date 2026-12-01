@@ -9,8 +9,15 @@ Exit 0 only if EVERY topic passed. A run that measured nothing exits non-zero:
 a green result from an empty topic is the false green this milestone exists to
 avoid.
 
+Attribution. Subscribing to a topic name proves only that something on that name
+published. Two assertions tie the reading to the frame that was sent:
+  --expect-samples N   the count must match what the sender reported it sent
+  --expect-peak V      the peak must match the vx that was sent (within --peak-tol)
+Without them, any other publisher on /joy_vel - a joystick node, a leftover test
+run, a loopback from the other graph - turns the run green.
+
 Usage:
-    measure_twist.py --duration 6 /joy_vel /cmd_vel
+    measure_twist.py --duration 6 --expect-samples 196 --expect-peak 0.3 /joy_vel
 """
 import argparse
 import sys
@@ -53,6 +60,14 @@ def main():
     ap.add_argument("--duration", type=float, default=6.0)
     ap.add_argument("--threshold", type=float, default=0.2)
     ap.add_argument("--min-window", type=float, default=2.0)
+    ap.add_argument("--expect-samples", type=int, default=None,
+                    help="exact sample count the sender reported; mismatch fails")
+    ap.add_argument("--expect-samples-file", default=None,
+                    help="file containing SENT_FRAMES=<n>, read when the window closes "
+                         "(the sender runs concurrently, so the count is not known at start)")
+    ap.add_argument("--expect-peak", type=float, default=None,
+                    help="the vx that was sent; peak must match within --peak-tol")
+    ap.add_argument("--peak-tol", type=float, default=0.01)
     ap.add_argument("topics", nargs="+")
     args = ap.parse_args()
 
@@ -73,6 +88,17 @@ def main():
         for s in subs:
             s.unregister()
 
+    expect_samples = args.expect_samples
+    if expect_samples is None and args.expect_samples_file:
+        try:
+            with open(args.expect_samples_file) as f:
+                for line in f:
+                    if line.startswith("SENT_FRAMES="):
+                        expect_samples = int(line.split("=", 1)[1].strip())
+        except OSError as e:
+            print("could not read %s: %s" % (args.expect_samples_file, e))
+            expect_samples = -1     # a sender that reported nothing fails the run
+
     ok = True
     for t in args.topics:
         samples = STAMPS.get(t, [])
@@ -82,8 +108,20 @@ def main():
             continue
         peak = max(abs(x) for _, x in samples)
         window = longest_window(samples, args.threshold)
-        verdict = "PASS" if window >= args.min_window else "FAIL"
+        reasons = []
         if window < args.min_window:
+            reasons.append("window %.2fs < %.2fs" % (window, args.min_window))
+        if expect_samples is not None and len(samples) != expect_samples:
+            # The tie between what was sent and what arrived. Without it, three
+            # frames and three hundred read the same.
+            reasons.append("samples %d != frames sent %d" % (len(samples), expect_samples))
+        if args.expect_peak is not None and abs(peak - abs(args.expect_peak)) > args.peak_tol:
+            # Attribution: the value has to be the one that was sent, not merely
+            # something above the threshold on this topic name.
+            reasons.append("peak %.3f != sent vx %.3f (+-%.3f)"
+                           % (peak, args.expect_peak, args.peak_tol))
+        verdict = "PASS" if not reasons else "FAIL (" + "; ".join(reasons) + ")"
+        if reasons:
             ok = False
         print("%-14s : samples=%d peak|linear.x|=%.3f m/s  window>=%.2f m/s = %.2f s  %s"
               % (t, len(samples), peak, args.threshold, window, verdict))

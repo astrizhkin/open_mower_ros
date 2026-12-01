@@ -88,17 +88,29 @@ def main():
     period = 1.0 / args.hz
     end = time.monotonic() + args.duration
     sent = 0
-    while time.monotonic() < end:
-        # A keep-alive frame first, once, because the real app sends them and the
-        # node drops them (json.contains("ka")) - the probe should exercise that.
-        if sent == 0:
-            ws_send_binary(sock, bson_two_doubles([("ka", 1.0)]))
-        ws_send_binary(sock, bson_two_doubles([("vx", args.vx), ("vz", args.vz)]))
-        sent += 1
-        time.sleep(period)
+    try:
+        while time.monotonic() < end:
+            # A keep-alive frame first, once, because the real app sends them and the
+            # node drops them (json.contains("ka")) - the probe should exercise that.
+            if sent == 0:
+                ws_send_binary(sock, bson_two_doubles([("ka", 1.0)]))
+            ws_send_binary(sock, bson_two_doubles([("vx", args.vx), ("vz", args.vz)]))
+            sent += 1
+            time.sleep(period)
+    except (OSError, socket.error) as e:
+        # A half-finished send is not a passed send. Report what actually went out
+        # and fail, so the harness cannot compare a sample count against a number
+        # that was never reached.
+        print("ws_send: FAILED after %d frames: %s" % (sent, e), file=sys.stderr)
+        print("SENT_FRAMES=%d" % sent)
+        return 1
     sock.close()
     print("ws_send: %d joystick frames (+1 keep-alive) to %s:%d, vx=%s vz=%s"
           % (sent, args.host, args.port, args.vx, args.vz))
+    # Machine-readable: the harness feeds this straight into measure_twist.py as
+    # --expect-samples, so "frames sent" and "samples received" are tied by an
+    # assertion rather than by someone reading two lines of transcript.
+    print("SENT_FRAMES=%d" % sent)
     return 0
 
 

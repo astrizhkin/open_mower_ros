@@ -5,15 +5,54 @@ project(xbot_remote)
 ## Compile as C++17
 add_compile_options(-std=c++17)
 
-## One package, two build systems.
+## One package, two build systems - chosen EXPLICITLY, not by what is findable.
 ##
-## The ROS 1 path below is exactly what it was: `catkin_make` on this checkout has
-## to stay green (plan section 3 - no big-bang branch). The ROS 2 path is taken only
-## when ament_cmake is findable, which is how colcon reaches this package: colcon
-## reads package_ament_cmake.xml instead of package.xml for an ament_cmake build.
+## Which side builds is decided by `-DXBOT_ROS2=ON`, defaulting to the ROS_VERSION
+## of the environment. Choosing it by `find_package(ament_cmake QUIET)` success was
+## the first version and it is wrong in two ways: a catkin workspace that happens to
+## have a ROS 2 install on CMAKE_PREFIX_PATH would silently build the ROS 2 variant,
+## and it implied that colcon knew which variant this was. It does not.
+##
+## What colcon actually does with this package, verified in striga-ros2-dev:jazzy
+## (colcon-core 0.21.3, colcon-ros 0.5.0, catkin_pkg 1.1.1): it reads package.xml,
+## which has no <build_type> element, so catkin_pkg reports the default - `catkin` -
+## and colcon builds the package through its plain-CMake path. There is no second
+## manifest involved: a file named package_ament_cmake.xml is read by nothing (zero
+## hits for that name anywhere in colcon's or ROS's own trees), and it was removed
+## for that reason. The ROS 2 variant exists purely because this CMakeLists asks for
+## it.
+##
+## The consequence, so nobody is surprised a second time: because colcon does not
+## identify this as an ament package, `source install/setup.bash` puts ZERO entries
+## on AMENT_PREFIX_PATH even though the build and the ament index marker succeed.
+## Sourcing the package-level `install/<pkg>/share/<pkg>/local_setup.bash` puts one.
+## The evidence scripts do that. It is a workaround, not a fix - the fix would make
+## package.xml declare build_type ament_cmake, and that was tried and breaks the ROS
+## 1 build: catkin_make then refuses the whole workspace with "This workspace
+## contains non-catkin packages in it, and catkin cannot build a non-homogeneous
+## workspace without isolation". Since `catkin_make` on this checkout has to stay
+## green (plan section 3), the packaging question is structural and belongs to the
+## plan, not to a CMakeLists.
+##
 ## Same source file, same wire protocol, two node APIs.
-find_package(ament_cmake QUIET)
-if(ament_cmake_FOUND)
+## Default to the ROS version of the environment so the ordinary flows need no
+## flags, while an explicit -DXBOT_ROS2=ON/OFF always wins over the default.
+##
+## Deliberately not `option()`: this project sets cmake_minimum_required(3.11), so
+## policy CMP0077 is OLD and `option()` overwrites a normal variable of the same
+## name with its cache default. The first version of this gate used option() and
+## silently built the catkin variant in a ROS 2 environment - the failure was
+## `Could not find a package configuration file provided by "catkin"`, which is a
+## confusing way to say "the switch defaulted and then lost".
+if(DEFINED XBOT_ROS2)
+    # -DXBOT_ROS2=ON/OFF on the command line wins.
+elseif(DEFINED ENV{ROS_VERSION} AND "$ENV{ROS_VERSION}" STREQUAL "2")
+    set(XBOT_ROS2 ON)
+else()
+    set(XBOT_ROS2 OFF)
+endif()
+if(XBOT_ROS2)
+    find_package(ament_cmake REQUIRED)
     find_package(rclcpp REQUIRED)
     find_package(geometry_msgs REQUIRED)
 else()
@@ -45,7 +84,7 @@ find_package(websocketpp REQUIRED)
 FetchContent_Declare(json URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz)
 FetchContent_MakeAvailable(json)
 
-if(ament_cmake_FOUND)
+if(XBOT_ROS2)
     add_executable(xbot_remote
             src/xbot_remote.cpp)
 
