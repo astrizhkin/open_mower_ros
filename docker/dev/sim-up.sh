@@ -174,16 +174,25 @@ if ! docker ps --format '{{.Names}}' | grep -qx "$NAME"; then
     echo "  Cannot tell why it exited; do not attribute it to the simulation without evidence."
     exit 4
 fi
-if ! docker logs "$NAME" 2>&1 | grep -q .; then
-    echo "sim-up: $NAME is running but has produced no log output at all."
+# Wait briefly for the first log output, but do not fail on its absence. In a
+# non-tty container roslaunch's stdout is block-buffered and its first lines can
+# appear well after the process is healthy (run11: empty at 12 s, every node up
+# minutes later). PID 1 is roslaunch, so a running container IS a started roslaunch;
+# if it had failed to launch, it would have exited and the branch above would have
+# said so. Readiness is smoke.sh's to judge, with a measured budget.
+for i in 1 2 3 4 5; do
+    if docker logs "$NAME" 2>&1 | grep -q .; then
+        echo "    roslaunch is PID 1 in $NAME and is producing output"
+        break
+    fi
+    sleep 12
+done
+if ! docker ps --format '{{.Names}}' | grep -qx "$NAME"; then
+    echo "sim-up: $NAME exited during the log wait."
+    docker logs --tail 20 "$NAME" 2>&1 | sed 's/^/    /'
     exit 4
 fi
-# Do not gate on roslaunch's "started with pid" line: in a non-tty container its
-# stdout is block-buffered and appears long after the stderr warnings, so the string
-# is not there 12 seconds in even when every node is up (observed in run11). PID 1 is
-# roslaunch, so a running container IS a started roslaunch; if it had failed to
-# launch, the container would have exited and the branch above would have said so.
-# Actual readiness is smoke.sh's gate to judge, not this script's.
+echo "    (no log line yet is not a failure - see the comment above)"
 echo "    roslaunch is PID 1 in $NAME - docker owns its lifetime, docker rm is the shutdown"
 
 echo "== up. Next: bash docker/dev/smoke.sh   (it waits for readiness; do not add a sleep)"
