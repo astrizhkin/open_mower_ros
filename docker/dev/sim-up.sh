@@ -68,7 +68,9 @@ for f in "$WS/striga-container/striga.env" "$REPO/devel/setup.bash"; do
         echo "sim-up: missing $f"
         echo "        striga.env is the owner's env file (never edited by a test);"
         echo "        devel/setup.bash comes from building the workspace (TEAM.md §2.2)."
-        exit 1
+        # Nothing was measured here: a required input is absent. That is the contract's
+        # 3 (a precondition of the test failed), not 1 (a measurement answered no).
+        exit 3
     fi
 done
 
@@ -95,11 +97,15 @@ fi
 
 # A stale container holding the name (and the MQTT client id) is the single most
 # common cause of a confusing run, so remove it before starting.
+# Remove by name AND by label: a run started with SIM_NAME=... would otherwise leave
+# its container behind for the next run to collide with (T1.3 review finding 15).
+docker ps -aq --filter "label=omqa.prefix=$PREFIX" 2>/dev/null | xargs -r docker rm -f >/dev/null 2>&1
 docker rm -f "$NAME" "$BROKER" >/dev/null 2>&1
 docker network create "$NET" >/dev/null 2>&1
 
 echo "== broker"
 docker run -d --name "$BROKER" --network "$NET" \
+    --label "omqa.prefix=$PREFIX" \
     -v "$DEV/mosquitto.dev.conf:/mosquitto/config/mosquitto.conf:ro" \
     eclipse-mosquitto:2 >/dev/null \
     || { echo "sim-up: broker failed to start (environment)"; exit 4; }
@@ -109,6 +115,7 @@ echo "== sim container ($NAME): created, seeded, then started"
 # and docker cp works on a created container. The entrypoint moves the seeded files
 # into ROS_HOME and then exec's roslaunch, so roslaunch IS the container.
 docker create --name "$NAME" --network "$NET" \
+    --label "omqa.prefix=$PREFIX" \
     --env-file "$WS/striga-container/striga.env" \
     -e ROS_MASTER_URI=http://127.0.0.1:11311/ -e ROS_IP=127.0.0.1 \
     -e PARAMS_PATH=/data/mower_params -e ROS_HOME=/tmp/ros \
@@ -140,8 +147,8 @@ docker create --name "$NAME" --network "$NET" \
 for pair in "map.geojson:seed_map.geojson" "autoload.geojson:seed_autoload.geojson"; do
     src="${pair%%:*}"; dst="${pair##*:}"
     if [ ! -f "$WS/striga-container/ros_home/$src" ]; then
-        echo "sim-up: missing fixture $WS/striga-container/ros_home/$src"
-        exit 1
+        echo "sim-up: missing fixture $WS/striga-container/ros_home/$src (precondition, exit 3)"
+        exit 3
     fi
     docker cp "$WS/striga-container/ros_home/$src" "$NAME:/tmp/$dst" \
         || { echo "sim-up: could not seed $src into $NAME (environment)"; exit 4; }

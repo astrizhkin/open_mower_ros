@@ -68,10 +68,30 @@ def main():
             if ":" in rest:
                 floor_s, peak_s = rest.split(":", 1)
             else:
-                floor_s, peak_s = rest, "0"
-            wanted[name] = (int(floor_s), float(peak_s))
+                floor_s, peak_s = rest, ""
+            floor = int(floor_s)
+            if peak_s == "":
+                if floor > 0:
+                    # The docstring says a count alone is not a judgement, so the code
+                    # must not grant one (T1.3 review finding 13). smoke.sh always
+                    # passes a peak; this is for the next harness that calls the tool
+                    # directly and believes its own promise.
+                    print("motion_check: topic %r is judged by count only - a judged "
+                          "topic needs a peak minimum (TOPIC=%d:PEAKMIN), because ten "
+                          "zero Twists pass any count floor" % (name, floor),
+                          file=sys.stderr)
+                    return 2
+                peak = 0.0
+            else:
+                peak = float(peak_s)
+            wanted[name] = (floor, peak)
         else:
-            wanted[spec] = (args.min_samples, 0.0)
+            # Same rule for the bare form: judged by the default floor, so it needs a
+            # peak. Report-only has to be asked for explicitly with =0.
+            print("motion_check: topic %r has no explicit spec - use TOPIC=0 to report "
+                  "without judging, or TOPIC=FLOOR:PEAKMIN to judge" % spec,
+                  file=sys.stderr)
+            return 2
 
     master = os.environ.get("ROS_MASTER_URI", "http://127.0.0.1:11311")
     import xmlrpc.client

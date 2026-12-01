@@ -34,13 +34,23 @@ BROKER=${PREFIX}-broker
 PROBE=${PREFIX}-probe
 NET=${PREFIX}-net
 
-docker rm -f "$NAME" "$BROKER" "$PROBE" >/dev/null 2>&1 && echo "removed containers: $NAME $BROKER $PROBE"
+# Removal and the leftovers check are scoped by LABEL, not by name: SIM_NAME (and
+# OMQA_PREFIX) can be overridden, and a run whose container was renamed would otherwise
+# be neither removed nor reported as ours - the rule 15 gate would silently not cover it
+# (T1.3 review finding 15). sim-up.sh stamps --label omqa.prefix=$PREFIX on everything
+# it starts; the probe gets it from smoke.sh.
+docker ps -aq --filter "label=omqa.prefix=$PREFIX" 2>/dev/null | xargs -r docker rm -f >/dev/null 2>&1
+docker rm -f "$NAME" "$BROKER" "$PROBE" >/dev/null 2>&1
+echo "removed: containers labelled omqa.prefix=$PREFIX (plus $NAME $BROKER $PROBE by name)"
 docker network rm "$NET" >/dev/null 2>&1 && echo "removed network: $NET"
 
 FAIL=0
 echo "== what is left"
 echo "-- harness-owned containers (must be none):"
-left=$(docker ps -a --format '{{.Names}}' | grep -E "^${PREFIX}-" || true)
+left=$(docker ps -a --filter "label=omqa.prefix=$PREFIX" --format '{{.Names}}' || true)
+# Names are reported too, in case something was started without the label.
+left_names=$(docker ps -a --format '{{.Names}}\t{{.Label "omqa.prefix"}}' | grep -E "^${PREFIX}-" || true)
+left=$(printf '%s\n%s' "$left" "$left_names" | grep -v '^$' | sort -u)
 if [ -z "$left" ]; then
     echo "    none"
 else
@@ -48,7 +58,7 @@ else
     FAIL=1
 fi
 echo "-- other containers on this host (not ours, not touched):"
-docker ps -a --format '{{.Names}}' | grep -vE "^${PREFIX}-" | sed 's/^/    /' || echo "    none"
+docker ps -a --format '{{.Names}}' | grep -vE "^${PREFIX}-" | grep -vxF "$(docker ps -a --filter "label=omqa.prefix=$PREFIX" --format '{{.Names}}')" | sed 's/^/    /' || echo "    none"
 echo "-- harness-owned networks (must be none):"
 left=$(docker network ls --format '{{.Name}}' | grep -E "^${NET}$" || true)
 if [ -z "$left" ]; then

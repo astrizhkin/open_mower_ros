@@ -80,10 +80,21 @@ to `docker run` and not to an exec stream.
 | 0 | green — every judged reading met its own expectation |
 | 1 | not green — a measurement failed, or the stack crashed with an error it named itself |
 | 2 | bad usage (`--gui`, unknown argument). **Also** what a bash syntax error returns: bash parses a script as it reads it, so a broken edit can surface minutes into a run with this code — run8's exit 2 was exactly that, not a `--gui` request |
-| 3 | **not a clean run** — a precondition of the test itself failed (e.g. the stack was already `MOWING`, so the command cannot be exercised) |
+| 3 | **not a clean run** — a precondition of the test itself failed: the stack was already `MOWING`, or a required input is missing (`striga.env`, `devel/setup.bash`, the map fixture, `botctrl.py`). Nothing was measured in any of those cases, so they are not 1 |
 | 4 | **environment** — the question could not be asked: the container was unreachable, the measurement container could not start, the ROS master was unreachable. No measurement, so no verdict about the product |
 
 A red with exit 3 or 4 is not a product failure. Read the line above it.
+
+**Reads are retried; the write is not.** Every `docker exec` goes through a helper that
+appends a sentinel inside the container — `( <command> ); echo __DX_RC=$?` — because
+`docker exec` propagates the *remote* command's exit code, so a container that was
+reached and answered "no" looks exactly like a transport failure if you read the status
+alone. The sentinel's **presence** is the proof the transport worked; its absence is the
+only transport failure. That distinction is what lets a delivered-but-refused mowing
+command be exit 1 instead of exit 4 — and it is why `start-mowing` is **sent once**:
+retrying a read is safe, retrying a write is a decision, and while the ambiguity existed
+a refused command would have been sent four times.
+
 
 
 **What has actually been observed, and when.** Each row is a specific run on this
@@ -139,11 +150,22 @@ bash src/open_mower_ros/docker/dev/smoke.sh
 bash src/open_mower_ros/docker/dev/sim-down.sh
 ```
 
-Removes `omqa-dev`, `omqa-broker`, `omqa-net`, and prints what is left: containers,
-networks, the two host directories that must be unchanged, and any `.bag` under
-`striga-container/`. It does **not** delete host bags — the owner's `ros_home/`
-legitimately holds `autoload.bag` and `checkpoint.bag`, and a harness that deletes
-files it did not create is not a harness.
+Removes everything **labelled** `omqa.prefix=$PREFIX` — the sim container, the broker,
+the measurement probe — plus the `omqa-*` network, and prints what is left:
+harness-owned containers (must be none), other containers on the host (not ours, not
+touched), the two host directories that must be unchanged, and any `.bag` anywhere
+under the workspace.
+
+**It can fail, and that is the point:** exit **1** when a harness-owned container or
+network remains, so rule 15 can be gated on it rather than read off a print. The
+scope is a **label**, not a name — a run started with `SIM_NAME=…` or `OMQA_PREFIX=…`
+is still found, removed and reported, which a name-prefix check would have missed.
+
+It does **not** delete host bags — the owner's `ros_home/` legitimately holds
+`autoload.bag` and `checkpoint.bag`, and a harness that deletes files it did not
+create is not a harness. Run19's widened search found seven more host bags outside
+`striga-container/` that the old scope never reported; they are listed for a human.
+
 
 ## botctrl on its own
 
@@ -168,7 +190,11 @@ docker exec omqa-broker mosquitto_sub -h localhost -t 'robot_state' -W 5   # bro
 | blade / mowing behaviour | **not modelled** — `OM_ENABLE_MOWER=False`; a run that "proves the blade" is proving nothing |
 | map used | the owner's `striga-container/ros_home/map.geojson`, **copied** into the container's `/tmp/ros` |
 
-## Things that will bite (all verified, none invented)
+## Things that will bite
+
+Each bullet below was hit on this host while building the harness, and the run that
+hit it is named in the observation table above or in `team/acceptance/T1.3/`.
+
 
 - **`--env-file` does not strip quotes.** `striga.env` carries `OM_BODY="STRIGA"` and
   the container receives the literal `"STRIGA"`, which aborts roslaunch on a missing
