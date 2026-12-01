@@ -95,6 +95,11 @@ void* server_thread(void* arg) {
         std::cout << "other exception" << std::endl;
         exit(1);
     }
+    // Pre-existing, not introduced by the strip: this function is declared void* and
+    // used to fall off the end, which the compiler warned about (-Wreturn-type) and
+    // which is undefined behaviour for a thread entry. The joiner ignores the value,
+    // so returning nullptr changes no behaviour and removes the warning.
+    return nullptr;
 }
 
 int main(int argc, char **argv) {
