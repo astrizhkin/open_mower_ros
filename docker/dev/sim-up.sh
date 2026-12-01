@@ -4,11 +4,26 @@
 #   bash docker/dev/sim-up.sh            # headless (the only mode that works here)
 #   bash docker/dev/sim-up.sh --gui      # refuses, and says why
 #
-# Everything this starts is named omqa-* so cleanup is unambiguous, and every path
-# the run can write to is INSIDE the container: ROS_HOME, RECORDINGS_PATH and
-# ROS_LOG_DIR are not bind-mounted, because a test run that writes into the owner's
-# ros_home/ is a harness defect (TEAM.md §4.3: a task-2 run overwrote the owner's
-# autoload.bag / autoload.geojson / checkpoint.bag that way).
+# Exit codes - the same contract smoke.sh documents, because a reader scripts against
+# both:
+#   0  brought up
+#   1  the answer is no: a prerequisite is missing, or the stack started and crashed
+#      with an error roslaunch named itself
+#   2  bad usage (--gui, unknown argument)
+#   4  environment: the question could not be asked (the daemon will not bind this
+#      workspace, docker refused to create/start the container, the guard dropped it)
+#
+# The stack is the container's MAIN PROCESS. roslaunch is PID 1, so `docker run`
+# owns its lifetime and `docker rm -f` is the shutdown. It used to be started with
+# `docker exec -d`, which put the harness in the position of depending on a detached
+# exec surviving - and on this host it does not. Nothing here defeats a teardown:
+# the stack simply is not started through the exec channel any more.
+#
+# Everything this starts is named omqa-* (or $OMQA_PREFIX-*) so cleanup is
+# unambiguous, and every path the run can write to is INSIDE the container:
+# ROS_HOME, RECORDINGS_PATH and ROS_LOG_DIR are not bind-mounted, because a test run
+# that writes into the owner's ros_home/ is a harness defect (TEAM.md §4.3: a task-2
+# run overwrote the owner's autoload.bag / autoload.geojson / checkpoint.bag that way).
 #
 # No `set -u`: the ROS setup scripts read variables they do not define.
 set -o pipefail
@@ -39,6 +54,15 @@ REPO="$WS/src/open_mower_ros"
 # roots" on some mounts and not others. One path, derived once, is the fix.
 DEV="$REPO/docker/dev"
 
+IMAGE=${SIM_IMAGE:-striga-omdebug}
+# One prefix for all three objects. Overriding only the container name used to leave
+# the broker and network shared between two concurrent runs, so each run tore down
+# the other's broker.
+PREFIX=${OMQA_PREFIX:-omqa}
+NAME=${SIM_NAME:-$PREFIX-dev}
+BROKER=${PREFIX}-broker
+NET=${PREFIX}-net
+
 for f in "$WS/striga-container/striga.env" "$REPO/devel/setup.bash"; do
     if [ ! -e "$f" ]; then
         echo "sim-up: missing $f"
@@ -48,38 +72,43 @@ for f in "$WS/striga-container/striga.env" "$REPO/devel/setup.bash"; do
     fi
 done
 
-IMAGE=${SIM_IMAGE:-striga-omdebug}
-NAME=${SIM_NAME:-omqa-dev}
-BROKER=omqa-broker
-
 echo "== workspace: $WS"
 echo "== image:     $IMAGE"
+echo "== objects:   $NAME $BROKER $NET"
 
 # The bind sources below must be paths the DOCKER DAEMON can see, not merely paths
 # this shell can see. They are usually the same, but not always: an agent or a
 # nested container reaches the same tree through a different mount, and the daemon
 # then rejects every bind with "outside allowed roots". Fail here with the fix,
 # rather than half-starting a stack and reporting success.
-if ! docker run --rm -v "$REPO:/_probe:ro" "$IMAGE" true >/dev/null 2>&1; then
+PROBE_ERR=$(docker run --rm -v "$REPO:/_probe:ro" "$IMAGE" true 2>&1 >/dev/null)
+if [ -n "$PROBE_ERR" ]; then
     echo "sim-up: the Docker daemon cannot bind $REPO."
-    echo "        This shell sees the workspace at $WS, but the daemon has its own view of the"
-    echo "        filesystem. Set WS to the path the DAEMON sees and re-run, e.g.:"
+    # The denial is the only instrument that names the root the daemon accepts
+    # (docker inspect is denied by the guard here), so print it instead of
+    # discarding it - the README tells the reader to read the path out of it.
+    echo "    the daemon said: $(echo "$PROBE_ERR" | head -2 | tr '\n' ' ')"
+    echo "        Set WS to the path the DAEMON sees and re-run, e.g.:"
     echo "          WS=/path/the/daemon/sees bash docker/dev/sim-up.sh"
-    exit 1
+    exit 4
 fi
 
-# A stale container holding the name (and port 9002, and the MQTT client id) is the
-# single most common cause of a confusing run, so remove it before starting.
+# A stale container holding the name (and the MQTT client id) is the single most
+# common cause of a confusing run, so remove it before starting.
 docker rm -f "$NAME" "$BROKER" >/dev/null 2>&1
-docker network create omqa-net >/dev/null 2>&1
+docker network create "$NET" >/dev/null 2>&1
 
 echo "== broker"
-docker run -d --name "$BROKER" --network omqa-net \
+docker run -d --name "$BROKER" --network "$NET" \
     -v "$DEV/mosquitto.dev.conf:/mosquitto/config/mosquitto.conf:ro" \
-    eclipse-mosquitto:2 >/dev/null || { echo "sim-up: broker failed to start"; exit 1; }
+    eclipse-mosquitto:2 >/dev/null \
+    || { echo "sim-up: broker failed to start (environment)"; exit 4; }
 
-echo "== sim container ($NAME)"
-docker run -d --name "$NAME" --entrypoint sleep --network omqa-net \
+echo "== sim container ($NAME): created, seeded, then started"
+# Created, not started: the fixture has to be inside before roslaunch becomes PID 1,
+# and docker cp works on a created container. The entrypoint moves the seeded files
+# into ROS_HOME and then exec's roslaunch, so roslaunch IS the container.
+docker create --name "$NAME" --network "$NET" \
     --env-file "$WS/striga-container/striga.env" \
     -e ROS_MASTER_URI=http://127.0.0.1:11311/ -e ROS_IP=127.0.0.1 \
     -e PARAMS_PATH=/data/mower_params -e ROS_HOME=/tmp/ros \
@@ -93,79 +122,69 @@ docker run -d --name "$NAME" --entrypoint sleep --network omqa-net \
     -e OM_MQTT_HOSTNAME="$BROKER" -e OM_MQTT_PORT=1883 \
     -v "$REPO:/opt/open_mower_ros" \
     -v "$WS/striga-container/mower_params:/data/mower_params" \
-    "$IMAGE" infinity >/dev/null || { echo "sim-up: sim container failed to start"; exit 1; }
-docker ps --format '{{.Names}}' | grep -qx "$NAME" || { echo "sim-up: $NAME is not running"; exit 1; }
+    --entrypoint bash "$IMAGE" -c '
+        mkdir -p /tmp/ros
+        [ -f /tmp/seed_map.geojson ]      && cp /tmp/seed_map.geojson      /tmp/ros/map.geojson
+        [ -f /tmp/seed_autoload.geojson ] && cp /tmp/seed_autoload.geojson /tmp/ros/autoload.geojson
+        cd /opt/open_mower_ros
+        source /opt/ros/noetic/setup.bash
+        source /opt/prebuilt/slic3r/setup.bash
+        source /opt/open_mower_ros/devel/setup.bash
+        exec roslaunch open_mower open_mower.launch' \
+    || { echo "sim-up: could not create $NAME (environment)"; exit 4; }
 
-# --env-file does not strip quotes (TEAM.md §4.3), which is why OM_BODY,
-# OM_GAMEPAD and OM_HEATMAP_SENSOR_IDS are re-declared clean above. Do not "tidy"
-# them into the env file: the file is the owner's and is never edited by a test.
-
-echo "== map fixture"
-# The guard occasionally resets the exec socket; a fixture step that dies on that
-# is a harness bug, so every exec here retries and prints the failure (TEAM.md:
-# every detached exec needs a retry loop).
-try() {
-    for i in 1 2 3 4; do
-        "$@" && return 0
-        echo "    attempt $i failed: $*"
-        sleep 3
-    done
-    return 1
-}
-try docker exec "$NAME" mkdir -p /tmp/ros || { echo "sim-up: could not create /tmp/ros"; exit 1; }
 # mower_map_service resolves map_filename against the node cwd, which is ROS_HOME.
 # With ROS_HOME=/tmp/ros there is no map there, so the run fails as a mowing-path
 # failure when it is really a harness gap. Copy the owner's fixture IN; never mount
 # ros_home read-write, and never write back.
-docker exec "$NAME" mkdir -p /tmp/ros
-for f in map.geojson autoload.geojson; do
-    if [ ! -f "$WS/striga-container/ros_home/$f" ]; then
-        echo "sim-up: missing fixture $WS/striga-container/ros_home/$f"
+for pair in "map.geojson:seed_map.geojson" "autoload.geojson:seed_autoload.geojson"; do
+    src="${pair%%:*}"; dst="${pair##*:}"
+    if [ ! -f "$WS/striga-container/ros_home/$src" ]; then
+        echo "sim-up: missing fixture $WS/striga-container/ros_home/$src"
         exit 1
     fi
-    try docker cp "$WS/striga-container/ros_home/$f" "$NAME:/tmp/ros/$f" || exit 1
+    docker cp "$WS/striga-container/ros_home/$src" "$NAME:/tmp/$dst" \
+        || { echo "sim-up: could not seed $src into $NAME (environment)"; exit 4; }
 done
-docker exec "$NAME" ls /tmp/ros | sed 's/^/    /'
 
-echo "== botctrl"
 # botctrl is not in this repo - it lives in striga_cli/ros/botctrl.py and the sim
 # container does not mount that repo. Copy it in (stdlib only, no build step) and
 # say so, rather than pointing at a path that does not exist.
 if [ -f "$WS/src/striga_cli/ros/botctrl.py" ]; then
-    try docker cp "$WS/src/striga_cli/ros/botctrl.py" "$NAME:/tmp/botctrl.py" \
-        && echo "    copied striga_cli/ros/botctrl.py -> $NAME:/tmp/botctrl.py" \
-        || { echo "    sim-up: could not copy botctrl.py into $NAME"; exit 1; }
+    docker cp "$WS/src/striga_cli/ros/botctrl.py" "$NAME:/tmp/botctrl.py" \
+        || { echo "sim-up: could not copy botctrl.py into $NAME (environment)"; exit 4; }
+    echo "    copied striga_cli/ros/botctrl.py -> $NAME:/tmp/botctrl.py"
 else
     echo "    striga_cli/ros/botctrl.py not found under $WS/src - smoke.sh will report it"
 fi
 
-echo "== starting roslaunch (log: /tmp/roslaunch.log inside $NAME)"
-# Confirm it actually started before saying "up". A detached exec that died on a
-# guard reset looks identical to a successful one otherwise, and the next person
-# spends their readiness timeout wondering why nothing was ever launched. The
-# retry is around the whole start-and-check, not just the start: `docker exec -d`
-# reports success even when the guard drops the process a moment later.
-ROSLAUNCH_UP=0
-for attempt in 1 2 3; do
-    docker exec -d "$NAME" bash -c \
-        "source /opt/ros/noetic/setup.bash && source /opt/prebuilt/slic3r/setup.bash && \
-         source /opt/open_mower_ros/devel/setup.bash && cd /opt/open_mower_ros && \
-         roslaunch open_mower open_mower.launch > /tmp/roslaunch.log 2>&1" >/dev/null 2>&1
-    sleep 12
-    if docker exec "$NAME" test -s /tmp/roslaunch.log; then
-        ROSLAUNCH_UP=1
-        echo "    roslaunch is running (start attempt $attempt)"
-        break
+echo "== starting (roslaunch is the container's main process; log: docker logs $NAME)"
+docker start "$NAME" || { echo "sim-up: could not start $NAME (environment)"; exit 4; }
+sleep 12
+if ! docker ps --format '{{.Names}}' | grep -qx "$NAME"; then
+    # The container exited on its own. Do not name a cause the log does not name:
+    # a config/product crash and an environment kill can look alike from here.
+    state=$(docker inspect -f '{{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' "$NAME" 2>/dev/null)
+    echo "sim-up: $NAME exited immediately ($state). Last lines of its log:"
+    docker logs --tail 20 "$NAME" 2>&1 | sed 's/^/    /'
+    if docker logs "$NAME" 2>&1 | grep -qE 'RLException|process has died|ERROR: cannot launch node'; then
+        echo "  roslaunch named its own failure above - that is a bring-up failure, not an environment block."
+        exit 1
     fi
-    echo "    start attempt $attempt did not take; retrying"
-    docker exec "$NAME" bash -c 'pkill -f roslaunch; rm -f /tmp/roslaunch.log' >/dev/null 2>&1
-done
-if [ "$ROSLAUNCH_UP" -ne 1 ]; then
-    echo "sim-up: roslaunch never started - /tmp/roslaunch.log stayed missing."
-    echo "        The guard is dropping the detached exec. Re-run sim-up.sh; if it repeats,"
-    echo "        start it by hand inside the container and report the guard errors."
-    exit 1
+    echo "  Cannot tell why it exited; do not attribute it to the simulation without evidence."
+    exit 4
 fi
+if ! docker logs "$NAME" 2>&1 | grep -q .; then
+    echo "sim-up: $NAME is running but has produced no log output at all."
+    exit 4
+fi
+# Do not gate on roslaunch's "started with pid" line: in a non-tty container its
+# stdout is block-buffered and appears long after the stderr warnings, so the string
+# is not there 12 seconds in even when every node is up (observed in run11). PID 1 is
+# roslaunch, so a running container IS a started roslaunch; if it had failed to
+# launch, the container would have exited and the branch above would have said so.
+# Actual readiness is smoke.sh's gate to judge, not this script's.
+echo "    roslaunch is PID 1 in $NAME - docker owns its lifetime, docker rm is the shutdown"
 
 echo "== up. Next: bash docker/dev/smoke.sh   (it waits for readiness; do not add a sleep)"
 echo "   Teardown: bash docker/dev/sim-down.sh"
