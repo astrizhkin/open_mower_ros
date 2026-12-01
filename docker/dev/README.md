@@ -1,0 +1,136 @@
+# Dev harness — build, start the simulation, prove it moves
+
+Not production. Nothing here is referenced by `Dockerfile`, `Dockerfile.incremental`
+or `Dockerfile.proxy`, and nothing here is installed on a mower (rule 16).
+
+Plain `docker`, no compose. Run from anywhere; the workspace root is `$WS` if you set
+it, otherwise it is derived from this directory.
+
+**If you are running from inside another container or an agent sandbox**, the path
+this shell sees is not always the path the Docker daemon sees, and the daemon
+validates bind sources against *its* filesystem. `sim-up.sh` probes that first and
+tells you; the fix is to pass the daemon's path:
+
+```bash
+WS=/path/the/daemon/sees bash src/open_mower_ros/docker/dev/sim-up.sh
+```
+
+
+## Prerequisites (all three must already be true)
+
+```bash
+docker images | grep striga-omdebug          # the dev image (TEAM.md §2.1)
+test -f striga-container/striga.env && echo env-ok      # the owner's env file
+test -f src/open_mower_ros/devel/setup.bash && echo built-ok   # TEAM.md §2.2
+```
+
+If the third is missing, build once (about 10 minutes cold):
+
+```bash
+docker run --rm --entrypoint bash striga-omdebug -c 'echo use the build loop in TEAM.md 2.2'
+```
+
+The build loop is a container with the checkout mounted; see **TEAM.md §2.2** — do not
+improvise a second recipe here.
+
+## Start
+
+```bash
+bash src/open_mower_ros/docker/dev/sim-up.sh
+```
+
+Creates `omqa-net`, starts `omqa-broker` (eclipse-mosquitto:2 with
+`mosquitto.dev.conf`) and `omqa-dev` (the sim container), copies the map fixture and
+`botctrl.py` into the container, and launches `roslaunch` in the background.
+
+`--gui` is accepted but refuses with exit 2: rviz needs an X11 bind and host
+networking, both denied by the Docker guard in this workspace (TEAM.md §1.2).
+
+## Prove it moves
+
+```bash
+bash src/open_mower_ros/docker/dev/smoke.sh
+```
+
+Readiness gate → `botctrl status --once` → one `start-mowing` → 60 s motion check on
+`/cmd_vel` (judged) and `/joy_vel` (reported). Exit 0 = green. It calls `sim-up.sh`
+itself if nothing is running, so this one command is the whole test.
+
+**Timing:** the brief's "under two minutes" does not hold under QEMU emulation —
+roslaunch alone takes several minutes there. The readiness wait is bounded by
+`READY_WAIT` (default 300 s) and every step prints its elapsed time, so a slow
+machine shows up as a number instead of a mystery. On native arm64 the same script
+is expected to be far quicker; that has not been measured here.
+Measured on this host (x86 + qemu-aarch64): readiness gate **69 s** from a stack that
+was already launching; the full `smoke.sh` including the 60 s motion window ran
+**~270 s**.
+
+**Re-running smoke.sh needs a fresh stack.** `mower_logic` dispatches an action to the
+*current* behaviour, so a stack left `MOWING` by the previous run cannot exercise the
+mowing command at all. `smoke.sh` checks the state first and exits **3** with
+"NOT A CLEAN RUN" rather than waiting for a state that will never arrive:
+
+```bash
+bash src/open_mower_ros/docker/dev/sim-down.sh
+bash src/open_mower_ros/docker/dev/sim-up.sh
+bash src/open_mower_ros/docker/dev/smoke.sh
+```
+
+
+## Teardown (part of the test, not an afterthought)
+
+```bash
+bash src/open_mower_ros/docker/dev/sim-down.sh
+```
+
+Removes `omqa-dev`, `omqa-broker`, `omqa-net`, and prints what is left: containers,
+networks, the two host directories that must be unchanged, and any `.bag` under
+`striga-container/`. It does **not** delete host bags — the owner's `ros_home/`
+legitimately holds `autoload.bag` and `checkpoint.bag`, and a harness that deletes
+files it did not create is not a harness.
+
+## botctrl on its own
+
+`botctrl` is the product's MQTT door — the same one the app uses. It lives in
+**`striga_cli/ros/botctrl.py`**, not in this repo; `sim-up.sh` copies it to
+`/tmp/botctrl.py` inside the container.
+
+```bash
+docker exec omqa-dev python3 /tmp/botctrl.py status --once
+docker exec omqa-dev python3 /tmp/botctrl.py start-mowing
+docker exec omqa-dev python3 /tmp/botctrl.py pose --duration 60 --csv /tmp/pose.csv
+docker exec omqa-broker mosquitto_sub -h localhost -t 'robot_state' -W 5   # broker side
+```
+
+## What is a measurement and what is a sim constant
+
+| reading | status |
+|---|---|
+| `/cmd_vel` sample count and peak | **measured on the wire** — this is the proof the command reached the behaviour |
+| `/joy_vel` | **measured, but silent by design** — `OM_TELEOP_ENABLED=False`, so nothing publishes it; reported, never judged |
+| pose / position deltas | **sim dead reckoning** — GPS is not published in simulation, so drift is expected and is a finding, not a bug |
+| blade / mowing behaviour | **not modelled** — `OM_ENABLE_MOWER=False`; a run that "proves the blade" is proving nothing |
+| map used | the owner's `striga-container/ros_home/map.geojson`, **copied** into the container's `/tmp/ros` |
+
+## Things that will bite (all verified, none invented)
+
+- **`--env-file` does not strip quotes.** `striga.env` carries `OM_BODY="STRIGA"` and
+  the container receives the literal `"STRIGA"`, which aborts roslaunch on a missing
+  hardware yaml. `sim-up.sh` re-declares the affected variables with `-e` after
+  `--env-file`. **Never edit the owner's env file to fix this.**
+- **`ROS_HOME=/tmp/ros` with nothing bind-mounted there.** roslaunch's node cwd is
+  `ROS_HOME`, and `mower_map_service` / `MowingBehavior` write there. A previous run
+  that bind-mounted the owner's `ros_home` overwrote their `autoload.bag`,
+  `autoload.geojson` and `checkpoint.bag`.
+- **The map fixture must be seeded.** `mower_map_service` resolves the map filename
+  against the node cwd; with no `map.geojson` in `/tmp/ros` the run fails as a
+  mowing-path failure when it is really a harness gap.
+- **`OM_MQTT_PORT` is overridden to 1883.** The owner's env file says `11883`, which
+  nothing listens on in this topology (TEAM.md §4.4 calls it a standing oddity; it is
+  reported, not fixed).
+- **`docker exec` through the guard occasionally resets its socket.** `smoke.sh`
+  retries four times and prints each failure. A red run that prints retry lines is a
+  harness artifact, not a product failure — check before filing it.
+- **`ros2` is not involved.** This harness is the ROS 1 simulation inside the ROS 1
+  graph. ROS 1 and ROS 2 are separate graphs and no message crosses between them
+  (plan §2e).

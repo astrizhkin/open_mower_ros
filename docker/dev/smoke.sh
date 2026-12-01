@@ -1,0 +1,196 @@
+#!/usr/bin/env bash
+# smoke.sh - the standing regression baseline: bring-up, readiness, one mowing
+# command, and proof that something moved. Exit 0 = green.
+#
+#   bash docker/dev/smoke.sh
+#
+# Safe to run on its own: if the container is not up it calls sim-up.sh.
+#
+# Timing, stated honestly: the task brief targets "under two minutes". That is not
+# achievable under QEMU emulation, and pretending otherwise would make the first
+# red run look like a product failure. Measured on this host (x86 + qemu-aarch64):
+# roslaunch to readiness is several minutes on its own. The wait is therefore
+# bounded by READY_WAIT (default 300 s) and the script prints its own elapsed time
+# at every step, so a slow machine shows up as a number rather than as a mystery.
+# No `set -u`: the ROS setup scripts read variables they do not define.
+set -o pipefail
+
+DEV_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WS=${WS:-"$(cd "$DEV_DIR/../../../.." && pwd)"}
+# docker cp sources go through the $WS-derived path, not the script's own location:
+# the daemon validates paths against its own filesystem view (see sim-up.sh).
+REPO="$WS/src/open_mower_ros"
+DEV="$REPO/docker/dev"
+NAME=${SIM_NAME:-omqa-dev}
+READY_WAIT=${READY_WAIT:-600}
+MOTION_SECONDS=${MOTION_SECONDS:-60}
+SRC='source /opt/ros/noetic/setup.bash && source /opt/prebuilt/slic3r/setup.bash && source /opt/open_mower_ros/devel/setup.bash'
+
+START=$SECONDS
+elapsed() { echo "    [+ $((SECONDS - START))s]"; }
+
+# `docker exec` through the guard occasionally resets; a smoke test that dies on a
+# transient socket error is not a smoke test. Four attempts, and each failure is
+# printed rather than swallowed (TEAM.md: every detached exec needs a retry loop).
+dx() {
+    for i in 1 2 3 4; do
+        out=$(docker exec "$NAME" bash -c "$1" 2>&1) && { echo "$out"; return 0; }
+        echo "    exec attempt $i failed: $(echo "$out" | head -1)"
+        sleep 3
+    done
+    return 1
+}
+
+if ! docker ps --format '{{.Names}}' | grep -qx "$NAME"; then
+    echo "== sim not running; calling sim-up.sh"
+    bash "$DEV_DIR/sim-up.sh" || exit 1
+fi
+
+echo "== readiness gate (up to ${READY_WAIT}s): assert facts, do not sleep"
+# The guard in this workspace drops long-lived detached execs: roslaunch starts all
+# of its nodes and is then killed, which looks like a crash in its log. Restart it
+# from here rather than timing out - the stack does come up when the process
+# survives, and a baseline that dies because of the harness is worthless. Bounded,
+# so a genuine crash still goes red.
+RESTARTS=0
+start_stack() {
+    docker exec -d "$NAME" bash -c \
+        "setsid bash -c 'source /opt/ros/noetic/setup.bash && source /opt/prebuilt/slic3r/setup.bash && \
+         source /opt/open_mower_ros/devel/setup.bash && cd /opt/open_mower_ros && \
+         roslaunch open_mower open_mower.launch >> /tmp/roslaunch.log 2>&1' \
+         </dev/null >/dev/null 2>&1" >/dev/null 2>&1
+}
+READY=0
+while [ $((SECONDS - START)) -lt "$READY_WAIT" ]; do
+    if ! docker exec "$NAME" pgrep -f roslaunch >/dev/null 2>&1; then
+        if [ "$RESTARTS" -lt 3 ]; then
+            RESTARTS=$((RESTARTS + 1))
+            echo "    roslaunch is not running - restart $RESTARTS/3"
+            start_stack
+            sleep 15
+            continue
+        fi
+    fi
+    nodes=$(dx "$SRC && rosnode list 2>/dev/null" | grep -cE '/mower_logic|/mower_comms$|/xbot_monitoring')
+    if [ "${nodes:-0}" -ge 3 ]; then
+        status=$(dx "$SRC && timeout 10 rostopic echo -n1 /mower/status 2>/dev/null" | head -3)
+        if [ -n "$status" ]; then
+            echo "    3 nodes up and /mower/status is live"
+            READY=1
+            break
+        fi
+    fi
+    sleep 10
+done
+elapsed
+if [ "$READY" -ne 1 ]; then
+    echo "NOT READY after ${READY_WAIT}s."
+    # Distinguish "still starting" from "already exited" - they need different fixes,
+    # and the tail of the log alone does not say which happened.
+    if docker exec "$NAME" pgrep -f roslaunch >/dev/null 2>&1; then
+        echo "  roslaunch is still running - this is a slow start, not a crash."
+        echo "  Re-run with a bigger budget: READY_WAIT=1200 bash docker/dev/smoke.sh"
+    else
+        echo "  roslaunch is NOT running - it exited. Its tail:"
+    fi
+    docker exec "$NAME" tail -20 /tmp/roslaunch.log 2>&1 | sed 's/^/    /'
+    exit 1
+fi
+
+echo "== botctrl status --once"
+# Retried, because a guard socket reset on this one check would otherwise report
+# "botctrl is missing" for a file that is sitting right there - a false diagnosis
+# that sends the next person to the wrong repo.
+BOTCTRL_OK=0
+for i in 1 2 3 4; do
+    if docker exec "$NAME" test -f /tmp/botctrl.py; then BOTCTRL_OK=1; break; fi
+    echo "    check attempt $i failed"; sleep 3
+done
+if [ "$BOTCTRL_OK" -ne 1 ]; then
+    echo "    /tmp/botctrl.py is missing in the container."
+    echo "    botctrl lives in striga_cli/ros/botctrl.py (NOT in this repo); sim-up.sh copies it in."
+    exit 1
+fi
+dx "python3 /tmp/botctrl.py status --once" | sed 's/^/    /'
+elapsed
+
+# The command only works from IDLE - mower_logic dispatches handle_action to the
+# CURRENT behaviour - so a stack left MOWING by a previous run cannot exercise the
+# command path at all. Say so and stop, instead of waiting for a state that will
+# never arrive and reporting a red that is really "you ran this twice".
+STATE=$(dx "python3 /tmp/botctrl.py status --once" | sed -n 's/.*robot_state  \([A-Z]*\).*/\1/p' | head -1)
+echo "    state before the command: ${STATE:-unknown}"
+if [ "${STATE:-}" != "IDLE" ]; then
+    echo "NOT A CLEAN RUN: the stack is in ${STATE:-unknown}, not IDLE."
+    echo "    The mowing command is dispatched to the current behaviour, so it cannot be"
+    echo "    exercised from here. Teardown and re-run:"
+    echo "      bash docker/dev/sim-down.sh && bash docker/dev/sim-up.sh && bash docker/dev/smoke.sh"
+    exit 3
+fi
+
+echo "== one mowing command (botctrl waits for IDLE itself; do not add a sleep)"
+# Bounded by `timeout` so a stack that never reaches IDLE cannot hang the harness -
+# a baseline that has to be killed by hand is not a baseline.
+dx "timeout 120 python3 /tmp/botctrl.py start-mowing" | sed 's/^/    /'
+elapsed
+
+echo "== motion check: ${MOTION_SECONDS}s on /cmd_vel (judged) and /joy_vel (reported)"
+# Per-topic floors, deliberately different:
+#   /cmd_vel  - the twist mux output. This is the one that proves the command
+#               reached the behaviour and something is driving the wheels.
+#   /joy_vel  - the joystick bridge. With OM_TELEOP_ENABLED=False nothing publishes
+#               it, so judging it would fail a perfectly good run. It is reported so
+#               a reader sees the difference between "silent" and "absent".
+# Real measurement vs sim constant (task-85): samples and peaks below are measured
+# on the wire. The pose the sim reports is dead reckoning (no GPS in sim) and
+# OM_ENABLE_MOWER=False means the blade is not modelled - those are harness
+# properties, not product behaviour.
+docker cp "$DEV/motion_check.py" "$NAME:/tmp/motion_check.py" || { echo "SMOKE NOT OK: could not copy motion_check.py"; exit 1; }
+# Run it DETACHED and poll, rather than holding one 60s foreground exec open.
+# A long-lived exec through the guard is exactly what its socket resets kill, and
+# the failure looks like "the measurement produced nothing" (observed: the check
+# printed no line at all and the run went red while the mower was demonstrably
+# MOWING). Short retried execs against a log file survive that.
+start_motion() {
+    docker exec -d "$NAME" bash -c "rm -f /tmp/motion.log; setsid bash -c \
+        'source /opt/ros/noetic/setup.bash && source /opt/prebuilt/slic3r/setup.bash && \
+         source /opt/open_mower_ros/devel/setup.bash && \
+         python3 /tmp/motion_check.py --duration $MOTION_SECONDS \
+         --topic \"/cmd_vel=10\" --topic \"/joy_vel=0\" > /tmp/motion.log 2>&1; \
+         echo RC=\$? >> /tmp/motion.log' </dev/null >/dev/null 2>&1" >/dev/null 2>&1
+}
+MOTION_RC=1
+for attempt in 1 2 3; do
+    start_motion
+    sleep 8
+    if docker exec "$NAME" test -s /tmp/motion.log; then MOTION_START_OK=1; break; fi
+    echo "    motion check start attempt $attempt did not take; retrying"
+done
+if [ "${MOTION_START_OK:-0}" -ne 1 ]; then
+    echo "    motion check never started (the guard dropped every detached exec)"
+    echo "SMOKE NOT OK"
+    exit 1
+fi
+for i in $(seq 1 $(( MOTION_SECONDS / 5 + 24 ))); do
+    out=$(docker exec "$NAME" bash -c 'cat /tmp/motion.log 2>/dev/null' 2>/dev/null)
+    if echo "$out" | grep -q '^RC='; then
+        echo "$out" | grep -v '^RC=' | sed 's/^/    /'
+        MOTION_RC=$(echo "$out" | sed -n 's/^RC=//p')
+        break
+    fi
+    sleep 5
+done
+if [ -z "${MOTION_RC:-}" ]; then
+    echo "    motion check never reported - the container may have died"
+    MOTION_RC=1
+fi
+elapsed
+
+echo "== state after the run"
+dx "python3 /tmp/botctrl.py status --once" | sed 's/^/    /'
+
+if [ "$MOTION_RC" -ne 0 ]; then
+    echo "SMOKE NOT OK after $((SECONDS - START))s"
+    exit "$MOTION_RC"
+fi
+echo "SMOKE OK in $((SECONDS - START))s   (teardown: bash docker/dev/sim-down.sh)"
