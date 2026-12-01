@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Evidence run for M1.1, ROS 1 graph. Run INSIDE the ROS 1 dev container (omdev).
+#
+#   docker exec omdev bash /opt/open_mower_ros/src/lib/xbot_remote/tools/ros1_evidence.sh
+#
+# Purpose: the same probe, the same protocol and the same measurement on the ROS 1
+# node, so the ported node is compared against the node it replaced rather than
+# against an expectation. It also proves the ROS 1 build of the package still runs
+# after the dual-build change.
+#
+# What it does NOT do: measure the twist-mux output /cmd_vel. /joy_vel only reaches
+# /cmd_vel through mower_logic's supervisor, and only when the current behaviour
+# returns redirect_joystick() == true - ManualBehavior or AreaRecordingBehavior.
+# That needs the whole sim stack up and in manual mode, which is the smoke.sh path,
+# not this one. The script says so rather than measuring something easier.
+set -o pipefail
+source /opt/ros/noetic/setup.bash
+source /opt/open_mower_ros/devel/setup.bash
+
+VX=${VX:-0.3}
+VZ=${VZ:-0.1}
+DURATION=${DURATION:-10}
+MEASURE=${MEASURE:-30}
+TOOLS=/opt/open_mower_ros/src/lib/xbot_remote/tools
+
+pkill -f "lib/xbot_remote/xbot_remote" 2>/dev/null
+pkill -x roscore 2>/dev/null
+sleep 2
+
+echo "== starting roscore"
+roscore > /tmp/roscore.log 2>&1 &
+sleep 8
+
+# The remap is the one open_mower.launch applies. Note the spelling: the `_name:=`
+# form is a *private* remap, resolved under the node's own namespace, so
+# `_xbot_remote/cmd_vel:=/joy_vel` silently matches nothing and the node keeps
+# publishing /xbot_remote/cmd_vel. The bare form matches the resolved name.
+echo "== starting xbot_remote (ROS 1 build), remapped as open_mower.launch does"
+rosrun xbot_remote xbot_remote xbot_remote/cmd_vel:=/joy_vel > /tmp/xbot_remote_ros1.log 2>&1 &
+NODE_PID=$!
+trap 'kill $NODE_PID 2>/dev/null; pkill -x roscore 2>/dev/null' EXIT
+sleep 5
+
+echo "== topics"
+rostopic list | sed 's/^/  /'
+
+echo "== measuring /joy_vel for ${MEASURE}s while sending ${VX} m/s for ${DURATION}s"
+python3 "$TOOLS/measure_twist.py" --duration "$MEASURE" --threshold 0.2 --min-window 2 /joy_vel &
+MEASURE_PID=$!
+sleep 3
+python3 "$TOOLS/ws_send.py" --host 127.0.0.1 --port 9002 --duration "$DURATION" --hz 10 \
+    --vx "$VX" --vz "$VZ"
+wait $MEASURE_PID
+MEASURE_RC=$?
+
+echo "== node log (first 4 lines)"
+head -4 /tmp/xbot_remote_ros1.log | sed 's/^/  /'
+echo "/cmd_vel: NOT MEASURED here - see the header for why."
+exit $MEASURE_RC
