@@ -66,6 +66,15 @@ itself if nothing is running, so this one command is the whole test.
 
 A red with exit 3 or 4 is not a product failure. Read the line above it.
 
+**Known blocked leg on the current host.** Under the Docker guard as it behaves
+today, the 60 s motion check's detached process is torn down before it can measure,
+and `smoke.sh` exits **4** with `BLOCKED BY EXEC TEARDOWN` after three bounded
+attempts. Bring-up, the readiness gate, `botctrl status` and `start-mowing` all work
+(verified repeatedly, most recently at `529072d`). If you hit exit 4, **that is the
+known blocker — report it, do not work around it** and do not treat it as a failure
+of the simulation.
+
+
 
 **Timing:** the brief's "under two minutes" does not hold under QEMU emulation —
 roslaunch alone takes several minutes there. The readiness wait is bounded by
