@@ -76,7 +76,11 @@ def main():
     master = os.environ.get("ROS_MASTER_URI", "http://127.0.0.1:11311")
     import xmlrpc.client
     try:
-        xmlrpc.client.ServerProxy(master).getTopics()
+        # getSystemState, not getTopics: the latter is not in the ROS 1 master API,
+        # and calling it fails with 'method "getTopics" is not supported' against a
+        # perfectly healthy master (run17). The reachability probe must not be the
+        # thing that breaks the measurement it is guarding.
+        xmlrpc.client.ServerProxy(master).getSystemState()
     except Exception as exc:
         # Nothing can be measured without the master, and reporting samples=0 FAIL
         # from here would be a verdict about the product that was never observed.
