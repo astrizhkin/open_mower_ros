@@ -29,8 +29,16 @@ ENV DEBIAN_FRONTEND=noninteractive
 # ros2doctor is the acceptance probe for this file (it must report 0 errors).
 # rmw-cyclonedds-cpp is installed because the RMW choice is an open question on
 # ARM (see README.md) and swapping it later should not require a rebuild.
+#
+# libwebsocketpp-dev + boost are the third-party deps xbot_remote needs (M1.1).
+# They are here rather than fetched at build time because a dev container that
+# needs the network to compile the first package is not a dev container.
 RUN apt-get update && apt-get install --no-install-recommends --yes \
         git \
+        libboost-regex-dev \
+        libboost-system-dev \
+        libboost-thread-dev \
+        libwebsocketpp-dev \
         python3-colcon-common-extensions \
         ros-${ROS2_DISTRO}-ros2doctor \
         ros-${ROS2_DISTRO}-rmw-cyclonedds-cpp \
