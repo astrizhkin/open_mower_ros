@@ -56,28 +56,52 @@ elapsed() { echo "    [+ $((SECONDS - START))s]"; }
 # `docker exec` through the guard occasionally resets; a smoke test that dies on a
 # transient socket error is not a smoke test. Four attempts, and each failure is
 # printed rather than swallowed (TEAM.md: every detached exec needs a retry loop).
-# Callers MUST check the status before parsing the output - an empty answer and an
-# unanswered question are different facts (T1.3 review finding 5).
+#
+# The sentinel is the point. `docker exec` propagates the REMOTE command's exit code,
+# so a container that was reached and answered "no" (rc 1) is indistinguishable from a
+# transport failure if you look at the status alone - and every call site then resolves
+# that ambiguity toward 4, which is the original bug wearing the fix's clothes
+# (T1.3 review finding 11). So the remote command prints its own return code, and the
+# PRESENCE of that line is proof the transport worked. Absence is the only transport
+# failure. dx_rc is then a real answer, not an inference.
 dx_ok=0
+dx_rc=-1
+dx_out=""
+# The payload runs in a SUBSHELL. Without it, a payload that calls `exit` (botctrl does,
+# and so does any command the product refuses) ends the wrapper shell before the
+# sentinel is printed, and a refusal is then indistinguishable from a transport
+# failure - which is the exact bug the sentinel exists to close.
 dx() {
     for i in 1 2 3 4; do
-        out=$(docker exec "$NAME" bash -c "$1" 2>&1) && { dx_out="$out"; dx_ok=1; return 0; }
+        out=$(docker exec "$NAME" bash -c "( $1 ); echo __DX_RC=\$?" 2>&1)
+        marked=$(printf '%s\n' "$out" | sed -n 's/^__DX_RC=\([0-9]*\)$/\1/p' | tail -1)
+        if [ -n "$marked" ]; then
+            dx_out=$(printf '%s\n' "$out" | sed '/^__DX_RC=[0-9]*$/d')
+            dx_rc=$marked
+            dx_ok=1
+            return 0
+        fi
         echo "    exec attempt $i failed: $(echo "$out" | head -1)"
         sleep 3
     done
-    dx_out="$out"; dx_ok=0
+    dx_out="$out"; dx_rc=-1; dx_ok=0
     return 1
 }
-# Print what dx got, or stop with 4 if the question was never answered.
+# A read that could not be asked is 4; a read that was answered and failed is 1.
 dx_or_die() {
     local label="$1"; shift
-    if dx "$*"; then
-        echo "$dx_out" | sed 's/^/    /'
-    else
+    if ! dx "$*"; then
         echo "NOT MEASURED: could not reach the container for: $label"
-        echo "    (4 exec attempts failed). This is the environment; it is not a"
-        echo "    statement about the product or about the thing being looked for."
+        echo "    (4 exec attempts returned no sentinel, so the question was never"
+        echo "    answered). This is the environment; it is not a statement about the"
+        echo "    product or about the thing being looked for."
         exit 4
+    fi
+    echo "$dx_out" | sed 's/^/    /'
+    if [ "$dx_rc" -ne 0 ]; then
+        echo "NOT OK: $label ran inside the container and returned $dx_rc."
+        echo "    The question was asked and the answer was no - that is exit 1, not 4."
+        exit 1
     fi
 }
 
@@ -133,7 +157,12 @@ while [ $((SECONDS - START)) -lt "$READY_WAIT" ]; do
             fi
             sleep 3
         done
-        pub=$(echo "$pub_out" | grep -cE '^ \* /')
+        # Parse the Publishers: section only. `rostopic info` prints both a
+        # Publishers: and a Subscribers: block in the same ' * /name' format, so a
+        # grep of that pattern passes the gate for a topic with only a subscriber -
+        # and the line printed below would claim something it had not measured
+        # (T1.3 review finding 14).
+        pub=$(echo "$pub_out" | awk '/^Publishers:/{f=1;next} /^Subscribers:/{f=0} f' | grep -cE '^ \* /')
         if [ "${pub:-0}" -ge 1 ]; then
             echo "    3 nodes up and /mower/status has a publisher"
             READY=1
@@ -187,7 +216,8 @@ if [ "$BOTCTRL_OK" -ne 1 ]; then
     fi
     echo "    /tmp/botctrl.py is missing in the container."
     echo "    botctrl lives in striga_cli/ros/botctrl.py (NOT in this repo); sim-up.sh copies it in."
-    exit 1
+    echo "    Nothing was measured - this is a precondition failure, exit 3."
+    exit 3
 fi
 dx_or_die "botctrl status --once" "timeout 60 python3 /tmp/botctrl.py status --once"
 elapsed
@@ -197,23 +227,21 @@ elapsed
 # command path at all. Say so and stop, instead of waiting for a state that will
 # never arrive and reporting a red that is really "you ran this twice".
 #
-# The state is read from a successful call only. If botctrl answered without a
-# robot_state line, that is "no state reported" (4), not "the stack is in unknown"
-# (3) - an unobserved state must not be reported as a state (T1.3 review finding 5).
+# The state is read from an ANSWERED call only. Three different facts, three codes:
+# no sentinel (4, the question was never asked); botctrl ran and failed (1, the answer
+# was no); botctrl ran fine but printed no robot_state line (4, nothing was observed).
+# Reporting "the stack is in unknown" for the third case would state a state that was
+# never seen (T1.3 review findings 5 and 11).
 STATE=""
-STATE_RC=1
-for i in 1 2 3 4; do
-    if dx "timeout 60 python3 /tmp/botctrl.py status --once"; then
-        STATE_RC=0
-        STATE=$(echo "$dx_out" | sed -n 's/.*robot_state  \([A-Z]*\).*/\1/p' | head -1)
-        break
-    fi
-    echo "    state check attempt $i failed"; sleep 3
-done
-if [ "$STATE_RC" -ne 0 ]; then
-    echo "NOT MEASURED: could not reach the container to read the state."
+if ! dx "timeout 60 python3 /tmp/botctrl.py status --once"; then
+    echo "NOT MEASURED: could not reach the container to read the state (no sentinel)."
     exit 4
 fi
+if [ "$dx_rc" -ne 0 ]; then
+    echo "NOT OK: the state read ran inside the container and returned $dx_rc."
+    exit 1
+fi
+STATE=$(echo "$dx_out" | sed -n 's/.*robot_state  \([A-Z]*\).*/\1/p' | head -1)
 if [ -z "$STATE" ]; then
     echo "NOT MEASURED: botctrl answered, but with no robot_state line - no state was observed."
     echo "    Not reporting a state that was never seen."
@@ -232,19 +260,25 @@ echo "== one mowing command (botctrl waits for IDLE itself; do not add a sleep)"
 # Bounded by `timeout` so a stack that never reaches IDLE cannot hang the harness -
 # a baseline that has to be killed by hand is not a baseline.
 #
-# The send's status is part of the verdict. Discarding it (as this script used to)
+# The send's status is part of the verdict: discarding it (as this script used to)
 # means the green path does not depend on the command having been sent at all.
-SEND_RC=1
-for i in 1 2 3 4; do
-    if dx "timeout 120 python3 /tmp/botctrl.py start-mowing"; then
-        SEND_RC=0
-        echo "$dx_out" | sed 's/^/    /'
-        break
+#
+# SENT ONCE. Retrying a read is safe; retrying a write is a decision, and before the
+# sentinel existed a product refusal looked like a transport failure - so a command the
+# product refused would have been sent four times. If that ever runs against something
+# that is not a simulator, it is a hazard, not a robustness feature.
+if dx "timeout 120 python3 /tmp/botctrl.py start-mowing"; then
+    echo "$dx_out" | sed 's/^/    /'
+    SEND_RC=$dx_rc
+    if [ "$SEND_RC" -ne 0 ]; then
+        echo "NOT OK: the mowing command WAS delivered and the product refused it (rc $SEND_RC)."
+        echo "    That is exit 1 - the question was asked and the answer was no. It is not"
+        echo "    retried: a write gets sent once."
     fi
-    echo "    command attempt $i failed"; sleep 3
-done
-if [ "$SEND_RC" -ne 0 ]; then
-    echo "NOT MEASURED: the mowing command could not be delivered to the container."
+else
+    echo "NOT MEASURED: the mowing command could not be delivered - no sentinel came back,"
+    echo "    so it is unknown whether the product ever saw it. Exit 4, and NOT retried:"
+    echo "    retrying a write whose delivery is unknown can duplicate an action that ran."
     exit 4
 fi
 elapsed
@@ -272,6 +306,7 @@ docker rm -f "$PROBE" >/dev/null 2>&1
 # without overriding the entrypoint hands it to that script, and the container's exit
 # code then looks like a failed measurement from a tool that never ran (run15).
 PROBE_ID=$(docker run -d --name "$PROBE" --network "container:$NAME" \
+    --label "omqa.prefix=$PREFIX" \
     -v "$REPO:/opt/open_mower_ros:ro" \
     -e ROS_MASTER_URI=http://127.0.0.1:11311/ -e ROS_IP=127.0.0.1 \
     --entrypoint bash "$IMAGE" -c "$SRC && python3 /opt/open_mower_ros/docker/dev/motion_check.py \
@@ -318,7 +353,18 @@ fi
 elapsed
 
 echo "== state after the run"
-dx_or_die "botctrl status --once (after)" "timeout 60 python3 /tmp/botctrl.py status --once"
+# Report-only. The measurement has already happened and been judged; a guard reset on
+# this final print must not turn a finished green into exit 4 (T1.3 review finding
+# 16). If it fails, say so and let the verdict stand on what was actually measured.
+if dx "timeout 60 python3 /tmp/botctrl.py status --once"; then
+    echo "$dx_out" | sed 's/^/    /'
+    if [ "$dx_rc" -ne 0 ]; then
+        echo "    (after-state read returned $dx_rc - reported, not judged)"
+    fi
+else
+    echo "    after-state read could not be completed (no sentinel) - reported, not judged."
+    echo "    The verdict above does not depend on it."
+fi
 
 if [ "$MOTION_RC" -ne 0 ] || [ "$SEND_RC" -ne 0 ]; then
     echo "SMOKE NOT OK after $((SECONDS - START))s (motion rc=$MOTION_RC, command rc=$SEND_RC)"
