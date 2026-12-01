@@ -33,6 +33,14 @@ ENV DEBIAN_FRONTEND=noninteractive
 # libwebsocketpp-dev + boost are the third-party deps xbot_remote needs (M1.1).
 # They are here rather than fetched at build time because a dev container that
 # needs the network to compile the first package is not a dev container.
+#
+# Be precise about why the three boost components are here, because "the components
+# the package uses" is not the reason and someone will prune the wrong one on the
+# strength of that sentence: xbot_remote's CMakeLists does a bare `find_package(Boost)`
+# with no COMPONENTS list, and the only Boost use in the source is the dead
+# `boost/regex` include on the ROS 1 side. websocketpp is what actually pulls in
+# boost system/thread at build and link time. regex is installed because it is what
+# the ROS 1 build has always had, not because anything in the ROS 2 path needs it.
 RUN apt-get update && apt-get install --no-install-recommends --yes \
         git \
         libboost-regex-dev \
