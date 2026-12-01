@@ -107,7 +107,7 @@ If a row does not match what you are seeing, the host changed — not the page.
 | readiness gate (3 nodes + a publisher on `/mower/status`) | green at **+2 s** (run19) and **+35 s** (runs 16–18); **not** green at a 300 s budget in run12, because a cold stack under qemu reaches readiness about five minutes in — the budget was wrong, not the stack | 2026-12-01, `0e563f3` / `af71b74` |
 | `botctrl status --once`, state check, `start-mowing` | green in run19: `IDLE` → published `mower_logic:idle/start_mowing` → state after `MOWING / mow-0`, pose `(0.00,3.00)` → `(-3.72,11.44)` | 2026-12-01, `af71b74` |
 | `/cmd_vel` measurement | **green in run19: 1197 samples, peak 0.600, PASS** over the 60 s window. `/joy_vel`: 0 samples, reported not judged — nothing publishes it with `OM_TELEOP_ENABLED=False` | 2026-12-01, `af71b74` |
-| **`SMOKE OK`** | **run19, 103 s, exit 0** — the first one anywhere. Runs 1–18 produced only 1s, 2s, 3s and 4s | 2026-12-01, `af71b74` |
+| **`SMOKE OK`** | **run19, 103 s, exit 0** — the first one anywhere. Runs 1–18 produced only 1s, 2s, 3s and 4s. **Re-verified as run20 after the sentinel, label-scoped teardown, publishers-only gate and send-once changes: 71 s, exit 0, `/cmd_vel` 1200 samples peak 0.600 PASS, after-state `MOWING / mow-0` pose `(-3.73,11.43)`** | 2026-12-01, `af71b74` then `df9df42`–`d1c33b6` |
 | exit 3 (not a clean run) | run16: the stack was genuinely `MOWING` from a previous run; the state was observed, not assumed | 2026-12-01, `0e563f3` |
 | exit 4 (environment) | run17: the measurement tool could not reach the master, printed `motion: NOT MEASURED`, and the harness propagated 4 instead of inventing a verdict | 2026-12-01, `0e563f3` |
 
