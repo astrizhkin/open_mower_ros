@@ -23,7 +23,17 @@ HZ=${HZ:-10}
 DURATION=${DURATION:-20}
 # These two are the emulated host's startup costs, measured on this machine, not
 # guesses: an rclcpp process needs tens of seconds before it is on the graph.
-NODE_WAIT=${NODE_WAIT:-60}
+# NODE_WAIT is a wall-clock budget in seconds; NODE_QUERIES is the count budget.
+# Both are needed and the reason is measured, not stylistic: `ros2 topic info -v`
+# costs 15-25 s per call under qemu-aarch64, so a loop bounded only on seconds gives
+# up after 2-4 queries (measured: query cost 15 s -> publisher seen at 63 s; query
+# cost 25 s -> never seen, gave up at 78 s). The earlier version of this loop ran up
+# to 60 queries - several minutes of real elapsed time - while labelling itself
+# "60s"; the recorded green run came from that longer, mislabelled wait, so the
+# 60 s figure is NOT what reproduced it. 1200 s / 60 queries is what the old loop
+# actually delivered, now with both numbers printed.
+NODE_WAIT=${NODE_WAIT:-1200}
+NODE_QUERIES=${NODE_QUERIES:-60}
 LISTENER_WAIT=${LISTENER_WAIT:-75}
 # MEASURE is derived further down from LISTENER_WAIT + DURATION + margin. Set it in
 # the environment only if you know why; the script refuses a value that cannot
@@ -56,6 +66,15 @@ source "$WS/install/xbot_remote/share/xbot_remote/local_setup.bash"
 # This is a statement about QEMU on an x86 host, NOT a verdict on the
 # Cyclone-on-ARM hypothesis; that has to be measured on the Pi. The control
 # experiment is rmw_discovery_probe.sh in this directory.
+#
+# And: **a crash is not a floor firing.** This export is part of the test, not
+# scaffolding around it. A harness that drives the negative cases (truncated sender,
+# wrong peak) without CYCLONEDDS_URI gets the node killed - "Aborted (core dumped)",
+# rclpy "RCLError: error creating node" - and then reports NEG_RC=1 for every case,
+# which looks exactly like the assertions working. They are not; nothing was
+# measured. Any negative test of these assertions must first show a positive run in
+# the same environment, and must distinguish "the node died" from "the check failed"
+# - the node log at the bottom of this script's output exists for that reason.
 export RMW_IMPLEMENTATION=${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}
 export CYCLONEDDS_URI=${CYCLONEDDS_URI:-'<CycloneDDS><Domain><General><Interfaces><NetworkInterface address="127.0.0.1"/></Interfaces><AllowMulticast>false</AllowMulticast></General></Domain></CycloneDDS>'}
 
@@ -78,18 +97,22 @@ trap 'kill -INT $NODE_PID 2>/dev/null' EXIT
 # Under qemu-aarch64 an rclcpp process takes tens of seconds to come up; a 20 s
 # wait measured "no topics" on a node that was still starting. The waits are sized
 # for this host and the script prints them, so nobody reads a timeout as a result.
-echo "== waiting up to ${NODE_WAIT}s for the node to appear on the graph"
+echo "== waiting for the node to appear on the graph (budget: ${NODE_QUERIES} queries / ${NODE_WAIT}s)"
 # Bounded on SECONDS, not on loop iterations: an earlier version slept 1 s per
 # attempt and printed "publisher visible after ${i}s", which was only true when the
 # query itself took no time - under qemu it took several, so the label lied about the
-# thing the number exists to report.
+# thing the number exists to report. Both numbers are printed from here on: query
+# count and elapsed seconds are different quantities under emulation and a reader
+# needs both to judge a wait.
 PUBLISHER_SEEN=0
 WAIT_START=$SECONDS
-while [ $((SECONDS - WAIT_START)) -lt "$NODE_WAIT" ]; do
+QUERIES=0
+while [ "$QUERIES" -lt "$NODE_QUERIES" ] && [ $((SECONDS - WAIT_START)) -lt "$NODE_WAIT" ]; do
+    QUERIES=$((QUERIES + 1))
     info=$(ros2 topic info -v /joy_vel 2>/dev/null)
     count=$(echo "$info" | grep -E 'Publisher count:' | grep -oE '[0-9]+')
     if [ "${count:-0}" -eq 1 ]; then
-        echo "  publisher visible after $((SECONDS - WAIT_START))s"
+        echo "  publisher visible after $QUERIES queries / $((SECONDS - WAIT_START))s"
         echo "$info" | grep -E 'Node name|Node namespace|Topic type|Publisher count|QoS profile:|  Reliability|  History' | sed 's/^/    /'
         # Assert, do not print. The reading has to be attributable to the node this
         # script started; the ROS 1 script already does this and the ROS 2 one only
@@ -110,7 +133,8 @@ while [ $((SECONDS - WAIT_START)) -lt "$NODE_WAIT" ]; do
     sleep 1
 done
 if [ "$PUBLISHER_SEEN" -ne 1 ]; then
-    echo "  NO PUBLISHER on /joy_vel after $((SECONDS - WAIT_START))s - the node never joined the graph."
+    echo "  NO PUBLISHER on /joy_vel after $QUERIES queries / $((SECONDS - WAIT_START))s"
+    echo "  - the node never joined the graph."
     echo "  This is a harness/environment failure, not a measurement of the port."
     head -20 /tmp/xbot_remote_node.log | sed 's/^/    /'
     exit 1
@@ -134,7 +158,13 @@ echo "== measuring /joy_vel for ${MEASURE}s; frames sent after a ${LISTENER_WAIT
 # The wrapper's SEND_RC catches that today, but task-4's harness will read the
 # measurement line, not the wrapper - so the line itself has to refuse a run that
 # delivered far fewer frames than the schedule promised.
-MIN_SAMPLES=${MIN_SAMPLES:-$((DURATION * HZ / 2))}
+#
+# Four fifths, not one half: a truncation that lands AT OR ABOVE a half-schedule
+# floor still reads PASS (measured: 100 samples, SENT_FRAMES=100, floor 100 -> PASS,
+# with only 2.48 s of window). 4/5 of the scheduled count sits below the counts a
+# healthy run actually produces (196 here, 100 on the ROS 1 side) without adding a
+# false-red path that the exact tie does not already create.
+MIN_SAMPLES=${MIN_SAMPLES:-$((DURATION * HZ * 4 / 5))}
 python3 "$TOOLS/measure_twist.py" --duration "$MEASURE" --threshold 0.2 --min-window 2 \
     --expect-peak "$VX" --expect-samples-file /tmp/ws_sent_frames.txt \
     --min-samples "$MIN_SAMPLES" /joy_vel &

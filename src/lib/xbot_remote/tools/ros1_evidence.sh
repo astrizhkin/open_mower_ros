@@ -66,7 +66,7 @@ fi
 echo "== measuring /joy_vel for ${MEASURE}s while sending ${VX} m/s for ${DURATION}s"
 # Same floor as the ROS 2 script: the count tie is self-referential if the sender
 # truncates, so the measurement line needs a bound the sender cannot move.
-MIN_SAMPLES=${MIN_SAMPLES:-$((DURATION * HZ / 2))}
+MIN_SAMPLES=${MIN_SAMPLES:-$((DURATION * HZ * 4 / 5))}
 python3 "$TOOLS/measure_twist.py" --duration "$MEASURE" --threshold 0.2 --min-window 2 \
     --expect-peak "$VX" --expect-samples-file /tmp/ws_sent_frames.txt \
     --min-samples "$MIN_SAMPLES" /joy_vel &

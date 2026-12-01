@@ -107,6 +107,12 @@ def main():
             # The file existing is not the sender having reported. A sender that
             # died before printing SENT_FRAMES would otherwise leave the count
             # assertion switched off, and the run would PASS against nothing.
+            #
+            # Say it out loud: "-1" is a convention, and task-4's harness has to be
+            # able to tell "the sender died" from "the measurement came up short".
+            # Those are different failures with different fixes.
+            print("no SENT_FRAMES line in %s - the sender died before reporting; "
+                  "the count assertion cannot be satisfied" % args.expect_samples_file)
             expect_samples = -1
 
     ok = True
