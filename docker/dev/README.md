@@ -43,12 +43,20 @@ improvise a second recipe here.
 bash src/open_mower_ros/docker/dev/sim-up.sh
 ```
 
-Creates `omqa-net`, starts `omqa-broker` (eclipse-mosquitto:2 with
-`mosquitto.dev.conf`) and `omqa-dev` (the sim container), copies the map fixture and
-`botctrl.py` into the container, and launches `roslaunch` in the background.
+Creates the `omqa-*` network and broker (eclipse-mosquitto:2 with
+`mosquitto.dev.conf`), then **creates** the sim container, copies the map fixture and
+`botctrl.py` into it while it is still stopped, and starts it. **`roslaunch` is the
+container's main process (PID 1)** — `docker` owns its lifetime and `docker rm -f` is
+the shutdown. It used to be started with `docker exec -d`, which made the harness
+depend on a detached exec surviving; on this host it does not. Nothing here defeats a
+teardown: the stack simply is not started through the exec channel any more.
+
+Names come from one prefix (`OMQA_PREFIX`, default `omqa`), so two runs with different
+prefixes do not share — and tear down — the same broker and network.
 
 `--gui` is accepted but refuses with exit 2: rviz needs an X11 bind and host
 networking, both denied by the Docker guard in this workspace (TEAM.md §1.2).
+
 
 ## Prove it moves
 
@@ -60,15 +68,23 @@ Readiness gate → `botctrl status --once` → one `start-mowing` → 60 s motio
 `/cmd_vel` (judged) and `/joy_vel` (reported). Exit 0 = green. It calls `sim-up.sh`
 itself if nothing is running, so this one command is the whole test.
 
+`/cmd_vel` is judged on **two** properties: a sample-count floor **and** a minimum
+peak speed (`CMD_VEL_FLOOR=10`, `CMD_VEL_PEAK=0.05`). The peak is what makes the
+measurement mean something — a bare count is met by ten zero Twists from a mower that
+was never asked to move. The measurement runs in its own container sharing the stack's
+network namespace (`docker run --network container:omqa-dev`), so its lifetime belongs
+to `docker run` and not to an exec stream.
+
 | exit | meaning |
 |---|---|
 | 0 | green — every judged reading met its own expectation |
-| 1 | not green — a measurement failed, or the stack never came up |
-| 2 | `--gui` was asked for (not possible here) |
+| 1 | not green — a measurement failed, or the stack crashed with an error it named itself |
+| 2 | bad usage (`--gui`, unknown argument). **Also** what a bash syntax error returns: bash parses a script as it reads it, so a broken edit can surface minutes into a run with this code — run8's exit 2 was exactly that, not a `--gui` request |
 | 3 | **not a clean run** — a precondition of the test itself failed (e.g. the stack was already `MOWING`, so the command cannot be exercised) |
-| 4 | **environment** — the harness could not reach the container, or could not start the measurement (`BLOCKED BY EXEC TEARDOWN`). No measurement was taken, so there is no verdict about the product |
+| 4 | **environment** — the question could not be asked: the container was unreachable, the measurement container could not start, the ROS master was unreachable. No measurement, so no verdict about the product |
 
 A red with exit 3 or 4 is not a product failure. Read the line above it.
+
 
 **What has actually been observed, and when.** Each row is a specific run on this
 host (x86 + qemu-aarch64, Docker guard), with the commit the page and scripts were at.
@@ -76,34 +92,33 @@ If a row does not match what you are seeing, the host changed — not the page.
 
 | leg | observed | at |
 |---|---|---|
-| `sim-up.sh` bring-up (broker, container, fixture, botctrl copy, roslaunch started) | green, runs 8–10 | 2026-12-01, `d06b1f0`–`529072d` |
-| readiness gate (3 nodes + live `/mower/status`) | green in **run9 (+3 s)** and **run10**; **did not come up** in QA's cold run the same evening | 2026-12-01, `529072d` / `83a42b0` |
-| `botctrl status --once` and `start-mowing` | green: `IDLE` → published `mower_logic:idle/start_mowing`; in run2 the state then went `MOWING` and the pose moved | 2026-12-01, `b3093a7` (run2) and `529072d` (run10) |
-| `/cmd_vel` motion measurement | **never observed green** — blocked, see below | — |
+| `sim-up.sh` bring-up (broker, container created + seeded + started, botctrl copy) | green, runs 17–19 | 2026-12-01, `8b63651`–`af71b74` |
+| readiness gate (3 nodes + a publisher on `/mower/status`) | green at **+2 s** (run19) and **+35 s** (runs 16–18); **not** green at a 300 s budget in run12, because a cold stack under qemu reaches readiness about five minutes in — the budget was wrong, not the stack | 2026-12-01, `0e563f3` / `af71b74` |
+| `botctrl status --once`, state check, `start-mowing` | green in run19: `IDLE` → published `mower_logic:idle/start_mowing` → state after `MOWING / mow-0`, pose `(0.00,3.00)` → `(-3.72,11.44)` | 2026-12-01, `af71b74` |
+| `/cmd_vel` measurement | **green in run19: 1197 samples, peak 0.600, PASS** over the 60 s window. `/joy_vel`: 0 samples, reported not judged — nothing publishes it with `OM_TELEOP_ENABLED=False` | 2026-12-01, `af71b74` |
+| **`SMOKE OK`** | **run19, 103 s, exit 0** — the first one anywhere. Runs 1–18 produced only 1s, 2s, 3s and 4s | 2026-12-01, `af71b74` |
+| exit 3 (not a clean run) | run16: the stack was genuinely `MOWING` from a previous run; the state was observed, not assumed | 2026-12-01, `0e563f3` |
+| exit 4 (environment) | run17: the measurement tool could not reach the master, printed `motion: NOT MEASURED`, and the harness propagated 4 instead of inventing a verdict | 2026-12-01, `0e563f3` |
 
-The readiness row is the honest one: it worked minutes before QA ran it and not
-during their run. That is the environment varying, and it is why the rows carry
-dates. Do not read "green" here as a promise about your minute.
+**How the green was earned, because it is the useful part.** Four separate failures
+stood between the harness and a real measurement, and each was a number standing in
+for an answer that had not been given: an unbounded `rosnode list` that hung the gate
+silently (run13); a guard stream reset that returned rc 0 with an empty body, parsed
+as "zero nodes" (run14); the probe container inheriting the image's mower entrypoint,
+whose exit 1 was taken as the measurement's verdict (run15); and `rospy.Subscriber`
+without `init_node`, which registers nothing and reports a clean `samples=0` for a
+topic publishing at 20 Hz (run18, reproduced by hand while `rostopic hz` in the same
+container counted every message). None of these were visible from reading the code.
 
-**Known blocked leg.** Under the Docker guard as it behaves on this host, the 60 s
-motion check's detached process is torn down before it can measure, and `smoke.sh`
-exits **4** with `BLOCKED BY EXEC TEARDOWN` after three bounded attempts (observed in
-run10 at `529072d`). If you hit exit 4, **that is the known blocker — report it, do
-not work around it**, and do not treat it as a failure of the simulation.
+**Timing, measured:** the green run's smoke phase was **103 s**; a run where the
+measurement fails is ~170 s; QA's cold run with the old 600 s budget was **666 s**,
+over the 10-minute cap in TEAM.md §4.5 — that cap is exceeded by a cold start on this
+host, which is a host fact to report, not a number to shrink until the test fits. The
+brief's "under two minutes" does not hold under QEMU emulation; on native arm64 the
+same scripts should be far quicker, and that has not been measured here.
 
 
 
-
-**Timing:** the brief's "under two minutes" does not hold under QEMU emulation —
-roslaunch alone takes several minutes there. The readiness wait is bounded by
-`READY_WAIT` (**default 300 s**, and the script and this page must agree — when the
-script defaulted to 600 while the page said 300, the smoke phase ran **666 s** in
-QA's cold run, over the 10-minute cap in TEAM.md §4.5). Every step prints its
-elapsed time, so a slow machine shows up as a number instead of a mystery. On native
-arm64 the same script is expected to be far quicker; that has not been measured here.
-Measured on this host (x86 + qemu-aarch64): readiness gate **69 s** from a stack that
-was already launching, **3 s** in run9; the full `smoke.sh` including the 60 s motion
-window ran **~270 s** when the stack came up, and **666 s** when it did not.
 
 
 **Re-running smoke.sh needs a fresh stack.** `mower_logic` dispatches an action to the
@@ -172,16 +187,19 @@ docker exec omqa-broker mosquitto_sub -h localhost -t 'robot_state' -W 5   # bro
 - **`docker exec` through the guard occasionally resets its socket.** `smoke.sh`
   retries four times and prints each failure. A red run that prints retry lines is a
   harness artifact, not a product failure — check before filing it.
-- **The guard can also kill a long-lived detached process**, which is how the stack
-  is started here. `sim-up.sh` confirms roslaunch is actually running before saying
-  "up", and `smoke.sh` restarts it (bounded) if it disappears. If that keeps
-  happening the run stops with **`BLOCKED BY EXEC TEARDOWN`** and that is the
-  result — report it. There is deliberately **no** mechanism here to make a process
-  outlive the exec channel: a harness that only produces numbers because a process
-  slipped past a teardown the environment imposed has put that environment in its
-  dependency graph, and it is reporting a result it did not obtain. The structural
-  answer, if this host needs one, is to make the stack the container's main process
-  so every `docker exec` is short — a design decision, not a workaround.
+- **Nothing long-running is started through `docker exec` any more, on purpose.**
+  Earlier versions started roslaunch, and the measurement, with `docker exec -d`; on
+  this host the guard tears those processes down, and the harness kept reporting
+  numbers for work that had not happened. The fix was structural, not a workaround:
+  the stack is the container's main process and the measurement is its own container,
+  so `docker` owns both lifetimes. There is deliberately **no** mechanism here to make
+  a process outlive the exec channel — a harness that only produces numbers because a
+  process slipped past a teardown the environment imposed has put that environment in
+  its dependency graph. What remains on the exec channel is short calls only
+  (`rosnode list`, `rostopic info`, `botctrl status`), each bounded by `timeout`
+  inside the container, because an unbounded one can hang the harness with no output
+  at all.
+
 
 
 - **`ros2` is not involved.** This harness is the ROS 1 simulation inside the ROS 1
