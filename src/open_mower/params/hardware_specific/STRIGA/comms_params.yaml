@@ -1,26 +1,37 @@
+# ROS 2 parameter file. The ROS 1 version of this file had its keys at the top level; a
+# ROS 2 params file requires them under `ros__parameters`, and rclcpp refuses to start the
+# node otherwise ("Cannot have a value before ros__parameters"). Values and key names are
+# unchanged — only the namespace wrapper is new.
+#
+# This is one of 25 shipped param files in src/open_mower/params/, and none of them had the
+# wrapper when this was converted. The other 24 are listed in
+# team/acceptance/M2.3/run.md rather than changed here, because each belongs to a node that
+# is not built on this branch yet.
+
 #on rasberry pi os 6.6.47 we have problem with AMA0
 #repating message "Got empty mesage from Low Level board"
 #problem raleted to DMA enabled for UART0, seeach for issue
 #ll_serial_port: "/dev/ttyAMA0"
 
-cmd_vel_timout: 2.0
-#Prototype configuration
-#imu_accel_axes: "+y+x-z"
-#imu_gyro_axes: "+y+x-z"
-#HW_O.1.X configuration
-imu_accel_axes: "-x-z-y"
-imu_gyro_axes: "-x-z-y"
+ros__parameters:
+  cmd_vel_timout: 2.0
+  #Prototype configuration
+  #imu_accel_axes: "+y+x-z"
+  #imu_gyro_axes: "+y+x-z"
+  #HW_O.1.X configuration
+  imu_accel_axes: "-x-z-y"
+  imu_gyro_axes: "-x-z-y"
 
-ll_serial_port: "/dev/ttyAMA1"
+  ll_serial_port: "/dev/ttyAMA1"
 
-mower_xesc:
-  xesc_type: "xesc_mini"
-  serial_port: "/dev/ttyAMA4"
-  motor_pole_pairs: 4  # Just needed for eRPM to RPM calculation
-  has_motor_temp: true
-  min_motor_rpm_critical: 1300
-  min_motor_rpm: 1800
-  max_motor_rpm: 3200
+  mower_xesc:
+    xesc_type: "xesc_mini"
+    serial_port: "/dev/ttyAMA4"
+    motor_pole_pairs: 4  # Just needed for eRPM to RPM calculation
+    has_motor_temp: true
+    min_motor_rpm_critical: 1300
+    min_motor_rpm: 1800
+    max_motor_rpm: 3200
 
 #  hall_table_0: 255
 #  hall_table_1: 3
