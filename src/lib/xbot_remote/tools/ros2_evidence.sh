@@ -1,7 +1,34 @@
 #!/usr/bin/env bash
 # Evidence run for M1.1, ROS 2 graph. Run INSIDE the M0.3 dev container.
 #
-#   docker exec omdev2 bash /opt/open_mower_ros/src/lib/xbot_remote/tools/ros2_evidence.sh
+# How it is started on this host - the script is the container's MAIN PROCESS:
+#
+#   docker create --name omqa-m11 --platform linux/arm64 \
+#     -e ROS_DOMAIN_ID=42 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
+#     -v $WS/wt-m11b:/opt/open_mower_ros \
+#     --entrypoint bash striga-ros2-dev:jazzy \
+#     /opt/open_mower_ros/src/lib/xbot_remote/tools/ros2_evidence.sh
+#   docker start omqa-m11
+#   docker logs --tail 40 omqa-m11                                        # short, returns
+#   docker inspect -f '{{.State.Status}} exit={{.State.ExitCode}}' omqa-m11   # short, returns
+#
+# Why that shape, stated as a fact about the host rather than a preference: a run of
+# this length attached to a running container does not reach its end here - the
+# attached stream is dropped part-way and the caller is left with an exit code for a
+# run that was never carried to completion. That is recorded verbatim in
+# team/acceptance/M1.1/evidence-via-docker-exec-RESET.log: one line of output,
+# `read unix @->/run/guard/guard.sock: read: connection reset by peer`, POS_RC=1 with
+# nothing measured. The measurement is not what fails; the channel carrying it is.
+# So the rule this file follows is about the channel, not about the run: **nothing
+# long-lived sits on an attached channel.** The work belongs to the container's own
+# process; watching it is a set of short calls that each open and close on their own;
+# and the container's exit code is this script's exit code, so no attached call is
+# needed to learn the result.
+#
+# That changes nothing about teardown - it is the opposite. The script exits, the
+# container exits with it, and `docker rm -f omqa-m11` is the entire cleanup. No
+# process outlives the run, nothing is left attached, and no long-lived stream is
+# held open against anything.
 #
 # What it proves: a BSON joystick frame on the websocket (the app's protocol,
 # unchanged) becomes a Twist on /joy_vel, held above 0.2 m/s for at least 2 s.
@@ -39,6 +66,60 @@ LISTENER_WAIT=${LISTENER_WAIT:-75}
 # the environment only if you know why; the script refuses a value that cannot
 # cover the send.
 
+# --- the workspace assertion, as a function, so it can be tested without a robot ---
+# Two install layouts are correct and both must be accepted:
+#   colcon default      -> $WS/install/xbot_remote
+#   colcon --merge-install -> $WS/install
+# The match is an exact path component, not a suffix. The previous form
+# (`grep -q "install/xbot_remote$"`) failed in both directions: it refused a correct
+# --merge-install workspace (false red), and because it was unanchored it also
+# matched any path *ending* in install/xbot_remote - including another checkout's
+# install tree already on the path - so the gate could certify a workspace that is
+# not the one under test (false green). Exact equality against the two prefixes this
+# script knows about removes both.
+ament_prefix_has_this_ws() {
+    local ws="$1" entry
+    local -a entries
+    AMENT_MATCHED_ENTRY=""
+    IFS=':' read -r -a entries <<< "$AMENT_PREFIX_PATH"
+    for entry in "${entries[@]}"; do
+        if [ "$entry" = "$ws/install/xbot_remote" ] || [ "$entry" = "$ws/install" ]; then
+            AMENT_MATCHED_ENTRY="$entry"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# `bash ros2_evidence.sh --selftest` exercises that gate on its own - no ROS, no
+# build, no node, two seconds. A gate that has never been observed to refuse is a
+# claim, not a gate, so both the accepting cases and the refusing cases are asserted.
+if [ "${1:-}" = "--selftest" ]; then
+    SELFTEST_WS=${SELFTEST_WS:-/opt/ros2_ws}
+    FAILS=0
+    st_check() { # <description> <want 0=accept 1=refuse> <AMENT_PREFIX_PATH value>
+        local desc="$1" want="$2" val="$3" got
+        AMENT_PREFIX_PATH="$val"
+        if ament_prefix_has_this_ws "$SELFTEST_WS"; then got=0; else got=1; fi
+        if [ "$got" -eq "$want" ]; then
+            echo "  ok    $desc (accept=$got)"
+        else
+            echo "  FAIL  $desc (accept=$got want=$want)"
+            FAILS=$((FAILS + 1))
+        fi
+    }
+    echo "== selftest: ament_prefix_has_this_ws against $SELFTEST_WS"
+    st_check "colcon default install dir"            0 "/opt/ros/jazzy:/opt/ros2_ws/install/xbot_remote"
+    st_check "--merge-install layout"                0 "/opt/ros/jazzy:/opt/ros2_ws/install"
+    st_check "real entry behind a decoy entry"       0 "/tmp/other/install/xbot_remote:/opt/ros2_ws/install/xbot_remote"
+    st_check "nothing built (the packaging bug)"     1 "/opt/ros/jazzy"
+    st_check "another checkout's install tree"       1 "/opt/ros/jazzy:/home/other/wt/install/xbot_remote"
+    st_check "suffix look-alike"                     1 "/opt/ros/jazzy:/opt/ros2_ws/install/xbot_remote_extra"
+    st_check "empty AMENT_PREFIX_PATH"               1 ""
+    echo "SELFTEST_WS=$SELFTEST_WS fails=$FAILS"
+    if [ "$FAILS" -eq 0 ]; then exit 0; else exit 1; fi
+fi
+
 # Why the workspace setup is now enough on its own.
 #
 # This script used to source the package-level install/xbot_remote/share/xbot_remote/
@@ -54,13 +135,13 @@ LISTENER_WAIT=${LISTENER_WAIT:-75}
 # assuming it.
 source /opt/ros/$DISTRO/setup.bash
 source "$WS/install/setup.bash"
-if ! echo "$AMENT_PREFIX_PATH" | tr ':' '\n' | grep -q "install/xbot_remote$"; then
-    echo "SETUP BROKEN: install/setup.bash did not put xbot_remote on AMENT_PREFIX_PATH."
+if ! ament_prefix_has_this_ws "$WS"; then
+    echo "SETUP BROKEN: neither $WS/install/xbot_remote nor $WS/install is on AMENT_PREFIX_PATH."
     echo "  AMENT_PREFIX_PATH=$AMENT_PREFIX_PATH"
     echo "  This is a packaging failure, not a product result - do not read the rest."
     exit 4
 fi
-echo "  AMENT_PREFIX_PATH carries xbot_remote (ament_cmake manifest verified)"
+echo "  AMENT_PREFIX_PATH carries $AMENT_MATCHED_ENTRY (ament_cmake manifest verified)"
 
 
 # Fast DDS discovery between two processes in one container under qemu-aarch64
