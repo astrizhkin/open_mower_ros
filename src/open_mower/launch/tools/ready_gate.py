@@ -168,6 +168,14 @@ def evaluate(rows, names, pubs_map, args, must_be_absent):
         else:
             pub_ok += 1
 
+    if not rows:
+        # The fourth checker on this branch that could pass having examined nothing, and the
+        # last one still standing: `--manifest empty.tsv` printed `0 of 0`, `VERDICT: PASS`,
+        # exit 0. A manifest with no rows asserts nothing, so it cannot be satisfied.
+        print("MANIFEST ERROR: the manifest has no rows — nothing was examined, so there is")
+        print("  nothing to pass. A green here is the gate reporting on an empty expectation.")
+        return 2
+
     dupes = sorted({n for n in expected
                     if sum(1 for r in rows if qualify(r[0]) == qualify(n)) > 1})
     if dupes:
