@@ -21,7 +21,9 @@
 # achievable under QEMU emulation, and pretending otherwise would make the first
 # red run look like a product failure. Measured on this host: a cold stack is NOT at
 # readiness at 300 s and IS at readiness about 5 minutes after start (run12: NOT
-# READY at 308 s; 15 nodes and a publisher on /mower/status five minutes in). So
+# READY at 308 s; 15 nodes and a publisher were present when checked by hand about
+# five minutes later - which is an inference from one run, not a measured cold-start
+# figure, and QA's cold run neither confirmed nor contradicted it). So
 # READY_WAIT defaults to 600 - and the README says so, because the two must agree:
 # when the script said 600 and the page said 300, QA's phase ran 666 s over the
 # 10-minute cap in TEAM.md 4.5 with nobody having chosen the number. On this host the
