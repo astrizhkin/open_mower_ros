@@ -37,10 +37,14 @@ def generate_launch_description():
                 "wheel_separation_m": om_env.number("OM_WHEEL_SEPARATION_M",
                                                     om_env.required("OM_WHEEL_SEPARATION_M")),
                 "mower_esc_enabled": om_env.truthy(om_env.required("OM_ENABLE_MOWER")),
-                "initial_pose_x": 0,
-                "initial_pose_y": 3,
-                "initial_pose_z": 30,
-                "initial_pose_yaw": 0,
+                # Written as floats, not integers. The ROS 1 file wrote 0 / 3 / 30 / 0 and the
+                # parameter server inferred a double; rclcpp refuses an integer where a double
+                # was declared ("parameter {initial_pose_x} is of type {double}, setting it to
+                # {integer} is not allowed"). Same values, different mechanism.
+                "initial_pose_x": 0.0,
+                "initial_pose_y": 3.0,
+                "initial_pose_z": 30.0,
+                "initial_pose_yaw": 0.0,
             }],
         ))
 
