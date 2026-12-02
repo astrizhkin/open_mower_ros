@@ -1,3 +1,15 @@
+# NOT CONVERTED YET - deliberately, and this line is the reason.
+#
+# Line 2 is `FROM striga2`: a locally-built image with no registry source and no recipe in this
+# repo. It is an incremental layer on top of whatever `striga2` happened to be on someone's machine,
+# which on a ROS 2 branch means an image whose build system is unknown. Converting the build line
+# below to colcon while the base is an unversioned ROS 1 image would produce a file that looks
+# converted and cannot be reproduced - worse than an honest unconverted one.
+#
+# To convert it: decide what it layers on top of (the converted Dockerfile.omdebug output, most
+# likely), give that image a name that exists in a registry or a recipe here, then convert line 14.
+# Until then this file is excluded from the ROS 2 build path by decision, not by oversight.
+#
 # Get a base image
 FROM striga2
 ENV DEBIAN_FRONTEND=noninteractive
