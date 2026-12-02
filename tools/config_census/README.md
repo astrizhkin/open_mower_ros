@@ -26,11 +26,20 @@ does not pin the configuration surface, and three things sit below the floor:
    `mower_map`, `odrive_base`, `odrive_msgs`, `odrive_node`, `odrive_ros_control`, `xbot_remote`, `mower_utils`,
    `mower_comms`, `mower_map_service`. `xbot_remote` reads **zero** parameters — it creates `paramNh("~")` and
    never uses it.
-3. **No `dynamic_reconfigure` spawner exists anywhere in the launch tree.** Every value therefore arrives from
-   yaml at startup, and the only runtime path in the repository is `rqt_reconfigure` in
-   `src/open_mower/launch/test_playback.launch:38`. `check_drift.py` consequently reports **how many live values
-   differ from the `.cfg` default** rather than assuming the server was configured — a value equal to its default
-   is indistinguishable from a value nobody set, and that distinction is the whole point of the checker.
+3. **No `dynamic_reconfigure` spawner exists anywhere in the launch tree** — a grep for
+   `dynamic_reconfigure` across every `.launch` and `.py` returns nothing. Every value therefore arrives from
+   yaml at startup. The only runtime path is the `rqt_reconfigure` GUI, and it appears in **three** places, not
+   one: `src/open_mower/launch/remote_rviz.launch:3` (**ungated** — this one starts whenever rviz does),
+   `src/open_mower/launch/test_playback.launch:38` and `src/open_mower/launch/uss_slowdown_sim.launch:106`
+   (both behind an `arg` defaulting to false), with a fourth commented out at
+   `src/mower_simulation/launch/_mower_simulation.launch:12`. `check_drift.py` consequently reports **how many
+   live values differ from the `.cfg` default** rather than assuming the server was configured — a value equal to
+   its default is indistinguishable from a value nobody set, and that distinction is the whole point of the
+   checker.
+
+**Corrected during review of my own citations:** an earlier draft of this page said the `rqt_reconfigure` path was
+`test_playback.launch:38` only. It is not — `remote_rviz.launch:3` is ungated. The claim that mattered (no spawner)
+survived the check; the enumeration did not.
 
 ## The number, and the method that produces it
 

@@ -257,8 +257,14 @@ def main():
                 "invisible": "packages with no .cfg at all are not represented here",
                 "invisible_packages": NO_CFG_PACKAGES,
                 "no_spawner": "no dynamic_reconfigure spawner exists anywhere in the launch "
-                              "tree, so every value arrives from yaml at startup; the only "
-                              "runtime path is rqt_reconfigure in test_playback.launch:38",
+                              "tree (grep for dynamic_reconfigure across .launch and .py "
+                              "returns nothing), so every value arrives from yaml at startup. "
+                              "The only runtime path is the rqt_reconfigure GUI, in three "
+                              "places: open_mower/launch/remote_rviz.launch:3 (ungated), "
+                              "open_mower/launch/test_playback.launch:38 (arg, default False) "
+                              "and open_mower/launch/uss_slowdown_sim.launch:106 (arg, default "
+                              "False); a fourth is commented out at "
+                              "mower_simulation/launch/_mower_simulation.launch:12.",
             },
             "classification_column": {
                 "writer_reader_both": None,
