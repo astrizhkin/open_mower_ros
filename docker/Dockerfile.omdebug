@@ -1,5 +1,11 @@
 # Get a base image
-FROM osrf/ros:noetic-desktop-full AS base
+# NAMED GAP, chosen not accidental: the old base was osrf/ros:noetic-desktop-full, a desktop
+# metapackage. A Jazzy desktop metapackage is multi-GB (reasoned from the base class, not
+# measured - it was never pulled on this host) and the host has ~6.5 G free, where a
+# half-failed pull looks exactly like a compiler error. The harness is headless, so rviz,
+# rqt and plotjuggler are NOT installed here; they belong on a desktop machine. Anyone who
+# needs them should use a desktop image, not grow this one.
+FROM docker.io/ros:jazzy-ros-base AS base
 ENV DEBIAN_FRONTEND=noninteractive
 
 #Update GPG keys
@@ -14,7 +20,6 @@ ENV DEBIAN_FRONTEND=noninteractive
 #   - git
 RUN apt-get update && apt-get install --yes \
     git \
-    ros-${ROS_DISTRO}-plotjuggler-ros \
     && rm -rf /var/lib/apt/lists/*
 
 # Update rosdep
@@ -35,48 +40,52 @@ RUN git submodule update --init --recursive
 
 # Get slic3r_coverage_planner and build that. We will pull the finished install folder from this.
 # This stage should cache most of the time, that's why it's not derived from the fetch stage, but copies stuff instead.
-FROM base AS slic3r
-
-ENV DEBIAN_FRONTEND=noninteractive
-
-# Fetch the slic3r planner from the repo (this will cache if unchanged)
-COPY --link --from=fetch /opt/open_mower_ros/src/lib/Slic3r /opt/slic3r_workspace/src
-
-WORKDIR /opt/slic3r_workspace
-RUN rosdep install --from-paths src --ignore-src --simulate | \
-    sed --expression '1d' | sort | tr -d '\n' | sed --expression 's/  apt-get install//g' > apt-install_list && \
-    cat apt-install_list && \
-    apt-get update && apt-get install --no-install-recommends --yes $(cat apt-install_list) && \
-    rm -rf /var/lib/apt/lists/* apt-install_list
-RUN bash -c "source /opt/ros/$ROS_DISTRO/setup.bash && catkin_make"
-RUN bash -c "source /opt/ros/$ROS_DISTRO/setup.bash && source /opt/slic3r_workspace/devel/setup.bash && catkin_make -DCMAKE_INSTALL_PREFIX=/opt/prebuilt/slic3r install"
-
-
-#FROM base as plotjuggler
+# DEAD UNDER THE 2026-12-02 RULING - slic3r_coverage_planner is a catkin manifest and is
+# excluded from the build, so this stage prebuilds something nothing links against. Kept
+# commented rather than deleted: the planner is a port target and the prebuilt-path defect
+# is task-98 on the flat branch (deprioritised by the owner, 2026-12-01).
+#FROM base AS slic3r
 
 #ENV DEBIAN_FRONTEND=noninteractive
 
-#RUN mkdir -p /opt/plotjuggler_workspace/src
-#WORKDIR /opt/plotjuggler_workspace
-#RUN cd src
-#RUN git clone https://github.com/PlotJuggler/plotjuggler_msgs.git
-#RUN git clone https://github.com/facontidavide/PlotJuggler.git
-#RUN git clone https://github.com/PlotJuggler/plotjuggler-ros-plugins.git
-#RUN cd ..
+## Fetch the slic3r planner from the repo (this will cache if unchanged)
+#COPY --link --from=fetch /opt/open_mower_ros/src/lib/Slic3r /opt/slic3r_workspace/src
 
-#RUN rosdep install --from-paths src --ignore-src --rosdistro=${ROS_DISTRO} --simulate | \
+#WORKDIR /opt/slic3r_workspace
+#RUN rosdep install --from-paths src --ignore-src --simulate | \
 #    sed --expression '1d' | sort | tr -d '\n' | sed --expression 's/  apt-get install//g' > apt-install_list && \
 #    cat apt-install_list && \
 #    apt-get update && apt-get install --no-install-recommends --yes $(cat apt-install_list) && \
 #    rm -rf /var/lib/apt/lists/* apt-install_list
-
 #RUN bash -c "source /opt/ros/$ROS_DISTRO/setup.bash && catkin_make"
-#RUN bash -c "source /opt/ros/$ROS_DISTRO/setup.bash && source /opt/plotjuggler_workspace/devel/setup.bash && catkin_make -DCMAKE_INSTALL_PREFIX=/opt/prebuilt/plotjuggler install"
+#RUN bash -c "source /opt/ros/$ROS_DISTRO/setup.bash && source /opt/slic3r_workspace/devel/setup.bash && catkin_make -DCMAKE_INSTALL_PREFIX=/opt/prebuilt/slic3r install"
 
-# Fetch the repo and assemble the list of dependencies. We will pull these in the next step and actually run install on them
-# If the package list is the same as last time, the apt install step is cached as well which saves a lot of time.
-# Since the list gets sorted, it will be the same each time and the cache will know that by file checksum in the COPY command.
-# We can't use this stage as base for the next, because this stage is run every time and would therefore invalidate the cache of the next stage.
+
+##FROM base as plotjuggler
+
+##ENV DEBIAN_FRONTEND=noninteractive
+
+##RUN mkdir -p /opt/plotjuggler_workspace/src
+##WORKDIR /opt/plotjuggler_workspace
+##RUN cd src
+##RUN git clone https://github.com/PlotJuggler/plotjuggler_msgs.git
+##RUN git clone https://github.com/facontidavide/PlotJuggler.git
+##RUN git clone https://github.com/PlotJuggler/plotjuggler-ros-plugins.git
+##RUN cd ..
+
+##RUN rosdep install --from-paths src --ignore-src --rosdistro=${ROS_DISTRO} --simulate | \
+##    sed --expression '1d' | sort | tr -d '\n' | sed --expression 's/  apt-get install//g' > apt-install_list && \
+##    cat apt-install_list && \
+##    apt-get update && apt-get install --no-install-recommends --yes $(cat apt-install_list) && \
+##    rm -rf /var/lib/apt/lists/* apt-install_list
+
+##RUN bash -c "source /opt/ros/$ROS_DISTRO/setup.bash && catkin_make"
+##RUN bash -c "source /opt/ros/$ROS_DISTRO/setup.bash && source /opt/plotjuggler_workspace/devel/setup.bash && catkin_make -DCMAKE_INSTALL_PREFIX=/opt/prebuilt/plotjuggler install"
+
+## Fetch the repo and assemble the list of dependencies. We will pull these in the next step and actually run install on them
+## If the package list is the same as last time, the apt install step is cached as well which saves a lot of time.
+## Since the list gets sorted, it will be the same each time and the cache will know that by file checksum in the COPY command.
+## We can't use this stage as base for the next, because this stage is run every time and would therefore invalidate the cache of the next stage.
 FROM fetch AS dependencies
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -85,7 +94,9 @@ WORKDIR /opt/open_mower_ros
 
 # This creates the sorted list of apt-get install commands.
 RUN apt-get update && \
-    rosdep install --from-paths src --ignore-src --simulate | \
+    bash docker/gen-colcon-ignore.sh --print-kept > /kept_packages.txt && \
+    cat /kept_packages.txt && \
+    rosdep install --from-paths $(cat /kept_packages.txt) --ignore-src --rosdistro ${ROS_DISTRO} -r --simulate | \
     sed --expression '1d' | sort | tr -d '\n' | sed --expression 's/  apt-get install//g' > /apt-install_list \
     && rm -rf /var/lib/apt/lists/*
 
@@ -96,7 +107,6 @@ FROM base AS assemble
 ENV DEBIAN_FRONTEND=noninteractive
 
 #Fetch the slic3r built earlier, this only changes if slic3r was changed (probably never)
-COPY --link --from=slic3r /opt/prebuilt/slic3r /opt/prebuilt/slic3r
 
 #Fetch the list of packages, this only changes if new dependencies have been added (only sometimes)
 COPY --link --from=dependencies /apt-install_list /apt-install_list
@@ -113,7 +123,13 @@ RUN rm -rf /opt/open_mower_ros/src/lib/Slic3r /apt-install_list
 
 WORKDIR /opt/open_mower_ros
 
-RUN bash -c "source /opt/ros/$ROS_DISTRO/setup.bash && cd /opt/open_mower_ros/src && catkin_init_workspace && cd .. && source /opt/prebuilt/slic3r/setup.bash && catkin_make -DCATKIN_BLACKLIST_PACKAGES=slic3r_wrapper"
+RUN bash -c "source /opt/ros/$ROS_DISTRO/setup.bash && \
+    colcon build --event-handlers console_direct+ && \
+    echo '=============================================================' && \
+    echo 'IMAGE BUILD COVERAGE - this is not a statement that the product works' && \
+    bash docker/gen-colcon-ignore.sh | grep -E '^== (examined|excluded|kept|UNKNOWN)' && \
+    echo 'built packages:' && ls install && \
+    echo '============================================================='"
 
 RUN echo "export OM_SOFTWARE_VERSION=$(git describe --tags || git describe --always || echo "v0.0.0")" > version_info.env
 
