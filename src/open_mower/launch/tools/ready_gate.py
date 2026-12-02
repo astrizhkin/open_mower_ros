@@ -40,8 +40,45 @@ def run(cmd):
     return out.stdout, ""
 
 
+def rclpy_graph():
+    """Ask the graph directly. The `ros2` CLI is a separate Python process, and under an
+    emulator it is both slow and dependent on UDP multicast discovery, which does not work
+    under QEMU (measured 2026-12-02: an in-process rclpy query saw the graph while
+    `ros2 node list --no-daemon` saw nothing). Returns (names, {topic: [node names]}, err).
+    """
+    try:
+        import rclpy
+        from rclpy.node import Node
+    except ImportError as exc:
+        return None, None, "rclpy unavailable: %s" % exc
+    rclpy.init()
+    probe = Node("m22_ready_gate_probe")
+    names, pubs = set(), {}
+    deadline = time.time() + 10.0
+    while time.time() < deadline:
+        rclpy.spin_once(probe, timeout_sec=0.2)
+        names.update(n for n, _ns in probe.get_node_names_and_namespaces())
+        for topic, _types in probe.get_topic_names_and_types():
+            try:
+                infos = probe.get_endpoint_info_by_topic(topic, no_demangle=False)
+            except Exception:
+                infos = []
+            got = pubs.setdefault(topic, set())
+            for info in infos:
+                if info.endpoint_type.name == "PUBLISHER":
+                    got.add(info.node_name)
+        if names and all(t in pubs for t in WANT_TOPICS):
+            break
+    probe.destroy_node()
+    rclpy.shutdown()
+    return sorted(names), pubs, ""
+
+
 def node_names():
-    out, err = run(["ros2", "node", "list"])
+    # --no-daemon: the ros2 CLI daemon caches the graph. In a fresh container the first
+    # call answers from an empty cache, which is exactly the "empty with exit 0" the guard
+    # below refuses to interpret. Asking the daemon is not asking the graph.
+    out, err = run(["ros2", "node", "list", "--no-daemon"])
     if out is None:
         return None, err
     return [n.strip() for n in out.splitlines() if n.strip()], ""
@@ -49,7 +86,7 @@ def node_names():
 
 def publishers_of(topic):
     """Node names publishing `topic`, from `ros2 topic info -v`."""
-    out, err = run(["ros2", "topic", "info", topic, "-v"])
+    out, err = run(["ros2", "topic", "info", topic, "-v", "--no-daemon"])
     if out is None:
         return None, err
     names, in_pub = [], False
@@ -66,12 +103,69 @@ def publishers_of(topic):
     return names, ""
 
 
+def evaluate(rows, names, pubs_map, args, must_be_absent):
+    """The verdict, given the graph either as an rclpy publisher map or as a CLI to ask."""
+    expected = [p[0] for p in rows]
+    present, missing = [], []
+    for name in expected:
+        bare = name.lstrip("/")
+        if any(n.rstrip("/") == "/" + bare or n.rstrip("/") == bare for n in names):
+            present.append(name)
+        else:
+            missing.append(name)
+
+    pub_fail, pub_ok, pub_na = [], 0, 0
+    for parts in rows:
+        name, topic = parts[0], parts[4]
+        if not topic:
+            pub_na += 1
+            continue
+        if pubs_map is not None:
+            pubs = sorted(pubs_map.get(topic, ()))
+            perr = None
+        else:
+            pubs, perr = publishers_of(topic)
+        if pubs is None:
+            pub_fail.append((name, topic, "graph query failed: %s" % perr))
+        elif not pubs:
+            pub_fail.append((name, topic, "no publisher (subscriber-only or absent)"))
+        elif not any(name.rstrip("/") in p.rstrip("/") or p.rstrip("/").endswith("/" + name)
+                     for p in pubs):
+            pub_fail.append((name, topic, "published, but not by the expected node: %s" % pubs))
+        else:
+            pub_ok += 1
+
+    wrongly_present = [n for n in must_be_absent if n in present]
+    for n in wrongly_present:
+        if n in missing:
+            missing.remove(n)
+        present.remove(n)
+
+    print("nodes present      : %d of %d" % (len(present), len(expected)))
+    for name in missing:
+        print("   MISSING  %s" % name)
+    for name in wrongly_present:
+        print("   PRESENT BUT EXPECTED ABSENT  %s" % name)
+    print("publisher checks   : %d met, %d failed, %d nodes with no stated expectation"
+          % (pub_ok, len(pub_fail), pub_na))
+    for name, topic, why in pub_fail:
+        print("   PUBLISH FAIL  %s -> %s : %s" % (name, topic, why))
+
+    verdict_ok = not missing and not pub_fail and not wrongly_present
+    context = "AGAINST STUBS — test instruments, not product nodes" if args.stubs \
+        else "against whatever is on this graph"
+    print("VERDICT: %s — %d of %d nodes present, %d publisher expectations met (%s)"
+          % ("PASS" if verdict_ok else "FAIL", len(present), len(expected), pub_ok, context))
+    return 0 if verdict_ok else 1
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--manifest", required=True)
     ap.add_argument("--timeout", type=float, default=20.0)
     ap.add_argument("--stubs", action="store_true",
                     help="the graph is test instruments; say so in the verdict line")
+    ap.add_argument("--backend", choices=("rclpy", "cli"), default="rclpy")
     ap.add_argument("--expect-absent", default="",
                     help="comma-separated node names that must NOT be present "
                          "(negative-control runs; a declaration, not a pass)")
@@ -87,6 +181,19 @@ def main():
 
     expected = [(p[0], p[3]) for p in rows]
     must_be_absent = [n for n in args.expect_absent.split(",") if n]
+
+    global WANT_TOPICS
+    WANT_TOPICS = [p[4] for p in rows if p[4]]
+    if args.backend == "rclpy":
+        names, pubs, err = rclpy_graph()
+        if names is None:
+            print("GATE ERROR: %s" % err)
+            return 2
+        if not names:
+            print("GATE ERROR: the graph query returned no nodes at all — refusing to "
+                  "report a verdict.")
+            return 2
+        return evaluate(rows, names, pubs, args, must_be_absent)
 
     deadline = time.time() + args.timeout
     names, err = None, ""
@@ -109,53 +216,14 @@ def main():
               "verdict. Check ROS_DOMAIN_ID / ROS_DISCOVERY_SERVER, or run on native arch.")
         return 2
 
-    present, missing = [], []
-    for name, _pkg in expected:
-        bare = name.lstrip("/")
-        if any(n.rstrip("/") == "/" + bare or n.rstrip("/") == bare for n in names):
-            present.append(name)
-        else:
-            missing.append(name)
-
-    pub_fail, pub_ok, pub_na = [], 0, 0
-    for parts in rows:
-        name, topic = parts[0], parts[4]
-        if not topic:
-            pub_na += 1
-            continue
-        pubs, perr = publishers_of(topic)
-        if pubs is None:
-            pub_fail.append((name, topic, "graph query failed: %s" % perr))
-        elif not pubs:
-            pub_fail.append((name, topic, "no publisher (subscriber-only or absent)"))
-        elif not any(name.rstrip("/") in p.rstrip("/") or p.rstrip("/").endswith("/" + name)
-                     for p in pubs):
-            pub_fail.append((name, topic, "published, but not by the expected node: %s" % pubs))
-        else:
-            pub_ok += 1
-
-    wrongly_present = [n for n in must_be_absent if n in present]
-    for n in wrongly_present:
-        missing.remove(n) if n in missing else None
-        present.remove(n)
-
-    print("nodes present      : %d of %d" % (len(present), len(expected)))
-    for name in missing:
-        print("   MISSING  %s" % name)
-    for name in wrongly_present:
-        print("   PRESENT BUT EXPECTED ABSENT  %s" % name)
-    print("publisher checks   : %d met, %d failed, %d nodes with no stated expectation"
-          % (pub_ok, len(pub_fail), pub_na))
-    for name, topic, why in pub_fail:
-        print("   PUBLISH FAIL  %s -> %s : %s" % (name, topic, why))
-
-    verdict_ok = not missing and not pub_fail and not wrongly_present
-    context = "AGAINST STUBS — test instruments, not product nodes" if args.stubs \
-        else "against whatever is on this graph"
-    print("VERDICT: %s — %d of %d nodes present, %d publisher expectations met (%s)"
-          % ("PASS" if verdict_ok else "FAIL", len(present), len(expected), pub_ok, context))
-    return 0 if verdict_ok else 1
+    return evaluate(rows, names, None, args, must_be_absent)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as exc:                      # noqa: BLE001
+        # A crash is not a refusal. Exit 1 means "the graph is not ready"; if a bug in the
+        # gate produced that, someone would act on it as if it were a real verdict.
+        print("GATE ERROR: the gate itself failed: %r — no verdict" % exc)
+        sys.exit(2)
