@@ -28,9 +28,15 @@ def generate_launch_description():
             package="mower_simulation", executable="mower_comms_sim", name="mower_comms",
             output="screen",
             parameters=[params_file, {
-                "wheel_radius_m": om_env.required("OM_WHEEL_RADIUS_M"),
-                "wheel_separation_m": om_env.required("OM_WHEEL_SEPARATION_M"),
-                "mower_esc_enabled": om_env.required("OM_ENABLE_MOWER"),
+                # Typed on purpose. roslaunch substituted text and the parameter server
+                # inferred the type; ROS 2 parameters are typed, so an env string handed
+                # straight to a double/bool parameter is rejected by the node at startup.
+                # The conversion happens here so the failure names the variable.
+                "wheel_radius_m": om_env.number("OM_WHEEL_RADIUS_M",
+                                                om_env.required("OM_WHEEL_RADIUS_M")),
+                "wheel_separation_m": om_env.number("OM_WHEEL_SEPARATION_M",
+                                                    om_env.required("OM_WHEEL_SEPARATION_M")),
+                "mower_esc_enabled": om_env.truthy(om_env.required("OM_ENABLE_MOWER")),
                 "initial_pose_x": 0,
                 "initial_pose_y": 3,
                 "initial_pose_z": 30,
