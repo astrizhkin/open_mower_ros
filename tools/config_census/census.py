@@ -142,6 +142,13 @@ def parse_cfg(path, relpath=None):
     for recv, body in logical_calls(text):
         a = split_args(body)
         if len(a) < 5:
+            # A .add() with too few arguments is not a parameter we can pin, but it is
+            # not nothing either: silently dropping it leaves the total looking correct.
+            # A 3-argument gen.add once left the total at 134 with exit 0 and printed
+            # nothing, which is exactly the silent miss this tool exists to prevent.
+            print("WARN: %s: %s.add(%s) has only %d argument(s) - not counted; "
+                  "the total below does NOT include it"
+                  % (label, recv, ", ".join(a), len(a)), file=sys.stderr)
             continue
         name, ptype, level, desc, default = a[0], a[1], a[2], a[3], a[4]
         if ptype not in TYPES:
@@ -261,7 +268,18 @@ def main():
                 "invisible_packages": NO_CFG_PACKAGES,
                 "no_spawner": "no dynamic_reconfigure spawner exists anywhere in the launch "
                               "tree (grep for dynamic_reconfigure across .launch and .py "
-                              "returns nothing), so every value arrives from yaml at startup. "
+                              "returns nothing). THAT PART IS CONFIRMED. The inference that "
+                              "every value therefore arrives from yaml at startup is FALSE: "
+                              "the grep was scoped to .launch and .py and the programmatic "
+                              "writers are .cpp. There are five programmatic clients of "
+                              "/mower_logic, two of which WRITE - "
+                              "xbot_monitoring.cpp:322 (the app path) and mower_comms.cpp:976 "
+                              "(if (dirty) setConfiguration) - and three that only read "
+                              "(monitoring.cpp:309, uss_slowdown.cpp:308, "
+                              "uss_slowdown_costmap.cpp:434). A drift capture is therefore "
+                              "TIME-DEPENDENT: the same build reports different "
+                              "set_at_startup counts depending on whether mower_comms has "
+                              "pushed. Record the capture time and connection state. "
                               "The only runtime path is the rqt_reconfigure GUI, in three "
                               "places: open_mower/launch/remote_rviz.launch:3 (ungated), "
                               "open_mower/launch/test_playback.launch:38 (arg, default False) "

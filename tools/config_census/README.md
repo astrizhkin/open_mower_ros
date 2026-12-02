@@ -24,18 +24,36 @@ does not pin the configuration surface, and three things sit below the floor:
    layers have **27** parameters between them, not the **17** their `.cfg` files declare.
 2. **Packages with no `.cfg` at all are invisible to it:** `mower_msgs`, `xbot_msgs`, `xbot_positioning`,
    `mower_map`, `odrive_base`, `odrive_msgs`, `odrive_node`, `odrive_ros_control`, `xbot_remote`, `mower_utils`,
-   `mower_comms`, `mower_map_service`. `xbot_remote` reads **zero** parameters — it creates `paramNh("~")` and
-   never uses it.
+   `mower_comms`, `mower_map_service`. `xbot_remote` reads **zero** parameters — it creates a private node handle and never reads from
+   it. On the pre-port file that handle is `paramNh("~")` at `xbot_remote.cpp:92`; **that identifier and that line
+   both move when the port lands**, so the claim being made is "no parameter is read", not "this name exists".
+   Quoting the ROS 1 spelling on a ROS 2 branch is a stale anchor waiting to happen.
 3. **No `dynamic_reconfigure` spawner exists anywhere in the launch tree** — a grep for
-   `dynamic_reconfigure` across every `.launch` and `.py` returns nothing. Every value therefore arrives from
-   yaml at startup. The only runtime path is the `rqt_reconfigure` GUI, and it appears in **three** places, not
-   one: `src/open_mower/launch/remote_rviz.launch:3` (**ungated** — this one starts whenever rviz does),
-   `src/open_mower/launch/test_playback.launch:38` and `src/open_mower/launch/uss_slowdown_sim.launch:106`
-   (both behind an `arg` defaulting to false), with a fourth commented out at
-   `src/mower_simulation/launch/_mower_simulation.launch:12`. `check_drift.py` consequently reports **how many
-   live values differ from the `.cfg` default** rather than assuming the server was configured — a value equal to
-   its default is indistinguishable from a value nobody set, and that distinction is the whole point of the
-   checker.
+    `dynamic_reconfigure` across every `.launch` and `.py` returns nothing. **That part is confirmed; the inference
+    drawn from it was not.** An earlier draft said every value therefore arrives from yaml at startup. **It does
+    not** - the grep was scoped to `.launch` and `.py`, and the programmatic writers are `.cpp`, so the grep could
+    not have seen them:
+
+    | | site | what it does |
+    |---|---|---|
+    | **writer** | `src/lib/xbot_monitoring/src/xbot_monitoring.cpp:322` | `setConfiguration(config)` - the app's config path |
+    | **writer** | `src/mower_comms/src/mower_comms.cpp:976` | `if (dirty) reconfigClient->setConfiguration(...)` - the board path |
+    | reader | `src/mower_logic/src/monitoring/monitoring.cpp:309` | client + callback, no `setConfiguration` |
+    | reader | `src/mower_comms/src/uss_slowdown.cpp:308` | client + callback, no `setConfiguration` |
+    | reader | `src/mower_comms/src/uss_slowdown_costmap.cpp:434` | client + callback, no `setConfiguration` |
+
+    **Five programmatic clients of `/mower_logic`, two of which write.** A drift report on a running system must not
+    attribute a difference to yaml when the app or the board produced it, and **the capture is time-dependent** -
+    the same build reports different `set_at_startup` counts depending on whether `mower_comms` has pushed. Record
+    the time of capture and whether the app or the board had connected; `check_drift.py` prints this on every report.
+
+    The runtime GUI path is also wider than the first draft said: `rqt_reconfigure` appears in **three** live
+    places, not one: `src/open_mower/launch/remote_rviz.launch:3` (**ungated** - it starts whenever rviz does),
+    `src/open_mower/launch/test_playback.launch:38` and `src/open_mower/launch/uss_slowdown_sim.launch:106`
+    (both behind an `arg` defaulting to false), with a fourth commented out at
+    `src/mower_simulation/launch/_mower_simulation.launch:12`. `check_drift.py` reports **how many live values
+    differ from the `.cfg` default** rather than assuming the server was configured - a value equal to its default
+    is indistinguishable from a value nobody set, and that distinction is the whole point of the checker.
 
 **Corrected during review of my own citations:** an earlier draft of this page said the `rqt_reconfigure` path was
 `test_playback.launch:38` only. It is not — `remote_rviz.launch:3` is ungated. The claim that mattered (no spawner)

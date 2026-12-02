@@ -39,6 +39,23 @@ CFG_TO_NODE = {
 }
 
 
+# Programmatic clients of the /mower_logic reconfigure server, verified by reading each
+# site. The "no spawner, therefore yaml" inference was wrong precisely because the grep
+# that established "no spawner" was scoped to .launch and .py, and every one of these is
+# a .cpp - the grep could not have seen them.
+PROGRAMMATIC_CLIENTS = {
+    "writers (call setConfiguration)": [
+        "src/lib/xbot_monitoring/src/xbot_monitoring.cpp:322  - the app's config path",
+        "src/mower_comms/src/mower_comms.cpp:976              - if (dirty) setConfiguration(...)",
+    ],
+    "readers (client + callback, no setConfiguration)": [
+        "src/mower_logic/src/monitoring/monitoring.cpp:309",
+        "src/mower_comms/src/uss_slowdown.cpp:308",
+        "src/mower_comms/src/uss_slowdown_costmap.cpp:434",
+    ],
+}
+
+
 def fixture_params(path=FIXTURE):
     d = json.load(open(path))
     return d, d["parameters"]
@@ -105,7 +122,14 @@ def diff(fixture_params_list, live):
 
 
 def report(missing, extra, type_drift, value_drift, provenance):
-    print("provenance (no spawner exists, so any difference came from yaml/launch at startup):")
+    print("provenance - read this before attributing any difference to yaml:")
+    print("  A difference does NOT by itself mean the value came from yaml or launch.")
+    print("  No dynamic_reconfigure SPAWNER exists in the launch tree - that part is")
+    print("  confirmed - but there are FIVE programmatic clients of /mower_logic, two of")
+    print("  which WRITE (see PROGRAMMATIC_CLIENTS in this file).")
+    print("  CAPTURE CONDITION MATTERS: these counts are time-dependent. A capture taken")
+    print("  before mower_comms has pushed a config differs from one taken after. Record")
+    print("  the capture time and whether the app or the board had connected.")
     print("  equal to the .cfg default : %d" % provenance["default"])
     print("  differs from the default  : %d" % provenance["set_at_startup"])
     for label, rows in (("MISSING (in the fixture, not live)", missing),
@@ -121,6 +145,44 @@ def report(missing, extra, type_drift, value_drift, provenance):
     return total
 
 
+def selftest_coerce():
+    """LEG 0 - positive assertions on coerce() itself.
+
+    WHY THIS LEG EXISTS: the clean control compares the fixture's own defaults against
+    themselves, so BOTH sides pass through coerce(). A symmetric bug - returning the
+    wrong number, or the right number plus a constant - cancels out and the clean control
+    still passes. Only a positive expectation catches that. The limit of a self-comparison
+    is stated rather than papered over.
+    """
+    cases = [
+        ("1.5", "double_t", 1.5),
+        ("-0.25", "double_t", -0.25),
+        ("0", "int_t", 0),
+        ("7", "int_t", 7),
+        ("True", "bool_t", True),
+        ("true", "bool_t", True),
+        ("False", "bool_t", False),
+        ("false", "bool_t", False),
+        ("'direct'", "str_t", "direct"),
+    ]
+    bad = []
+    for raw, ptype, want in cases:
+        try:
+            got = coerce(raw, ptype)
+        except Exception as exc:
+            bad.append((raw, ptype, want, "raised %s" % exc))
+            continue
+        if got != want or type(got) is not type(want):
+            bad.append((raw, ptype, want, got))
+    if bad:
+        print("SELFTEST FAILED: coerce() is wrong on %d case(s):" % len(bad))
+        for raw, ptype, want, got in bad:
+            print("   coerce(%r, %s) gave %r, expected %r" % (raw, ptype, got, want))
+        return False
+    print("selftest leg 0 (coerce): %d positive cases correct" % len(cases))
+    return True
+
+
 def selftest():
     """Prove the checker reports drift. It must NOT pass without seeing the injections.
 
@@ -129,27 +191,49 @@ def selftest():
     injects drift against whatever the fixture currently says.
     """
     _, params = fixture_params()
+    if not selftest_coerce():
+        return 2
     ml = [p for p in params if os.path.basename(p["cfg"]) == "MowerLogic.cfg"]
     if len(ml) < 3:
         print("SELFTEST FAILED: fixture has too few MowerLogic parameters")
         return 2
+
+    # LEG 1 - the clean control. A checker never seen to PASS may be reporting
+    # differences for a reason unrelated to drift.
+    cm, ce, ct, cv, cprov = diff(ml, {p["name"]: p["default"] for p in ml})
+    print("selftest leg 1 (clean control): expects 0 of every difference")
+    if (len(cm), len(ce), len(ct), len(cv)) != (0, 0, 0, 0):
+        print("SELFTEST FAILED: the clean control reported differences "
+              "(missing=%d extra=%d type=%d value=%d) - the comparison itself is broken"
+              % (len(cm), len(ce), len(ct), len(cv)))
+        return 2
+    if cprov["set_at_startup"] != 0 or cprov["default"] != len(ml):
+        print("SELFTEST FAILED: clean control provenance is wrong "
+              "(default=%d set_at_startup=%d, expected %d/0)"
+              % (cprov["default"], cprov["set_at_startup"], len(ml)))
+        return 2
+    print("  clean control: 0 differences, %d values classed equal to the .cfg default"
+          % cprov["default"])
+
+    # LEG 2 - the injected direction.
     live = {p["name"]: p["default"] for p in ml}
     victim_value, victim_missing, _ = ml[0], ml[1], ml[2]
     live[victim_value["name"]] = "9.99"        # value drift
     live.pop(victim_missing["name"], None)     # missing
     live["__injected_extra__"] = "hello"       # extra
     m, e, t, v, prov = diff(ml, live)
-    print("selftest injects: 1 value drift (%s), 1 missing (%s), 1 extra"
+    print("selftest leg 2 (injected): 1 value drift (%s), 1 missing (%s), 1 extra"
           % (victim_value["name"], victim_missing["name"]))
-    n = report(m, e, t, v, prov)
+    total = report(m, e, t, v, prov)
     if (len(m), len(e), len(t), len(v)) != (1, 1, 0, 1):
         print("SELFTEST FAILED: the diff logic did not see the injected drift "
               "(got missing=%d extra=%d type=%d value=%d)" % (len(m), len(e), len(t), len(v)))
         return 2
-    if n == 0:
+    if total == 0:
         print("SELFTEST FAILED: report() returned 0 differences while drift was injected")
         return 2
-    print("selftest OK: injected drift was detected, so the checker can fail.")
+    print("selftest OK: coerce() is right, the clean control passes, AND injected drift "
+          "is detected.")
     return 0
 
 
