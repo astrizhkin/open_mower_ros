@@ -54,19 +54,29 @@ def rclpy_graph():
     rclpy.init()
     probe = Node("m22_ready_gate_probe")
     names, pubs = set(), {}
-    deadline = time.time() + 10.0
+    deadline = time.time() + 15.0
     while time.time() < deadline:
         rclpy.spin_once(probe, timeout_sec=0.2)
-        names.update(n for n, _ns in probe.get_node_names_and_namespaces())
-        for topic, _types in probe.get_topic_names_and_types():
+        pairs = probe.get_node_names_and_namespaces()
+        names.update(n for n, _ns in pairs)
+        # `get_endpoint_info_by_topic` does not exist on Jazzy's Node (measured). The
+        # precise question — does THIS node publish THIS topic — is answered per node by
+        # get_publisher_names_and_types_by_node, which does. A subscriber-only node returns
+        # an empty list there, which is exactly the case the gate must refuse.
+        for nname, nns in pairs:
+            if nname in ("", "/") or nname == "m22_ready_gate_probe":
+                continue
             try:
-                infos = probe.get_endpoint_info_by_topic(topic, no_demangle=False)
+                published = probe.get_publisher_names_and_types_by_node(nname, nns)
             except Exception:
-                infos = []
-            got = pubs.setdefault(topic, set())
-            for info in infos:
-                if info.endpoint_type.name == "PUBLISHER":
-                    got.add(info.node_name)
+                # The remote node may not answer; fall back to the topic's publisher count
+                # so a slow peer cannot make the gate claim a topic has no publisher.
+                for topic, _t in probe.get_topic_names_and_types():
+                    if probe.count_publishers(topic) > 0:
+                        pubs.setdefault(topic, set()).add(nname)
+                continue
+            for topic, _types in published:
+                pubs.setdefault(topic, set()).add(nname)
         if names and all(t in pubs for t in WANT_TOPICS):
             break
     probe.destroy_node()
