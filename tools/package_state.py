@@ -68,11 +68,35 @@ def exclusion_conflicts(rows):
     out = []
     for row in rows:
         pkg, rel = row[0], row[3]
-        if row[2].startswith("ros1-not-built"):
-            continue
         if os.path.exists(os.path.join(rel, "COLCON_IGNORE")):
+            if row[2].startswith("ros1-not-built"):
+                continue
             out.append((pkg, row[2], rel))
     return out
+
+
+def unexplained_markers(rows):
+    """Every COLCON_IGNORE marker, whether or not the package looks built.
+
+    The reviewer's point: the conflict check only looks at packages the list says are built,
+    so a clean run says "no conflicts" — which is not the same as "every marker is justified".
+    A marker on a package that is not built may be right today and wrong tomorrow, and nothing
+    in the tree records why it exists. This prints the full marker set so the list is at least
+    reviewable in one place.
+    """
+    marked = []
+    for row in rows:
+        if os.path.exists(os.path.join(row[3], "COLCON_IGNORE")):
+            marked.append((row[0], row[2], row[3]))
+    # Markers in directories that are not packages at all (no package.xml) still exclude a
+    # subtree, so they are listed too.
+    for dirpath, dirnames, filenames in os.walk(os.path.join(REPO, "src")):
+        dirnames[:] = [d for d in dirnames if d not in (".git", "build", "install", "log")]
+        if "COLCON_IGNORE" in filenames and "package.xml" not in filenames:
+            rel = os.path.relpath(dirpath, ROOT)
+            if not any(rel == m[2] for m in marked):
+                marked.append((os.path.basename(dirpath), "not-a-package (subtree excluded)", rel))
+    return sorted(marked)
 
 
 def classify(pkg_dir, manifest):
@@ -152,10 +176,21 @@ def main():
         print("so colcon will not build them and says only 'ignoring unknown package':")
         for pkg, state, rel in conflicts:
             print("  %-24s %-28s %s" % (pkg, state, rel))
+    if mode == "markers":
+        marked = unexplained_markers(rows)
+        print("# COLCON_IGNORE markers in the tree: %d. A marker is product build configuration,"
+              % len(marked))
+        print("# not scaffolding, and it can be wrong. None of these are self-justifying:")
+        for pkg, state, rel in marked:
+            print("  %-26s %-40s %s" % (pkg, state, rel))
+        return 0
     text = render(rows)
     if mode == "baseline":
         open(OUT, "w", encoding="utf-8").write(text)
-        print("wrote %s (%d packages)" % (OUT, len(rows)))
+        # The file was written; that is not a pass. Printing "wrote ..." and returning 0 on a
+        # conflict is how a broken tree gets committed with a green-looking line above it.
+        print("wrote %s (%d packages)%s" % (OUT, len(rows),
+              " — NOT COMMIT-READY: exclusion conflict, see above" if conflicts else ""))
         return 1 if conflicts else 0
     if mode == "check":
         if conflicts:

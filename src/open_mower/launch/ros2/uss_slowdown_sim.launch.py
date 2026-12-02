@@ -7,6 +7,7 @@ still true and still needed, so it is referenced rather than rewritten. `rosbag 
 `rqt_reconfigure`, `plotjuggler`) is kept name-for-name.
 """
 import os
+import sys
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
@@ -17,6 +18,23 @@ from om_env import PARAMS_DIR, RVIZ_DIR
 
 
 def generate_launch_description():
+    # robot_state_publisher with no robot_description publishes nothing: the base_link->uss_i
+    # TF the costmap layer needs is simply absent, and nothing in this graph fails loudly.
+    # The ROS 1 file supplied it via `textfile=` plus a robot_description->robot_model remap;
+    # ROS 2 takes the URDF as a string parameter, read at launch-build time — the same idiom
+    # `_move_base.launch.py` documents.
+    #
+    # The path is hardcoded to STRIGA here because the ROS 1 file hardcodes it
+    # (`$(find open_mower)/params/hardware_specific/STRIGA/urdf.xml`). `_move_base.launch.py`
+    # instead honours OM_BODY and OM_EXT_URDF. That inconsistency is flagged, not silently
+    # unified: changing which body a sim graph follows is a behaviour change, not a port.
+    urdf = os.path.join(PARAMS_DIR, "hardware_specific", "STRIGA", "urdf.xml")
+    if not os.path.exists(urdf):
+        sys.stderr.write("[open_mower launch] ERROR URDF not found: %s\n" % urdf)
+        raise SystemExit(2)
+    with open(urdf, "r", encoding="utf-8") as handle:
+        robot_description = handle.read()
+
     args = [
         DeclareLaunchArgument("bagfile"),
         DeclareLaunchArgument("start", default_value="0"),
@@ -46,7 +64,7 @@ def generate_launch_description():
         package="robot_state_publisher", executable="robot_state_publisher",
         name="rob_st_pub", output="screen",
         remappings=[("joint_states", "different_joint_states")],
-        parameters=[{"publish_frequency": 5.0}],
+        parameters=[{"robot_description": robot_description, "publish_frequency": 5.0}],
     ))
     ld.add_action(Node(package="costmap_2d", executable="costmap_2d_node",
                        name="uss_costmap", output="screen", namespace="costmap",

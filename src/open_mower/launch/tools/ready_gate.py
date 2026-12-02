@@ -144,6 +144,7 @@ def evaluate(rows, names, pubs_map, args, must_be_absent):
             missing.append(name)
 
     pub_fail, pub_ok, pub_na = [], 0, 0
+    query_fail = []
     for parts in rows:
         name, topic = parts[0], parts[4]
         if not topic:
@@ -155,13 +156,36 @@ def evaluate(rows, names, pubs_map, args, must_be_absent):
         else:
             pubs, perr = publishers_of(topic)
         if pubs is None:
-            pub_fail.append((name, topic, "graph query failed: %s" % perr))
+            # A failed graph query is not evidence that the topic has no publisher. It used
+            # to land in pub_fail, which produced `VERDICT: FAIL` and exit 1 — a partial
+            # discovery failure reading as "the robot is not ready". It is now a gate error:
+            # no verdict, exit 2, distinct from both PASS and FAIL.
+            query_fail.append((name, topic, perr))
         elif not pubs:
             pub_fail.append((name, topic, "no publisher (subscriber-only or absent)"))
         elif qualify(name) not in pubs:
             pub_fail.append((name, topic, "published, but not by the expected node: %s" % pubs))
         else:
             pub_ok += 1
+
+    dupes = sorted({n for n in expected
+                    if sum(1 for r in rows if qualify(r[0]) == qualify(n)) > 1})
+    if dupes:
+        # A manifest that names the same node twice is not a stricter check: one live node
+        # satisfies both rows, so the count goes up without the graph changing. That is how
+        # 24 rows were satisfiable by 22 nodes. It is a manifest error, not a verdict.
+        print("MANIFEST ERROR: these node names appear in more than one row: %s"
+              % ", ".join(dupes))
+        print("  refusing to report a verdict — one live node would satisfy every copy.")
+        return 2
+
+    if query_fail:
+        print("GATE ERROR: %d publisher queries failed; the graph was not fully observed:"
+              % len(query_fail))
+        for name, topic, why in query_fail:
+            print("   QUERY FAIL  %s -> %s : %s" % (name, topic, why))
+        print("  A discovery failure is not a readiness failure. No verdict, exit 2.")
+        return 2
 
     wrongly_present = [n for n in must_be_absent if n in present]
     for n in wrongly_present:
