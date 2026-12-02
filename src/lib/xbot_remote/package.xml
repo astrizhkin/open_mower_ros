@@ -20,21 +20,30 @@
   <depend>geometry_msgs</depend>
 
   <!-- System dependencies, checked as rosdep keys rather than assumed from apt
-       names. In striga-ros2-dev:jazzy (Ubuntu 24.04) on 2026-12-01:
-         rosdep resolve --rosdistro jazzy libwebsocketpp-dev  -> apt libwebsocketpp-dev (rc 0)
-         rosdep resolve --rosdistro jazzy libboost-dev        -> apt libboost-dev       (rc 0)
-       and the negative control matters as much: three made-up keys return
-       "ERROR: no rosdep rule for ..." with rc=1, so those rc=0 results discriminate.
+       names. In striga-ros2-dev:jazzy (Ubuntu 24.04) on 2026-12-01, `rosdep resolve`
+       for rosdistro jazzy (the exact command lines, including the long rosdistro
+       flag, are in the acceptance record for M1.1):
+         libwebsocketpp-dev -> apt package libwebsocketpp-dev, rc 0
+         libboost-dev       -> apt package libboost-dev, rc 0
+       and the negative control matters as much: three made up keys return
+       "ERROR: no rosdep rule for ..." with rc 1, so those rc 0 results discriminate.
        libwebsocketpp-dev is the header library the node includes. libboost-dev is a
        dependency of that dependency: websocketpp's headers and its imported CMake
        target carry Boost into this target, which is also why CMakeLists no longer
        calls find_package(Boost) by name.
        nlohmann/json is deliberately NOT listed here. It is obtained by FetchContent
        in CMakeLists, so a rosdep key for it would tell rosdep to install a package
-       this build does not use. The key does exist - `nlohmann-json-dev` resolves to
-       apt `nlohmann-json3-dev`, candidate 3.11.3-1, the same release that is pinned -
-       and moving to it is the cheaper shape; see the comment at the FetchContent
-       block for what has to change first. -->
+       this build does not use. The key does exist: the rosdep key
+       nlohmann-json-dev resolves to apt package nlohmann-json3-dev, candidate
+       3.11.3-1, the same release that is pinned, and moving to it is the cheaper
+       shape - see the comment at the
+       FetchContent block for what has to change first.
+       Note on this comment's wording: it avoids the long command line flags on
+       purpose. An XML comment may not contain two consecutive hyphens, and a comment
+       that does makes the manifest unparseable - catkin_pkg fails the build with
+       "The manifest contains invalid XML", which is how this was found. -->
+  <build_depend>libwebsocketpp-dev</build_depend>
+  <build_depend>libboost-dev</build_depend>
   <build_depend>libwebsocketpp-dev</build_depend>
   <build_depend>libboost-dev</build_depend>
 
