@@ -31,6 +31,10 @@
   <build_depend>rosbridge_server</build_depend>
   <exec_depend>rosbridge_server</exec_depend>
 
+  <!-- The node reads a parameter named cmd_vel_timout. The misspelling is kept because it
+       is the deployed name: renaming it is a contract change on the same footing as renaming
+       an OM_* environment name, not a port, and nothing in ROS 2 forces it. -->
+
   <!-- Not declared here because the target that used them is not built on this branch:
        mower_map (mower_simulation.cpp), dynamic_reconfigure (same), and the exec-only
        mobile_robot_simulator / rqt_reconfigure. -->
