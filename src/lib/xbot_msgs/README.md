@@ -172,11 +172,16 @@ So the number the app renders is defined only in a package the app never sees. T
 so an out-of-range value round-trips into the same field. **Owner decision, not ours: unify the two types or
 document the values in the app-facing one.** This page does not change either file.
 
-`Map` ([`msg/Map.msg`](msg/Map.msg)) carries the dock and a base-station position (`baseX/baseY/baseZ`) alongside
+`Map` ([`msg/Map.msg`](msg/Map.msg)) carries the dock and a base-station position (`base_x/base_y/base_z`) alongside
 the areas; `MapOverlay`/`MapOverlayPolygon` ([`msg/MapOverlay.msg`](msg/MapOverlay.msg),
 [`msg/MapOverlayPolygon.msg`](msg/MapOverlayPolygon.msg)) are the live drawing channel used while recording an
 area — `color` is a **free-form string with no format defined**, and `closed` / `line_width` have no documented
 defaults.
+
+The field names above are snake_case because `rosidl_adapter` requires it. The keys
+`xbot_monitoring` publishes for the same values are string literals and stay camelCase
+(`meta.mapWidth`, `meta.mapHeight`, …) — **the wire names did not move with the fields**, and
+the two already diverge where the app name differs (`dock_heading` is published as `heading`).
 
 ## Dead types: `ActionRequest` / `ActionResponse`
 
