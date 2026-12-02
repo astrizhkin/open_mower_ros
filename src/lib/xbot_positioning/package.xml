@@ -3,9 +3,8 @@
 <package format="3">
   <name>xbot_positioning</name>
   <version>0.0.0</version>
-  <description>The xbot_positioning package. On the ROS 2 branch this package builds its
-    message and service interfaces ONLY — the node is not ported and is excluded by CMake
-    target selection. A package whose interfaces build is not a ported package.</description>
+  <description>The xbot_positioning package: the sensor-fusion positioning node and its
+    message and service interfaces. Built with ament/colcon on ROS 2 (Jazzy).</description>
   <maintainer email="clemens.elflein@googlemail.com">Clemens Elflein</maintainer>
   <license>MIT</license>
 
@@ -16,13 +15,23 @@
 
   <depend>geometry_msgs</depend>
   <depend>std_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>xbot_msgs</depend>
+  <depend>rclcpp</depend>
+  <depend>tf2</depend>
+  <depend>tf2_ros</depend>
+  <depend>tf2_geometry_msgs</depend>
 
   <exec_depend>rosidl_default_runtime</exec_depend>
 
-  <!-- The ROS 1 manifest declared roscpp, robot_localization, tf2, tf2_geometry_msgs,
-       sensor_msgs, xbot_msgs and serial. Those are the NODE's dependencies; the node is not
-       built on this branch, so they are not declared here. They are restored when the node
-       is ported — see team/acceptance/M2.3/dependency-census-2026-12-02.md. -->
+  <!-- Declared because the built node includes them. The ROS 1 manifest declared roscpp,
+       robot_localization, sensor_msgs, xbot_msgs, tf2, tf2_geometry_msgs and serial; of
+       those, robot_localization and serial are not used by this package's sources at all
+       (checked by grep over src/) and are not declared here. Eigen is deliberately absent:
+       the vendored kalman/ headers need it, but it is a system package in this image
+       (/usr/include/eigen3, present via tf2-eigen) and `ros-jazzy-eigen` has no candidate,
+       so a ROS dependency on it could not resolve. -->
 
   <member_of_group>rosidl_interface_packages</member_of_group>
 
