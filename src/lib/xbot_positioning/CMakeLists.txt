@@ -1,65 +1,32 @@
-cmake_minimum_required(VERSION 3.0.2)
+cmake_minimum_required(VERSION 3.16)
 project(xbot_positioning)
 
+# ROS 2 (Jazzy) build of this package: INTERFACES ONLY.
+#
+# The node target (src/xbot_positioning.cpp, src/xbot_positioning_core.*, the four
+# measurement-model headers) is NOT built on this branch. It is excluded by CMake target
+# selection — the target is simply not declared here — and NOT by a preprocessor
+# conditional. The ROS 1 sources stay in the tree unchanged; ROS 1 is not carried on this
+# branch in any form.
+#
+# Why only the interfaces: the sim comms node (mower_simulation/mower_comms_sim) calls the
+# xbot_positioning/set_robot_pose service, so it needs xbot_positioning/srv/SetPoseSrv at
+# compile time. The node itself needs roscpp + Boost/Kalman APIs that are not ported yet.
+#
+# A package whose interfaces build is NOT a ported package. The generated package-state
+# list and team/acceptance/M2.3/run.md both say so; do not read a green build as a port.
 
-find_package(catkin REQUIRED COMPONENTS
-        geometry_msgs
-        xbot_msgs
-        roscpp
-        tf2_geometry_msgs
-        tf2
-        tf2_ros
-        message_generation
-        )
+find_package(ament_cmake REQUIRED)
+find_package(rosidl_default_generators REQUIRED)
+find_package(std_msgs REQUIRED)
+find_package(geometry_msgs REQUIRED)
 
-
-find_package(
-        Boost
+rosidl_generate_interfaces(${PROJECT_NAME}
+        "msg/KalmanState.msg"
+        "srv/GPSControlSrv.srv"
+        "srv/SetPoseSrv.srv"
+        DEPENDENCIES std_msgs geometry_msgs
 )
 
-
-
-
-add_message_files(
-        FILES
-        KalmanState.msg
-)
-
-add_service_files(
-        FILES
-        GPSControlSrv.srv
-        SetPoseSrv.srv
-)
-
-generate_messages(
-        DEPENDENCIES
-        std_msgs
-        geometry_msgs
-)
-catkin_package(
-        #          INCLUDE_DIRS include
-        #  LIBRARIES mower_comms
-        #  CATKIN_DEPENDS mower_msgs roscpp serial
-        #  DEPENDS system_lib
-)
-
-###########
-## Build ##
-###########
-
-include_directories(
-        include
-        ${catkin_INCLUDE_DIRS}
-)
-
-add_executable(xbot_positioning
-        src/xbot_positioning_core.h
-        src/xbot_positioning_core.cpp
-        src/xbot_positioning.cpp
-        src/OrientationMeasurementModel.hpp
-        src/OrientationMeasurementModel2.hpp
-        src/PositionMeasurementModel.hpp
-        src/SystemModel.hpp)
-
-add_dependencies(xbot_positioning ${catkin_EXPORTED_TARGETS} ${${PROJECT_NAME}_EXPORTED_TARGETS})
-target_link_libraries(xbot_positioning ${catkin_LIBRARIES})
+ament_export_dependencies(rosidl_default_runtime)
+ament_package()

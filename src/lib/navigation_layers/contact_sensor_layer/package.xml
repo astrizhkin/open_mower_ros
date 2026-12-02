@@ -1,8 +1,12 @@
-<package format="2">
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
   <name>contact_sensor_layer</name>
   <version>0.0.1</version>
   <description>
-     Navigation Layer for Contact sensors like bumper
+     Navigation Layer for Contact sensors like bumper. On the ROS 2 branch this package
+     builds its message interface ONLY — the costmap_2d plugin is not ported and is excluded
+     by CMake target selection. A package whose interface builds is not a ported package.
   </description>
 
   <maintainer email="astrizhkin@biarum.com">David V. Lu!!</maintainer>
@@ -12,22 +16,25 @@
 
   <url>http://wiki.ros.org/contact_sensor_layer</url>
 
-  <buildtool_depend>catkin</buildtool_depend>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>rosidl_default_generators</buildtool_depend>
 
-  <build_depend>message_generation</build_depend>
-
-  <depend>angles</depend>
-  <depend>costmap_2d</depend>
-  <depend>dynamic_reconfigure</depend>
   <depend>geometry_msgs</depend>
-  <depend>pluginlib</depend>
-  <depend>roscpp</depend>
-  <depend>rospy</depend>
-  <depend>sensor_msgs</depend>
-  <depend>tf2_geometry_msgs</depend>
-  <test_depend>roslint</test_depend>
+  <depend>std_msgs</depend>
+
+  <exec_depend>rosidl_default_runtime</exec_depend>
+
+  <!-- Dropped on this branch, with the reason recorded rather than left to look like an
+       oversight: angles, costmap_2d, dynamic_reconfigure, pluginlib, roscpp, rospy,
+       sensor_msgs, tf2_geometry_msgs and the roslint test_depend are the PLUGIN's
+       dependencies, and the plugin is not built here. dynamic_reconfigure additionally has
+       no Jazzy release at all (plan §4b). The ROS 1 manifest's
+       <export><costmap_2d plugin="${prefix}/costmap_plugins.xml"/></export> registration is
+       part of the plugin and is likewise not declared here. -->
+
+  <member_of_group>rosidl_interface_packages</member_of_group>
 
   <export>
-    <costmap_2d plugin="${prefix}/costmap_plugins.xml"/>
+    <build_type>ament_cmake</build_type>
   </export>
 </package>

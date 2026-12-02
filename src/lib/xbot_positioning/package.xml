@@ -1,32 +1,32 @@
 <?xml version="1.0"?>
-<package format="2">
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
   <name>xbot_positioning</name>
   <version>0.0.0</version>
-  <description>The xbot_positioning package</description>
+  <description>The xbot_positioning package. On the ROS 2 branch this package builds its
+    message and service interfaces ONLY — the node is not ported and is excluded by CMake
+    target selection. A package whose interfaces build is not a ported package.</description>
   <maintainer email="clemens.elflein@googlemail.com">Clemens Elflein</maintainer>
   <license>MIT</license>
 
   <url type="website">https://github.com/ClemensElflein</url>
 
-  <buildtool_depend>catkin</buildtool_depend>
-  <build_depend>xbot_msgs</build_depend>
-  <build_depend>roscpp</build_depend>
-  <build_depend>robot_localization</build_depend>
-  <build_depend>tf2</build_depend>
-  <build_depend>tf2_geometry_msgs</build_depend>
-  <build_depend>sensor_msgs</build_depend>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>rosidl_default_generators</buildtool_depend>
+
   <depend>geometry_msgs</depend>
-  <build_export_depend>sensor_msgs</build_export_depend>
-  <build_export_depend>xbot_msgs</build_export_depend>
-  <build_export_depend>roscpp</build_export_depend>
-  <build_export_depend>serial</build_export_depend>
-  <exec_depend>sensor_msgs</exec_depend>
-  <exec_depend>xbot_msgs</exec_depend>
-  <exec_depend>roscpp</exec_depend>
+  <depend>std_msgs</depend>
 
-  <!-- The export tag contains other, unspecified, tags -->
+  <exec_depend>rosidl_default_runtime</exec_depend>
+
+  <!-- The ROS 1 manifest declared roscpp, robot_localization, tf2, tf2_geometry_msgs,
+       sensor_msgs, xbot_msgs and serial. Those are the NODE's dependencies; the node is not
+       built on this branch, so they are not declared here. They are restored when the node
+       is ported — see team/acceptance/M2.3/dependency-census-2026-12-02.md. -->
+
+  <member_of_group>rosidl_interface_packages</member_of_group>
+
   <export>
-    <!-- Other tools can request additional information be placed here -->
-
+    <build_type>ament_cmake</build_type>
   </export>
 </package>
