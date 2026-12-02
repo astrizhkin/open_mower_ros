@@ -1,20 +1,30 @@
 <?xml version="1.0"?>
-<package format="2">
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
   <name>mower_msgs</name>
   <version>0.0.0</version>
   <description>The mower_msgs package</description>
-
 
   <maintainer email="clemens1@familie-elflein.de">Clemens Elflein</maintainer>
   <license>CC BY-NC-SA 4.0</license>
 
   <url type="website">https://github.com/ClemensElflein/OpenMower</url>
 
-  <build_depend>message_generation</build_depend>
-  <!--build_depend>xesc_msgs</build_depend-->
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>rosidl_default_generators</buildtool_depend>
 
-  <buildtool_depend>catkin</buildtool_depend>
+  <!-- builtin_interfaces only. The ROS 1 package declared std_msgs, but nothing in this
+       package references a std_msgs type: Status.stamp was the ROS 1 `time` primitive,
+       which becomes builtin_interfaces/Time, and EmergencyModeSrv.duration becomes
+       builtin_interfaces/Duration. Declaring a dependency that is not used would be a
+       claim this package does not support. -->
+  <depend>builtin_interfaces</depend>
+
+  <exec_depend>rosidl_default_runtime</exec_depend>
+
+  <member_of_group>rosidl_interface_packages</member_of_group>
 
   <export>
+    <build_type>ament_cmake</build_type>
   </export>
 </package>
