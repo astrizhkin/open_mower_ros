@@ -100,6 +100,41 @@ finding, not a blank.
   namespace at a time (`--node`, or `--offline` with a captured flat map). Pointing it at a whole-graph capture
   without `--cfg` would compare names across servers that are not the same parameter.
 
+## The 27 navigation-layer parameters — now measured, not asserted
+
+The fixture states that the two navigation layers have **27** parameters between them, not the **17** a `.cfg`
+count implies. Until `task-105` that figure was hand-derived and the tool could not check it. It can now:
+
+```bash
+python3 tools/config_census/plain_reads.py --expect
+```
+
+```
+range_sensor_layer   : 6 plain nh.param reads   + 14 in the .cfg
+contact_sensor_layer : 4 plain nh.param reads   +  3 in the .cfg
+                    17 (.cfg) + 10 (plain reads) = 27 per-layer slots
+```
+
+**27 counts per-layer slots, not distinct names.** `ns`, `topics`, `debug_publisher` and `transform_tolerance_` are
+read by **both** layers, and `enabled` is declared in **both** `.cfg` files, so the number of distinct names across
+the two packages is **22**. Quoting 27 as a count of distinct parameters would be wrong, and the tool prints both
+figures so nobody has to remember which is which.
+
+**The checker is observed to fail.** Deleting one `nh.param` line from `contact_sensor_layer.cpp` makes it report
+`got 3 expected 4`, `combined got 26 expected 27`, and exit 1. The source was restored and verified byte-identical
+afterwards — **no code in either layer was changed by this task.**
+
+**What the pattern would miss, and it says so on every run:** `ros::param::get`, `getParam`, `lookupParam`,
+`param<T>`, and `.param()` with a non-literal name. All five counts print as `none present` today; if one appears,
+the output stops being a total and becomes a floor.
+
+### A trap found while building this, in the same family as the `cfg/` glob
+
+Scoping the `.cfg` half with a substring filter — `"navigation_layers" in path` — **also matches
+`social_navigation_layers`**, a third package with 6 parameters, and turns 17 into **23**. 23 next to a remembered
+27 looks like a near miss rather than a scope error. The scope is now derived from the package directory of each
+declared target, and the trap is named in the code comment.
+
 ## Files
 
 | file | what it is |
@@ -107,3 +142,4 @@ finding, not a blank.
 | [`census.py`](census.py) | the generator; `EXPECTED_PER_FILE` is the pinned table — if the tree disagrees, **the tree is reported**, and changing the table is a deliberate act that must be justified in a commit message |
 | [`census.json`](census.json) | the pinned fixture: 134 entries with name, type, default, min/max, level, description, the `.cfg` it came from and which generator added it |
 | [`check_drift.py`](check_drift.py) | live-vs-fixture diff: missing, extra, type drift, value drift, plus default-vs-set provenance |
+| [`plain_reads.py`](plain_reads.py) | counts the parameters the layers read **without** a `.cfg`, and asserts 17 + 10 = 27; prints the read forms its pattern would miss |

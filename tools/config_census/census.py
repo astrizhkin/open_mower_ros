@@ -252,8 +252,11 @@ def main():
                 "statement": "This is a FLOOR, not a count of the configuration surface. "
                              "It pins the dynamic_reconfigure surface only.",
                 "undercounted": "packages that mix a reconfigure server with plain nh.param "
-                                "reads are undercounted; the two navigation layers have 27 "
-                                "parameters, not 17",
+                                "reads are undercounted. For the two navigation layers this is "
+                                "MEASURED, not asserted: 17 (.cfg) + 10 (plain nh.param reads) "
+                                "= 27 per-layer parameter slots, produced by "
+                                "`python3 tools/config_census/plain_reads.py --expect`. See "
+                                "plain_reads.py for what that pattern would miss.",
                 "invisible": "packages with no .cfg at all are not represented here",
                 "invisible_packages": NO_CFG_PACKAGES,
                 "no_spawner": "no dynamic_reconfigure spawner exists anywhere in the launch "
@@ -265,6 +268,21 @@ def main():
                               "and open_mower/launch/uss_slowdown_sim.launch:106 (arg, default "
                               "False); a fourth is commented out at "
                               "mower_simulation/launch/_mower_simulation.launch:12.",
+            },
+            "plain_reads_measured": {
+                "navigation_layers_per_layer_slots": 27,
+                "cfg_half": 17,
+                "plain_read_half": 10,
+                "unique_plain_read_names": 6,
+                "command": "python3 tools/config_census/plain_reads.py --expect",
+                "provenance": "MEASURED, not asserted. Pinned by hand-reading both "
+                              "onInitialize() bodies end to end, then machine-checked. "
+                              "27 counts PER-LAYER SLOTS, not unique names: ns, topics, "
+                              "debug_publisher and transform_tolerance_ are read by both "
+                              "layers, so the unique-name figure across the two packages is "
+                              "22, not 27. Quoting 27 as a count of distinct parameters "
+                              "would be wrong.",
+                "added_by": "task-105, 2026-12-02",
             },
             "classification_column": {
                 "writer_reader_both": None,

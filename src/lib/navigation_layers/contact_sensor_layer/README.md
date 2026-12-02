@@ -96,6 +96,11 @@ The `dynamic_reconfigure` server is created on the node handle `"~/" + name_`
 **Four more that are *not* in the `.cfg`** and are read once at `onInitialize` with `nh.param` — they cannot be
 changed at runtime, and they do not appear in `rqt_reconfigure`:
 
+**This count is measured, not asserted.** `python3 ../../../../tools/config_census/plain_reads.py --expect` prints
+these four with their line numbers, adds the 3 in the `.cfg`, and asserts **17 + 10 = 27** across this layer and
+`range_sensor_layer`. All four — `ns`, `topics`, `debug_publisher`, `transform_tolerance_` — are read by both
+layers, which is why 27 is a count of per-layer slots and 22 is the count of distinct names.
+
 | parameter | default | shipped | notes |
 |---|---|---|---|
 | `topics` | hard-coded list containing `/bumper`, built from an **inline XML string** ([`:45-48`](src/contact_sensor_layer.cpp#L45)) | `["/mower/bumper"]` ([`costmap_common_params.yaml:26`](../../../open_mower/params/costmap_common_params.yaml#L26)) | a list of strings; each is subscribed with queue 100 ([`:85`](src/contact_sensor_layer.cpp#L85)) |

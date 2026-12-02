@@ -146,6 +146,12 @@ different, from [`uss_costmap_params.yaml:39-74`](../../../open_mower/params/uss
 
 **Six that are not in the `.cfg`** — read once at `onInitialize`, invisible to `rqt_reconfigure`:
 
+**This count is measured, not asserted.** `python3 ../../../../tools/config_census/plain_reads.py --expect`
+prints these six with their line numbers, adds the 14 in the `.cfg`, and asserts **17 + 10 = 27** across this layer
+and `contact_sensor_layer`. It also prints the read forms its pattern would miss, and exits 1 if any count moves.
+Note that 27 counts **per-layer slots**: `ns`, `topics`, `debug_publisher` and `transform_tolerance_` are read by
+both layers, so the number of *distinct names* across the two packages is 22, not 27.
+
 | parameter | default | shipped |
 |---|---|---|
 | `topics` | hard-coded list containing `/sonar`, built from an **inline XML string** ([`:46-49`](src/range_sensor_layer.cpp#L46)) | `["/mower/uss"]` |
