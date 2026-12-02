@@ -15,15 +15,22 @@ import xml.dom.minidom
 
 root = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 bad = 0
+examined = 0
 for dirpath, dirnames, filenames in os.walk(root):
     dirnames[:] = [d for d in dirnames if d not in (".git", "build", "install", "log")]
     if "package.xml" not in filenames:
         continue
     p = os.path.join(dirpath, "package.xml")
+    examined += 1
     try:
         xml.dom.minidom.parse(p)
     except Exception as exc:
         bad += 1
         print("MANIFEST INVALID  %s\n    %s" % (p, exc))
-print("manifests checked, %d invalid" % bad)
+print("manifests examined: %d, invalid: %d" % (examined, bad))
+if examined == 0:
+    # Third time this week a tool passed having looked at nothing. A check that examined
+    # zero files has not checked anything, and it must not be able to report success.
+    print("CHECK ERROR: no package.xml found under %s — refusing to report a result" % root)
+    sys.exit(2)
 sys.exit(1 if bad else 0)

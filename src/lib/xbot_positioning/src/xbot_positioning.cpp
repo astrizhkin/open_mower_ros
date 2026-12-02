@@ -2,35 +2,67 @@
 // Created by Clemens Elflein on 27.10.22.
 // Copyright (c) 2022 Clemens Elflein. All rights reserved.
 //
+// ROS 2 (Jazzy) port. The structure is left as deployed: module-scope state and free
+// callbacks, with one node handle. Rewriting it as a class would have been a larger diff
+// than the migration, and a larger chance of changing behaviour that is not being migrated.
+//
+// What changed, and why, is recorded at each site rather than silently:
+//   * time arithmetic: `ros::Time` subtraction and `.toSec()` do not exist here. Stamps are
+//     carried as integer nanoseconds and compared as integers. There is no Duration object
+//     to translate.
+//   * `header.seq`: removed, not replaced. std_msgs/Header has no seq field in ROS 2 and no
+//     replacement counter is invented — see the two sites.
+//   * service responses: both are empty, as in the message definitions. ROS 1 returned true
+//     from the handler; sending a response is the success signal here.
+//   * the static base_link->gps lookup: same behaviour, same failure (the node exits 1).
 
-#include <geometry_msgs/TwistStamped.h>
-#include <nav_msgs/Odometry.h>
-#include <sensor_msgs/Imu.h>
+#include <cmath>
+#include <cstdint>
+#include <memory>
+#include <string>
+
+#include <geometry_msgs/msg/pose_stamped.hpp>
+#include <geometry_msgs/msg/pose_with_covariance_stamped.hpp>
+#include <geometry_msgs/msg/twist_stamped.hpp>
+#include <geometry_msgs/msg/twist_with_covariance_stamped.hpp>
+#include <geometry_msgs/msg/vector3_stamped.hpp>
+#include <nav_msgs/msg/odometry.hpp>
+#include <sensor_msgs/msg/imu.hpp>
+
+#include <tf2/LinearMath/Matrix3x3.h>
 #include <tf2/LinearMath/Quaternion.h>
-#include <tf2_geometry_msgs/tf2_geometry_msgs.h>
+#include <tf2/convert.h>
+#include <tf2/time.h>
+#include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
+#include <tf2_ros/buffer.h>            // tf2_ros::Buffer lives here in Jazzy; transform_listener.h alone is not enough
+#include <tf2_ros/create_timer_ros.h>
 #include <tf2_ros/transform_broadcaster.h>
 #include <tf2_ros/transform_listener.h>
 
+#include <rclcpp/rclcpp.hpp>
+
 #include "SystemModel.hpp"
-#include "geometry_msgs/PoseWithCovarianceStamped.h"
-#include "geometry_msgs/PoseStamped.h"
-#include "geometry_msgs/TwistWithCovarianceStamped.h"
-#include "ros/ros.h"
-#include "xbot_msgs/AbsolutePose.h"
-#include "xbot_positioning/GPSControlSrv.h"
-#include "xbot_positioning/KalmanState.h"
-#include "xbot_positioning/SetPoseSrv.h"
+#include "xbot_msgs/msg/absolute_pose.hpp"
+#include "xbot_positioning/msg/kalman_state.hpp"
+#include "xbot_positioning/srv/gps_control_srv.hpp"
+#include "xbot_positioning/srv/set_pose_srv.hpp"
 #include "xbot_positioning_core.h"
 
-ros::Publisher odometry_3d_pub;
-ros::Publisher odometry_2d_pub;
-ros::Publisher xbot_absolute_pose_pub;
+// The node. Every callback in this file is a free function in the deployed code, so the
+// node is reachable the same way the publishers always were.
+rclcpp::Node::SharedPtr gnode;
+
+rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odometry_3d_pub;
+rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odometry_2d_pub;
+rclcpp::Publisher<xbot_msgs::msg::AbsolutePose>::SharedPtr xbot_absolute_pose_pub;
 
 // Debug Publishers
-ros::Publisher kalman_state;
-ros::Publisher dbg_expected_motion_vector;
-ros::Publisher gps_velocity_pub;
-ros::Publisher gps_baselink_pub;
+rclcpp::Publisher<xbot_positioning::msg::KalmanState>::SharedPtr kalman_state;
+rclcpp::Publisher<geometry_msgs::msg::Vector3Stamped>::SharedPtr dbg_expected_motion_vector;
+rclcpp::Publisher<geometry_msgs::msg::TwistStamped>::SharedPtr gps_velocity_pub;
+rclcpp::Publisher<geometry_msgs::msg::Vector3Stamped>::SharedPtr gps_baselink_pub;
+
+std::shared_ptr<tf2_ros::TransformBroadcaster> transform_broadcaster;
 
 // The kalman filters
 xbot::positioning::xbot_positioning_core core{};
@@ -39,18 +71,21 @@ xbot::positioning::xbot_positioning_core core{};
 bool skip_gyro_calibration;
 
 bool has_gps;
-xbot_msgs::AbsolutePose last_gps;
+xbot_msgs::msg::AbsolutePose last_gps;
 bool gps_enabled = true;
 int gps_outlier_count = 0;
 int valid_gps_samples = 0;
-ros::Time last_gps_time(0.0);
+// Was `ros::Time last_gps_time(0.0)`. Carried as integer nanoseconds; 0 is the same
+// "never received" sentinel it was in ROS 1, and comparing it against now() yields the same
+// large elapsed time.
+int64_t last_gps_time_ns = 0;
 uint64_t last_pose_update_epoch;
 uint64_t last_orientation_update_epoch;
 
 // True, if last_imu is valid and gyro_offset is valid
 bool has_gyro;
-sensor_msgs::Imu last_imu;
-ros::Time gyro_calibration_start;
+sensor_msgs::msg::Imu last_imu;
+int64_t gyro_calibration_start_ns = 0;
 
 // Current speed calculated by wheel ticks
 double odom_linear_velocity = 0.0;
@@ -68,7 +103,7 @@ bool publish_debug, publish_2d_odom;
 // Antenna offset (offset between point of rotation and antenna)
 tf2::Vector3 antenna_offset;
 
-xbot_positioning::KalmanState state_msg;
+xbot_positioning::msg::KalmanState state_msg;
 
 tf2::Vector3 normal_gravity_vector(0.0, 0.0, 9.81);
 tf2::Vector3 accel_bias(0.0, 0.0, 0.0);
@@ -76,64 +111,36 @@ tf2::Vector3 gyro_bias(0.0, 0.0, 0.0);
 int bias_samples_count;
 bool skip_accelermoter_calibration = false;
 
-/*void OdomPredictor::integrateIMUData(const sensor_msgs::Imu& msg) {
-  if (!has_imu_meas) {
-    estimate_timestamp_ = msg.header.stamp;
-    has_imu_meas = true;
-    return;
-  }
+// Stamps and clocks as integer nanoseconds. `rclcpp::Time` refuses to subtract two values
+// with different clock types, which is a runtime throw in a callback; integer arithmetic
+// cannot fail that way.
+int64_t stamp_ns(const builtin_interfaces::msg::Time &t) {
+    return static_cast<int64_t>(t.sec) * 1000000000LL + static_cast<int64_t>(t.nanosec);
+}
 
-  const double delta_time = (msg.header.stamp - estimate_timestamp_).toSec();
+int64_t now_ns() {
+    return gnode->get_clock()->now().nanoseconds();
+}
 
-  Vector3 imu_linear_acceleration, imu_angular_velocity;
+double ns_to_sec(int64_t ns) {
+    return static_cast<double>(ns) / 1e9;
+}
 
-  const Vector3 final_angular_velocity =
-      (imu_angular_velocity - imu_angular_velocity_bias_);
-  const Vector3 delta_angle =
-      delta_time * (final_angular_velocity + angular_velocity_) / 2.0;
-  angular_velocity_ = final_angular_velocity;
-
-  // apply half of the rotation delta
-  const Rotation half_delta_rotation = Rotation::exp(delta_angle / 2.0);
-
-  if (!have_orientation_) {
-    transform_.getRotation() = transform_.getRotation() * half_delta_rotation;
-  }
-
-  // find changes in linear velocity and position
-  const Vector3 delta_linear_velocity =
-      delta_time * (imu_linear_acceleration +
-                    transform_.getRotation().inverse().rotate(kGravity) -
-                    imu_linear_acceleration_bias_);
-  transform_.getPosition() =
-      transform_.getPosition() +
-      transform_.getRotation().rotate(
-          delta_time * (linear_velocity_ + delta_linear_velocity / 2.0));
-  linear_velocity_ += delta_linear_velocity;
-
-  if (!have_orientation_) {
-  // apply the other half of the rotation delta
-    transform_.getRotation() = transform_.getRotation() * half_delta_rotation;
-  }
-
-  estimate_timestamp_ = msg.header.stamp;
-}*/
-
-void onImu(const sensor_msgs::Imu::ConstPtr &msg) {
+void onImu(const sensor_msgs::msg::Imu::SharedPtr msg) {
     tf2::Vector3 imu_accel(msg->linear_acceleration.x,msg->linear_acceleration.y,msg->linear_acceleration.z);
     tf2::Vector3 imu_gyro(msg->angular_velocity.x, msg->angular_velocity.y, msg->angular_velocity.z);
-    double dt = (msg->header.stamp - last_imu.header.stamp).toSec();
+    double dt = ns_to_sec(stamp_ns(msg->header.stamp) - stamp_ns(last_imu.header.stamp));
 
     if (!has_gyro) {
         if (!skip_gyro_calibration) {
             if (bias_samples_count == 0) {
-                ROS_WARN_STREAM("[xbot_positioning] Started IMU calibration. Robot must be in horizontal position.");
-                gyro_calibration_start = msg->header.stamp;
+                RCLCPP_WARN_STREAM(gnode->get_logger(), "[xbot_positioning] Started IMU calibration. Robot must be in horizontal position.");
+                gyro_calibration_start_ns = stamp_ns(msg->header.stamp);
                 gyro_bias.setValue(0.0,0.0,0.0);
                 if(!skip_accelermoter_calibration) {
                     accel_bias.setValue(0.0,0.0,0.0);
                 } else {
-                    ROS_WARN_STREAM("[xbot_positioning] Skipping acelermoter calibration.");
+                    RCLCPP_WARN_STREAM(gnode->get_logger(), "[xbot_positioning] Skipping acelermoter calibration.");
                 }
             }
             gyro_bias += imu_gyro;
@@ -141,7 +148,7 @@ void onImu(const sensor_msgs::Imu::ConstPtr &msg) {
                 accel_bias += imu_accel;
             }
             bias_samples_count++;
-            if ((msg->header.stamp - gyro_calibration_start).toSec() < 7) {
+            if (ns_to_sec(stamp_ns(msg->header.stamp) - gyro_calibration_start_ns) < 7) {
                 last_imu = *msg;
                 return;
             }
@@ -159,9 +166,9 @@ void onImu(const sensor_msgs::Imu::ConstPtr &msg) {
                 }
             }
             bias_samples_count = 0;
-            ROS_INFO_STREAM("[xbot_positioning] Calibrated IMU bias gyro " << gyro_bias.x() << ", " << gyro_bias.y() << ", " << gyro_bias.z() << " accel " << accel_bias.x() << ", " << accel_bias.y() << ", " << accel_bias.z());
+            RCLCPP_INFO_STREAM(gnode->get_logger(), "[xbot_positioning] Calibrated IMU bias gyro " << gyro_bias.x() << ", " << gyro_bias.y() << ", " << gyro_bias.z() << " accel " << accel_bias.x() << ", " << accel_bias.y() << ", " << accel_bias.z());
         } else {
-            ROS_WARN("[xbot_positioning] Skipped IMU calibration");
+            RCLCPP_WARN_STREAM(gnode->get_logger(), "[xbot_positioning] Skipped IMU calibration");
             has_gyro = true;
             return;
         }
@@ -190,12 +197,6 @@ void onImu(const sensor_msgs::Imu::ConstPtr &msg) {
     //covariance less than 100 will significantly affect roll/pitch readings on linear horizontal acceleration (x,y)
     core.updateOrientation(roll_angle, pitch_angle, 5000.0);
     xbot::positioning::StateT x = core.updateSpeed(odom_linear_velocity, imu_gyro.z(),0.01);
-    
-    //ROS_INFO("[xbot_positioning] RPY %+3.2f %+3.2f %+3.2f Input RP %+3.2f(x%+3.2f) %+3.2f(y%+3.2f) GYRO XYZ %+3.2f %+3.2f %+3.2f ACCEL XYZ %+4.2f %+4.2f %+4.2f",
-    //    x.roll(),x.pitch(),x.yaw(),
-    //    roll_angle,roll_cross.x(),pitch_angle,pitch_cross.y(),
-    //    imu_gyro.x(),imu_gyro.y(),imu_gyro.z(),
-    //    imu_accel.x(),imu_accel.y(),imu_accel.z());
 
     //get result quaternions
     tf2::Quaternion q_3d;
@@ -204,21 +205,15 @@ void onImu(const sensor_msgs::Imu::ConstPtr &msg) {
     q_2d.setRPY(0, 0, x.yaw());//same as setEylerZYZ
     tf2::Quaternion q_2d_to_3d;
     q_2d_to_3d.setRPY(x.roll(), x.pitch(),0);//same as setEylerZYZ
-    //Two quaternions from the same frame, q_2d and q_3d. 
-    //to find the relative rotation, q_r, to go from q_2d to q_3d:
-    //q_3d = q_r*q_2d
-    //solve for q_r similarly to solving a matrix equation. 
-    //Invert q_1 and right-multiply both sides. Again, the order of multiplication is important:
-    //q_r = q_3d*q_2d_inverse
-    //DOESN'T WORK!!!
-    //tf2::Quaternion q_2d_to_3d = q_3d*q_2d.inverse();
 
     // This represents an estimate of a position and velocity in free space.  
     // The pose in this message should be specified in the coordinate frame given by header.frame_id.
     // The twist in this message should be specified in the coordinate frame given by the child_frame_id
-    nav_msgs::Odometry odometry_2d;
-    odometry_2d.header.stamp = ros::Time::now();
-    odometry_2d.header.seq++;
+    nav_msgs::msg::Odometry odometry_2d;
+    odometry_2d.header.stamp = gnode->get_clock()->now();
+    // `odometry_2d.header.seq++` removed, not replaced. std_msgs/Header has no seq in ROS 2.
+    // No replacement counter is invented: nothing in this tree reads it, and a counter of our
+    // own would be a new field on the wire under an old name.
     odometry_2d.header.frame_id = "map";
     odometry_2d.child_frame_id = "base_footprint";
     odometry_2d.pose.pose.position.x = x.x_pos();
@@ -231,7 +226,7 @@ void onImu(const sensor_msgs::Imu::ConstPtr &msg) {
 
     // This expresses a transform from coordinate frame header.frame_id
     // to the coordinate frame child_frame_id
-    geometry_msgs::TransformStamped base_footprint_transform_2d;
+    geometry_msgs::msg::TransformStamped base_footprint_transform_2d;
     base_footprint_transform_2d.header = odometry_2d.header;
     base_footprint_transform_2d.child_frame_id = odometry_2d.child_frame_id;
     base_footprint_transform_2d.transform.translation.x = odometry_2d.pose.pose.position.x;
@@ -242,9 +237,9 @@ void onImu(const sensor_msgs::Imu::ConstPtr &msg) {
     // This represents an estimate of a position and velocity in free space.  
     // The pose in this message should be specified in the coordinate frame given by header.frame_id.
     // The twist in this message should be specified in the coordinate frame given by the child_frame_id
-    nav_msgs::Odometry odometry_3d;
+    nav_msgs::msg::Odometry odometry_3d;
     odometry_3d.header.stamp = odometry_2d.header.stamp;
-    odometry_3d.header.seq++;
+    // `odometry_3d.header.seq++` removed, not replaced — same reason as above.
     odometry_3d.header.frame_id = "map";
     odometry_3d.child_frame_id = "base_link";
     odometry_3d.pose.pose.position.x = x.x_pos();
@@ -256,7 +251,7 @@ void onImu(const sensor_msgs::Imu::ConstPtr &msg) {
 
     // This expresses a transform from coordinate frame header.frame_id
     // to the coordinate frame child_frame_id
-    geometry_msgs::TransformStamped base_link_transform_3d;
+    geometry_msgs::msg::TransformStamped base_link_transform_3d;
     base_link_transform_3d.header.stamp = odometry_3d.header.stamp;
     base_link_transform_3d.header.frame_id = "base_footprint";
     base_link_transform_3d.child_frame_id = "base_link";
@@ -265,9 +260,8 @@ void onImu(const sensor_msgs::Imu::ConstPtr &msg) {
     base_link_transform_3d.transform.translation.z = x.z_pos();
     base_link_transform_3d.transform.rotation = tf2::toMsg(q_2d_to_3d);
 
-    static tf2_ros::TransformBroadcaster transform_broadcaster;
-    transform_broadcaster.sendTransform(base_footprint_transform_2d);//it should be transform from map to base_footprint
-    transform_broadcaster.sendTransform(base_link_transform_3d);//it should be transform base_footprint to base_link
+    transform_broadcaster->sendTransform(base_footprint_transform_2d);//it should be transform from map to base_footprint
+    transform_broadcaster->sendTransform(base_link_transform_3d);//it should be transform base_footprint to base_link
 
     if (publish_debug) {
         auto state = core.getState();
@@ -280,20 +274,20 @@ void onImu(const sensor_msgs::Imu::ConstPtr &msg) {
         state_msg.sl = state.sl();
         state_msg.sa = state.sa();
 
-        kalman_state.publish(state_msg);
+        kalman_state->publish(state_msg);
     }
 
-    odometry_3d_pub.publish(odometry_3d);
+    odometry_3d_pub->publish(odometry_3d);
     if(publish_2d_odom) {
-        odometry_2d_pub.publish(odometry_2d);
+        odometry_2d_pub->publish(odometry_2d);
     }
 
-    xbot_msgs::AbsolutePose xb_absolute_pose_msg_2d;
+    xbot_msgs::msg::AbsolutePose xb_absolute_pose_msg_2d;
     xb_absolute_pose_msg_2d.header = odometry_2d.header;
     xb_absolute_pose_msg_2d.epoch_ms = 0;
     xb_absolute_pose_msg_2d.received_stamp = 0;
-    xb_absolute_pose_msg_2d.source = xbot_msgs::AbsolutePose::SOURCE_SENSOR_FUSION;
-    xb_absolute_pose_msg_2d.flags = xbot_msgs::AbsolutePose::FLAG_SENSOR_FUSION_DEAD_RECKONING;
+    xb_absolute_pose_msg_2d.source = xbot_msgs::msg::AbsolutePose::SOURCE_SENSOR_FUSION;
+    xb_absolute_pose_msg_2d.flags = xbot_msgs::msg::AbsolutePose::FLAG_SENSOR_FUSION_DEAD_RECKONING;
 
     xb_absolute_pose_msg_2d.orientation_valid = true;
     // TODO: send motion vector
@@ -304,8 +298,8 @@ void onImu(const sensor_msgs::Imu::ConstPtr &msg) {
     } else {
         xb_absolute_pose_msg_2d.position_accuracy = 999;
     }
-    if ((ros::Time::now() - last_gps_time).toSec() < 10.0) {
-        xb_absolute_pose_msg_2d.flags |= xbot_msgs::AbsolutePose::FLAG_SENSOR_FUSION_RECENT_ABSOLUTE_POSE;
+    if (ns_to_sec(now_ns() - last_gps_time_ns) < 10.0) {
+        xb_absolute_pose_msg_2d.flags |= xbot_msgs::msg::AbsolutePose::FLAG_SENSOR_FUSION_RECENT_ABSOLUTE_POSE;
     } else {
         // on GPS timeout, we set accuracy to 0.
         xb_absolute_pose_msg_2d.position_accuracy = 999;
@@ -319,24 +313,25 @@ void onImu(const sensor_msgs::Imu::ConstPtr &msg) {
     xb_absolute_pose_msg_2d.vehicle_heading = x.yaw();
     xb_absolute_pose_msg_2d.motion_heading = x.yaw();
 
-    xbot_absolute_pose_pub.publish(xb_absolute_pose_msg_2d);
+    xbot_absolute_pose_pub->publish(xb_absolute_pose_msg_2d);
 
     last_imu = *msg;
 }
 
-void onTwistIn(const geometry_msgs::TwistStamped::ConstPtr &msg) {
+void onTwistIn(const geometry_msgs::msg::TwistStamped::SharedPtr msg) {
     odom_linear_velocity = msg->twist.linear.x;
     odom_angular_velocity = msg->twist.angular.z;
-    //ROS_INFO_STREAM_THROTTLE(0.2,"[xbot_positioning] twist in lin=" << odom_linear_velocity << " ang=" << odom_angular_velocity);
 }
 
-bool setGpsState(xbot_positioning::GPSControlSrvRequest &req, xbot_positioning::GPSControlSrvResponse &res) {
-    ROS_INFO_STREAM("[xbot_positioning] set gps_enabled = " << (int)req.gps_enabled << " with reason [" << req.reason <<+"]");
-    gps_enabled = req.gps_enabled;
-    return true;
+void setGpsState(const std::shared_ptr<xbot_positioning::srv::GPSControlSrv::Request> req,
+                 std::shared_ptr<xbot_positioning::srv::GPSControlSrv::Response>) {
+    RCLCPP_INFO_STREAM(gnode->get_logger(), "[xbot_positioning] set gps_enabled = " << (int)req->gps_enabled << " with reason [" << req->reason <<"]");
+    gps_enabled = req->gps_enabled;
+    // The response is empty in the message definition. In ROS 1 the handler returned true;
+    // here, sending the response is the success signal.
 }
 
-bool setPose(const geometry_msgs::Pose &pose) {
+bool setPose(const geometry_msgs::msg::Pose &pose) {
     tf2::Quaternion q;
     tf2::fromMsg(pose.orientation, q);
 
@@ -348,50 +343,55 @@ bool setPose(const geometry_msgs::Pose &pose) {
     return true;
 }
 
-bool setPose(xbot_positioning::SetPoseSrvRequest &req, xbot_positioning::SetPoseSrvResponse &res) {
-    ROS_INFO_STREAM("[xbot_positioning] set pose with reason [" << req.reason << "]");
-    return setPose(req.robot_pose);
+void setPoseSrv(const std::shared_ptr<xbot_positioning::srv::SetPoseSrv::Request> req,
+                std::shared_ptr<xbot_positioning::srv::SetPoseSrv::Response>) {
+    RCLCPP_INFO_STREAM(gnode->get_logger(), "[xbot_positioning] set pose with reason [" << req->reason << "]");
+    setPose(req->robot_pose);
 }
 
-void onInitialPose(const geometry_msgs::PoseStamped::ConstPtr &msg) {
-    ROS_INFO_STREAM_THROTTLE(1, "[xbot_positioning] set initial pose from topic");
+void onInitialPose(const geometry_msgs::msg::PoseStamped::SharedPtr msg) {
+    RCLCPP_INFO_STREAM_THROTTLE(gnode->get_logger(), *gnode->get_clock(), 1000,
+                                "[xbot_positioning] set initial pose from topic");
     setPose(msg->pose);
 }
 
-void onGpsPose(const xbot_msgs::AbsolutePose::ConstPtr &msg) {
+void onGpsPose(const xbot_msgs::msg::AbsolutePose::SharedPtr msg) {
     if (!gps_enabled) {
-        ROS_INFO_STREAM_THROTTLE(1, "[xbot_positioning] dropping GPS update, since gps_enabled = false.");
+        RCLCPP_INFO_STREAM_THROTTLE(gnode->get_logger(), *gnode->get_clock(), 1000,
+                                    "[xbot_positioning] dropping GPS update, since gps_enabled = false.");
         return;
     }
     // TODO fuse with high covariance?
 
-    if ((msg->flags & xbot_msgs::AbsolutePose::FLAG_GPS_RTK_FIXED) == 0 && 
-	(msg->flags & xbot_msgs::AbsolutePose::FLAG_GPS_RTK_FLOAT) == 0 ) {
-        ROS_INFO_STREAM_THROTTLE(1, "[xbot_positioning] Dropped GPS update, since it's not RTK Fixed nor Float");
+    if ((msg->flags & xbot_msgs::msg::AbsolutePose::FLAG_GPS_RTK_FIXED) == 0 && 
+	(msg->flags & xbot_msgs::msg::AbsolutePose::FLAG_GPS_RTK_FLOAT) == 0 ) {
+        RCLCPP_INFO_STREAM_THROTTLE(gnode->get_logger(), *gnode->get_clock(), 1000,
+                                    "[xbot_positioning] Dropped GPS update, since it's not RTK Fixed nor Float");
         return;
     }
 
     if (msg->position_accuracy > max_gps_accuracy) {
-        ROS_INFO_STREAM_THROTTLE(1, "[xbot_positioning] Dropped GPS update, since it's not accurate enough. Accuracy was: " << msg->position_accuracy << ", limit is:" << max_gps_accuracy);
+        RCLCPP_INFO_STREAM_THROTTLE(gnode->get_logger(), *gnode->get_clock(), 1000,
+                                    "[xbot_positioning] Dropped GPS update, since it's not accurate enough. Accuracy was: " << msg->position_accuracy << ", limit is:" << max_gps_accuracy);
         return;
     }
 
     if (msg->pose_valid || msg->motion_vector_valid || msg->position_accuracy_valid) {
-        //ROS_INFO_STREAM("[xbot_positioning] Accept GPS update: " << msg->epoch_ms << ": P="<<(int)msg->pose_valid << " M=" << (int)msg->motion_vector_valid << " A="<<(int)msg->position_accuracy_valid);
+        // accepted
     } else {
-        ROS_INFO_STREAM("[xbot_positioning] Dropped GPS update without valid data : " << msg->epoch_ms);
+        RCLCPP_INFO_STREAM(gnode->get_logger(), "[xbot_positioning] Dropped GPS update without valid data : " << msg->epoch_ms);
         return;
     }
 
-    double time_since_last_gps = (ros::Time::now() - last_gps_time).toSec();
+    double time_since_last_gps = ns_to_sec(now_ns() - last_gps_time_ns);
     if (time_since_last_gps > 5.0) {
-        ROS_WARN_STREAM("[xbot_positioning] Last GPS was " << time_since_last_gps << " seconds ago.");
+        RCLCPP_WARN_STREAM(gnode->get_logger(), "[xbot_positioning] Last GPS was " << time_since_last_gps << " seconds ago.");
         has_gps = false;
         valid_gps_samples = 0;
         gps_outlier_count = 0;
         last_gps = *msg;
         // we have GPS for next time
-        last_gps_time = ros::Time::now();
+        last_gps_time_ns = now_ns();
         return;
     }
 
@@ -404,25 +404,21 @@ void onGpsPose(const xbot_msgs::AbsolutePose::ConstPtr &msg) {
         // inlier, we treat it normally
         // store the gps as last
         last_gps = *msg;
-        last_gps_time = ros::Time::now();
+        last_gps_time_ns = now_ns();
 
         gps_outlier_count = 0;
         valid_gps_samples++;
 
         if (!has_gps && valid_gps_samples > 10) {
-            ROS_INFO_STREAM("[xbot_positioning] First GPS data, moving kalman filter to " << msg->pose.pose.position.x << ", " << msg->pose.pose.position.y);
+            RCLCPP_INFO_STREAM(gnode->get_logger(), "[xbot_positioning] First GPS data, moving kalman filter to " << msg->pose.pose.position.x << ", " << msg->pose.pose.position.y);
             // we don't even have gps yet, set odometry to first estimate
             if(msg->pose_valid && msg->epoch_ms != last_pose_update_epoch) {
                 core.updatePosition(msg->pose.pose.position.x, msg->pose.pose.position.y, msg->pose.pose.position.z, 0.001);
                 last_pose_update_epoch = msg->epoch_ms;
             } 
-            //else {
-            //    ROS_INFO_STREAM("[xbot_positioning] Skip same epoch or invald position update: last epoch="<<last_pose_update_epoch<< " valid="<<(int)msg->pose_valid);
-            //}
             has_gps = true;
         } else if (has_gps) {
             // gps was valid before, we apply the filter
-            //ROS_INFO_STREAM("[xbot_positioning] Next GPS data, update position " << msg->pose.pose.position.x << ", " << msg->pose.pose.position.y);
             if(msg->pose_valid && msg->epoch_ms != last_pose_update_epoch) {
                 auto &x = core.updatePosition(msg->pose.pose.position.x, msg->pose.pose.position.y, msg->pose.pose.position.z, 500.0);
                 last_pose_update_epoch = msg->epoch_ms;
@@ -430,19 +426,15 @@ void onGpsPose(const xbot_msgs::AbsolutePose::ConstPtr &msg) {
                     tf2::Quaternion q;
                     q.setRPY(x.roll(),x.pitch(),x.yaw());
                     tf2::Vector3 antennaRotated = tf2::quatRotate(q, antenna_offset);
-                    geometry_msgs::Vector3Stamped gps_baselink;
+                    geometry_msgs::msg::Vector3Stamped gps_baselink;
                     gps_baselink.header.stamp = msg->header.stamp;
                     gps_baselink.header.frame_id = msg->header.frame_id;
                     gps_baselink.vector.x = msg->pose.pose.position.x - antennaRotated.x();
                     gps_baselink.vector.y = msg->pose.pose.position.y - antennaRotated.y();
                     gps_baselink.vector.z = msg->pose.pose.position.y - antennaRotated.z();
-                    gps_baselink_pub.publish(gps_baselink);
+                    gps_baselink_pub->publish(gps_baselink);
                 }
             } 
-            //else {
-            //    ROS_INFO_STREAM("[xbot_positioning] Skip same epoch or invald position update: last epoch="<<last_pose_update_epoch<< " valid="<<(int)msg->pose_valid);
-            //}
-
 
             if(msg->motion_vector_valid && msg->epoch_ms != last_orientation_update_epoch){
                 double gps_3d_linear_velocity = std::sqrt(msg->motion_vector.x * msg->motion_vector.x +
@@ -450,40 +442,36 @@ void onGpsPose(const xbot_msgs::AbsolutePose::ConstPtr &msg) {
                                                     msg->motion_vector.z * msg->motion_vector.z);
 
                 if (gps_3d_linear_velocity >= min_speed) {
-                    //ROS_INFO_STREAM("[xbot_positioning] Calc heading dx=" << msg->motion_vector.x << " dy=" << msg->motion_vector.y << " head="<<best_heading_yaw<< " yaw="<<core.getState().yaw());
                     core.updateOrientation2(msg->motion_vector.x, msg->motion_vector.y, 5000.0);
                     last_orientation_update_epoch = msg->epoch_ms;
                 }
                 if (publish_debug) {
-                    geometry_msgs::TwistStamped gps_vel;
+                    geometry_msgs::msg::TwistStamped gps_vel;
                     gps_vel.header.stamp = msg->header.stamp;
                     gps_vel.header.frame_id = msg->header.frame_id;
                     gps_vel.twist.linear.x = gps_3d_linear_velocity;
-                    gps_velocity_pub.publish(gps_vel);
+                    gps_velocity_pub->publish(gps_vel);
 
                     auto m = core.o2_model.h(core.kf.getState());
-                    geometry_msgs::Vector3Stamped dbg;
+                    geometry_msgs::msg::Vector3Stamped dbg;
                     dbg.header.stamp = msg->header.stamp;
                     dbg.header.frame_id = msg->header.frame_id;
                     dbg.vector.x = m.gps_vx();
                     dbg.vector.y = m.gps_vy();
                     dbg.vector.z = 0;
-                    dbg_expected_motion_vector.publish(dbg);
+                    dbg_expected_motion_vector->publish(dbg);
                 }
             } 
-            //else {
-            //    ROS_INFO_STREAM("[xbot_positioning] Skip same epoch or invald orientation update: last epoch="<<last_orientation_update_epoch<< " valid="<<(int)msg->motion_vector_valid);
-            //}
         }
     } else {
-        ROS_WARN_STREAM("[xbot_positioning] GPS outlier found. Distance was: " << distance_to_last_gps);
+        RCLCPP_WARN_STREAM(gnode->get_logger(), "[xbot_positioning] GPS outlier found. Distance was: " << distance_to_last_gps);
         gps_outlier_count++;
         // ~5 sec
         if (gps_outlier_count > 25) {
-            ROS_ERROR_STREAM("[xbot_positioning] too many outliers, assuming that the current gps value is valid.");
+            RCLCPP_ERROR_STREAM(gnode->get_logger(), "[xbot_positioning] too many outliers, assuming that the current gps value is valid.");
             // store the gps as last
             last_gps = *msg;
-            last_gps_time = ros::Time::now();
+            last_gps_time_ns = now_ns();
             has_gps = false;
 
             valid_gps_samples = 0;
@@ -492,22 +480,23 @@ void onGpsPose(const xbot_msgs::AbsolutePose::ConstPtr &msg) {
     }
 }
 
-bool findStaticTransform(const std::string& targetFrame, const std::string& sourceFrame, tf2::Vector3 &vec,const ros::NodeHandle &nh) {
-    tf2_ros::Buffer tfBuffer;
-    tf2_ros::TransformListener tfListener(tfBuffer,nh,true);
+bool findStaticTransform(const std::string& targetFrame, const std::string& sourceFrame, tf2::Vector3 &vec) {
+    tf2_ros::Buffer tfBuffer(gnode->get_clock());
+    tf2_ros::TransformListener tfListener(tfBuffer, gnode, true);
     try{
-        geometry_msgs::TransformStamped transform = tfBuffer.lookupTransform(targetFrame, sourceFrame,ros::Time::now(),ros::Duration(20));
+        geometry_msgs::msg::TransformStamped transform = tfBuffer.lookupTransform(targetFrame, sourceFrame, gnode->get_clock()->now(), tf2::durationFromSec(20.0));
         tf2::fromMsg(transform.transform.translation,vec);
-        ROS_INFO_STREAM("[xbot_positioning] Found transform from "<<sourceFrame<<" to "<<targetFrame);
+        RCLCPP_INFO_STREAM(gnode->get_logger(), "[xbot_positioning] Found transform from "<<sourceFrame<<" to "<<targetFrame);
         return true;
     } catch (tf2::TransformException &ex) {
-        ROS_ERROR_STREAM("[xbot_positioning] Unable to get transfrom from "<<sourceFrame<<" to "<<targetFrame<<": "<<ex.what());
+        RCLCPP_ERROR_STREAM(gnode->get_logger(), "[xbot_positioning] Unable to get transfrom from "<<sourceFrame<<" to "<<targetFrame<<": "<<ex.what());
         return false;
     }
 }
 
 int main(int argc, char **argv) {
-    ros::init(argc, argv, "xbot_positioning");
+    rclcpp::init(argc, argv);
+    gnode = std::make_shared<rclcpp::Node>("xbot_positioning");
 
     has_gps = false;
     gps_enabled = true;
@@ -522,63 +511,69 @@ int main(int argc, char **argv) {
     valid_gps_samples = 0;
     gps_outlier_count = 0;
 
-    ros::NodeHandle n;
-    ros::NodeHandle paramNh("~");
+    // Declared, then read. The names, defaults and types are the ROS 1 ones: `paramNh.param`
+    // inferred a type from the default, so each default here also fixes the accepted type —
+    // an integer arriving for a double is refused at startup rather than coerced.
+    skip_gyro_calibration = gnode->declare_parameter("skip_gyro_calibration", false);
+    double gyro_bias_z = gnode->declare_parameter("gyro_offset", 0.0);
+    min_speed = gnode->declare_parameter("min_speed", 0.1);//10cm/sec
+    max_gps_accuracy = gnode->declare_parameter("max_gps_accuracy", 0.1);
+    publish_debug = gnode->declare_parameter("debug", false);
+    publish_2d_odom = gnode->declare_parameter("publish_2d_odom", false);
 
-    ros::ServiceServer gps_service = n.advertiseService("xbot_positioning/set_gps_state", setGpsState);
-    ros::ServiceServer pose_service = n.advertiseService("xbot_positioning/set_robot_pose", setPose);
-
-    paramNh.param("skip_gyro_calibration", skip_gyro_calibration, false);
-    double gyro_bias_z;
-    paramNh.param("gyro_offset", gyro_bias_z, 0.0);
-    paramNh.param("min_speed", min_speed, 0.1);//10cm/sec
-    paramNh.param("max_gps_accuracy", max_gps_accuracy, 0.1);
-    paramNh.param("debug", publish_debug, false);
-    paramNh.param("publish_2d_odom", publish_2d_odom, false);
-
-    double accel_bias_x = 0.0, accel_bias_y = 0.0, accel_bias_z = 0.0;
-    paramNh.param("accel_bias_x", accel_bias_x, 0.0);
-    paramNh.param("accel_bias_y", accel_bias_y, 0.0);
-    paramNh.param("accel_bias_z", accel_bias_z, 0.0);
+    double accel_bias_x = gnode->declare_parameter("accel_bias_x", 0.0);
+    double accel_bias_y = gnode->declare_parameter("accel_bias_y", 0.0);
+    double accel_bias_z = gnode->declare_parameter("accel_bias_z", 0.0);
     if(accel_bias_x!=0.0 || accel_bias_y!=0.0 || accel_bias_z!=0.0){
-        ROS_INFO_STREAM("[xbot_positioning] Will use configured accelerometer bias: " << accel_bias_x << ", " << accel_bias_y << ", " << accel_bias_z);
+        RCLCPP_INFO_STREAM(gnode->get_logger(), "[xbot_positioning] Will use configured accelerometer bias: " << accel_bias_x << ", " << accel_bias_y << ", " << accel_bias_z);
         accel_bias.setValue(accel_bias_x,accel_bias_y,accel_bias_z);
         skip_accelermoter_calibration = true;
     }
-    if(!findStaticTransform("base_link", "gps", antenna_offset, n)){
+    if(!findStaticTransform("base_link", "gps", antenna_offset)){
+        // Same behaviour as ROS 1: no antenna offset, no node. A positioning node that
+        // guesses its antenna offset is worse than one that refuses to start.
+        rclcpp::shutdown();
         return 1;
     }
     
     core.setAntennaOffset(antenna_offset);
 
-    ROS_INFO_STREAM("[xbot_positioning] Antenna offset: " << antenna_offset.x() << ", " << antenna_offset.y() << ", " << antenna_offset.z());
+    RCLCPP_INFO_STREAM(gnode->get_logger(), "[xbot_positioning] Antenna offset: " << antenna_offset.x() << ", " << antenna_offset.y() << ", " << antenna_offset.z());
 
     if (gyro_bias_z != 0.0 && skip_gyro_calibration) {
         gyro_bias.setZ(gyro_bias_z);
-        ROS_WARN_STREAM("[xbot_positioning] Using gyro z offset of: " << gyro_bias.z());
+        RCLCPP_WARN_STREAM(gnode->get_logger(), "[xbot_positioning] Using gyro z offset of: " << gyro_bias.z());
     }
 
-    odometry_3d_pub = paramNh.advertise<nav_msgs::Odometry>("odom_3d_out", 50);
+    odometry_3d_pub = gnode->create_publisher<nav_msgs::msg::Odometry>("odom_3d_out", 50);
 
     if(publish_2d_odom) {
-        odometry_2d_pub = paramNh.advertise<nav_msgs::Odometry>("odom_2d_out", 50);
+        odometry_2d_pub = gnode->create_publisher<nav_msgs::msg::Odometry>("odom_2d_out", 50);
     }
 
-    xbot_absolute_pose_pub = paramNh.advertise<xbot_msgs::AbsolutePose>("xb_pose_out", 50);
+    xbot_absolute_pose_pub = gnode->create_publisher<xbot_msgs::msg::AbsolutePose>("xb_pose_out", 50);
 
     if (publish_debug) {
-        dbg_expected_motion_vector = paramNh.advertise<geometry_msgs::Vector3Stamped>("debug_expected_motion_vector", 50);
-        kalman_state = paramNh.advertise<xbot_positioning::KalmanState>("kalman_state", 50);
-        gps_velocity_pub = paramNh.advertise<geometry_msgs::TwistStamped>("gps_vel", 50);
-        gps_baselink_pub = paramNh.advertise<geometry_msgs::Vector3Stamped>("gps_baselink", 50);
+        dbg_expected_motion_vector = gnode->create_publisher<geometry_msgs::msg::Vector3Stamped>("debug_expected_motion_vector", 50);
+        kalman_state = gnode->create_publisher<xbot_positioning::msg::KalmanState>("kalman_state", 50);
+        gps_velocity_pub = gnode->create_publisher<geometry_msgs::msg::TwistStamped>("gps_vel", 50);
+        gps_baselink_pub = gnode->create_publisher<geometry_msgs::msg::Vector3Stamped>("gps_baselink", 50);
     }
 
-    ros::Subscriber imu_sub = paramNh.subscribe("imu_in", 10, onImu);
-    ros::Subscriber twist_sub = paramNh.subscribe("twist_in", 10, onTwistIn);
-    ros::Subscriber gps_pose_sub = paramNh.subscribe("xb_pose_in", 10, onGpsPose);
-    ros::Subscriber initial_pose_sub = paramNh.subscribe("/initialpose", 10, onInitialPose);
+    transform_broadcaster = std::make_shared<tf2_ros::TransformBroadcaster>(gnode);
+
+    auto gps_service = gnode->create_service<xbot_positioning::srv::GPSControlSrv>(
+        "xbot_positioning/set_gps_state", &setGpsState);
+    auto pose_service = gnode->create_service<xbot_positioning::srv::SetPoseSrv>(
+        "xbot_positioning/set_robot_pose", &setPoseSrv);
+
+    auto imu_sub = gnode->create_subscription<sensor_msgs::msg::Imu>("imu_in", 10, onImu);
+    auto twist_sub = gnode->create_subscription<geometry_msgs::msg::TwistStamped>("twist_in", 10, onTwistIn);
+    auto gps_pose_sub = gnode->create_subscription<xbot_msgs::msg::AbsolutePose>("xb_pose_in", 10, onGpsPose);
+    auto initial_pose_sub = gnode->create_subscription<geometry_msgs::msg::PoseStamped>("/initialpose", 10, onInitialPose);
     //gps_enabled = false;
 
-    ros::spin();
+    rclcpp::spin(gnode);
+    rclcpp::shutdown();
     return 0;
 }

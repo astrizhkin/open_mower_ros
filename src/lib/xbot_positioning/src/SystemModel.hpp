@@ -9,7 +9,9 @@
 #include <kalman/LinearizedSystemModel.hpp>
 #include <tf2/LinearMath/Quaternion.h>
 #include <tf2/LinearMath/Matrix3x3.h>
-#include "ros/ros.h"
+// The ros/ros.h include that used to sit here was dead: the only ROS_* references
+// in this file are commented out. Removing it is a port, not a compatibility shim —
+// with it gone the whole EKF core is ROS-agnostic and compiles unchanged under C++17.
 
 
 namespace xbot {
