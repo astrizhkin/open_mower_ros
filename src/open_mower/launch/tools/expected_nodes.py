@@ -62,9 +62,134 @@ def graph_files(launch_dir, entry):
     return sorted(seen)
 
 
+
+# ---------------------------------------------------------------------------
+# Variant evaluation (added 2026-12-02 after the gate had been measured against
+# the union list for a week).
+#
+# The static scan above cannot tell which branch of a conditional launch ran, so
+# its output is a UNION of mutually exclusive graphs: `mower_comms` appears twice
+# (hardware vs simulation, switched by OM_HW_SIMULATION) and `joy_teleop` twice
+# (teleop_twist_joy vs joy_teleop, switched by OM_GAMEPAD). No real graph can
+# satisfy a union of mutually exclusive branches, and a gate measured against one
+# is measuring a graph that cannot exist.
+#
+# `--evaluate` fixes that by asking the launch tree itself: it imports each launch
+# file with the variant's environment set, calls generate_launch_description(), and
+# reads the Node actions that actually came out, following the Python includes the
+# top-level file chose. The result is one pinned list per variant.
+# ---------------------------------------------------------------------------
+
+VARIANTS = {
+    # The two graphs the product can actually start. Names are the ones the
+    # deployment uses; the values are the environment the top-level launch sees.
+    "hardware":   {"OM_HW_SIMULATION": "False"},
+    "simulation": {"OM_HW_SIMULATION": "True"},
+}
+
+
+def _load_launch(path, extra_path):
+    import importlib.util
+    for d in extra_path:
+        sys.path.insert(0, d)
+    spec = importlib.util.spec_from_file_location("launch_under_scan", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _nodes_of(action, out, included, launch_dir):
+    """Walk a launch description and collect Node actions, following Python includes."""
+    from launch.actions import IncludeLaunchDescription
+    from launch_ros.actions import Node as RosNode
+    from launch.utilities import normalize_to_list_of_substitutions
+    from launch.launch_context import LaunchContext
+
+    def render(sub):
+        if sub is None:
+            return ""
+        try:
+            parts = normalize_to_list_of_substitutions(sub)
+        except Exception:
+            return str(sub)
+        ctx = LaunchContext()
+        out_txt = []
+        for part in parts:
+            if isinstance(part, str):
+                out_txt.append(part)
+            else:
+                try:
+                    out_txt.append(str(part.visit(ctx)))
+                except Exception:
+                    out_txt.append("?")
+        return "".join(out_txt)
+
+    for entity in getattr(action, "entities", []):
+        act = getattr(entity, "action", entity)
+        if isinstance(act, RosNode):
+            out.append((render(act.package), render(act.executable), render(act.name),
+                        render(act.namespace) if getattr(act, "namespace", None) else ""))
+        elif isinstance(act, IncludeLaunchDescription):
+            target = None
+            try:
+                src = act.launch_description_source
+                target = src.launch_file_path
+            except Exception:
+                pass
+            if target and target.endswith(".launch.py"):
+                base = os.path.basename(target)
+                found = os.path.join(launch_dir, base)
+                if not os.path.exists(found):
+                    found = os.path.join(launch_dir, "include", base)
+                if os.path.exists(found) and base not in included:
+                    included.add(base)
+                    mod = _load_launch(found, [launch_dir, os.path.dirname(launch_dir)])
+                    _nodes_of(mod.generate_launch_description(), out, included, launch_dir)
+    return out
+
+
+def evaluate_variant(entry, env, launch_dir):
+    os.environ.update(env)
+    mod = _load_launch(entry, [launch_dir, os.path.dirname(launch_dir)])
+    return _nodes_of(mod.generate_launch_description(), [], set(), launch_dir)
+
+
 def main():
-    launch_dir = sys.argv[1] if len(sys.argv) > 1 else "ros2"
-    entry = sys.argv[2] if len(sys.argv) > 2 else "open_mower.launch.py"
+    argv = sys.argv[1:]
+    if "--evaluate" in argv:
+        launch_dir = argv[argv.index("--evaluate") + 1]
+        entry = argv[argv.index("--evaluate") + 2]
+        variant = argv[argv.index("--variant") + 1] if "--variant" in argv else "hardware"
+        if variant not in VARIANTS:
+            print("unknown variant %r (known: %s)" % (variant, ", ".join(sorted(VARIANTS))))
+            return 2
+        env = dict(VARIANTS[variant])
+        env.setdefault("OM_GAMEPAD", "xbox360")
+        env.setdefault("OM_TELEOP_ENABLED", "True")
+        env.setdefault("OM_BODY", "STRIGA")
+        env.setdefault("PARAMS_PATH", os.path.join(os.path.dirname(launch_dir), "params"))
+        rows = evaluate_variant(os.path.join(launch_dir, entry), env, launch_dir)
+        seen, out = set(), []
+        for pkg, exe, name, ns in rows:
+            key = (name, ns, pkg, exe)
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append((name, pkg, exe, ns))
+        print("# Expected nodes for the %s variant of the graph entered at %s." % (variant, entry))
+        print("# Generated by tools/expected_nodes.py --evaluate: the launch tree was executed")
+        print("# with this variant's environment, so mutually exclusive branches are not merged.")
+        print("# name<TAB>package<TAB>executable<TAB>namespace<TAB>publishes(read from code)")
+        for name, pkg, exe, ns in out:
+            print("%s\t%s\t%s\t%s\t%s" % (name, pkg, exe, ns, PUBLISHES.get(name, "")))
+        names = [n for n, _p, _e, _ns in out]
+        dupes = sorted({n for n in names if names.count(n) > 1})
+        print("# distinct node names: %d ; rows: %d ; duplicated names: %s"
+              % (len(set(names)), len(names), dupes or "none"), file=sys.stderr)
+        return 0
+
+    launch_dir = argv[0] if argv else "ros2"
+    entry = argv[1] if len(argv) > 1 else "open_mower.launch.py"
     rows = []
     for path in graph_files(launch_dir, entry):
         text = open(os.path.join(launch_dir, path), encoding="utf-8").read()
@@ -75,9 +200,12 @@ def main():
             rows.append((name, pkg, exe, path, ns.group(1) if ns else ""))
 
     seen = set()
-    entry = sys.argv[2] if len(sys.argv) > 2 else "open_mower.launch.py"
     print("# Expected nodes for the ROS 2 launch graph entered at %s — generated by "
           "tools/expected_nodes.py." % entry)
+    print("# THIS FILE IS A UNION OF MUTUALLY EXCLUSIVE VARIANTS. It is a review aid, not a")
+    print("# gate input: mower_comms appears for both the hardware and the simulation branch,")
+    print("# joy_teleop for both gamepad branches. No single graph satisfies it. Gate runs use")
+    print("# EXPECTED_NODES.<variant>.txt, produced with --evaluate.")
     print("# Files in this graph: %s" % ", ".join(graph_files(launch_dir, entry)))
     print("# name<TAB>package<TAB>executable<TAB>launch file<TAB>publishes(read from code)")
     for name, pkg, exe, path, ns in rows:
