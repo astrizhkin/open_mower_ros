@@ -1,4 +1,6 @@
-<package>
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
     <name>ftc_local_planner</name>
     <version>1.0.1</version>
     <description>A simple FTC Planner implementation</description>
@@ -6,40 +8,55 @@
     <maintainer email="clemens.elflein+ros@gmail.com">Clemens Elflein</maintainer>
     <license>BSD</license>
 
-    <buildtool_depend>catkin</buildtool_depend>
-    <build_depend>cmake_modules</build_depend>
-    <build_depend>costmap_2d</build_depend>
-    <build_depend>dynamic_reconfigure</build_depend>
-    <build_depend>eigen</build_depend>
-    <build_depend>nav_core</build_depend>
-    <build_depend>nav_msgs</build_depend>
-    <build_depend>pluginlib</build_depend>
-    <build_depend>pcl_conversions</build_depend>
-    <build_depend>roscpp</build_depend>
-    <build_depend>tf</build_depend>
-    <build_depend>tf2_geometry_msgs</build_depend>
-    <build_depend>tf2_ros</build_depend>
-    <build_depend>mbf_costmap_core</build_depend>
-    <build_depend>message_runtime</build_depend>
-    <build_depend>std_msgs</build_depend>
-    <build_depend>message_generation</build_depend>
-    <build_depend>tf2_eigen</build_depend>
+    <buildtool_depend>ament_cmake</buildtool_depend>
+    <buildtool_depend>rosidl_default_generators</buildtool_depend>
 
-    <run_depend>tf2_ros</run_depend>
-    <run_depend>tf2_geometry_msgs</run_depend>
-    <run_depend>costmap_2d</run_depend>
-    <run_depend>dynamic_reconfigure</run_depend>
-    <run_depend>eigen</run_depend>
-    <run_depend>nav_core</run_depend>
-    <run_depend>nav_msgs</run_depend>
-    <run_depend>pluginlib</run_depend>
-    <run_depend>roscpp</run_depend>
-    <run_depend>tf</run_depend>
-    <run_depend>mbf_costmap_core</run_depend>
-    <run_depend>message_runtime</run_depend>
-    <run_depend>std_msgs</run_depend>
-    <run_depend>tf2_eigen</run_depend>
+    <!-- The base class this plugin implements. mbf_costmap_core is not released for any ROS 2 distro
+         (research §12.2/§13.3); nav2_core::Controller is the re-parenting target the owner chose
+         (plan §11.5). nav2_costmap_2d supplies the costmap the controller reads. -->
+    <depend>nav2_core</depend>
+    <depend>nav2_costmap_2d</depend>
+    <!-- FollowPath and its error codes: used by the controller-level harness, and the contract the
+         plugin's failure signalling is expressed in. -->
+    <depend>nav2_msgs</depend>
 
-    <export><mbf_costmap_core plugin="${prefix}/mbf_plugin.xml"/></export>
+    <depend>eigen</depend>
+    <depend>geometry_msgs</depend>
+    <depend>lifecycle_msgs</depend>
+    <depend>nav_msgs</depend>
+    <depend>pluginlib</depend>
+    <depend>rclcpp</depend>
+    <depend>rclcpp_action</depend>
+    <depend>rclcpp_lifecycle</depend>
+    <depend>std_msgs</depend>
+    <depend>tf2</depend>
+    <depend>tf2_eigen</depend>
+    <depend>tf2_geometry_msgs</depend>
+    <depend>tf2_ros</depend>
+    <depend>visualization_msgs</depend>
+
+    <!-- boost::circular_buffer, used by FailureDetector (recovery_behaviors). The ROS 1 manifest got
+         boost transitively from roscpp and never declared it; declaring it here is what makes an
+         isolated build of this package possible. -->
+    <depend>boost</depend>
+
+    <!-- builtin_interfaces is new: the ROS 1 `time` primitive in msg/PID.msg does not exist in rosidl.
+         Field names are unchanged (plan §2g: rename only what the adapter refuses). -->
+    <depend>builtin_interfaces</depend>
+
+    <exec_depend>rosidl_default_runtime</exec_depend>
+
+    <!-- The controller-level harness runs the plugin inside nav2's released controller_server, so the
+         host is a runtime dependency of the harness, not of the plugin itself. -->
+    <exec_depend>nav2_controller</exec_depend>
+
+    <test_depend>ament_cmake_gtest</test_depend>
+
+    <member_of_group>rosidl_interface_packages</member_of_group>
+
+    <export>
+        <build_type>ament_cmake</build_type>
+        <nav2_core plugin="${prefix}/ftc_plugins.xml"/>
+    </export>
 
 </package>
