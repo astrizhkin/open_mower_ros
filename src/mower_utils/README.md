@@ -45,10 +45,16 @@ fails at startup with `required="true"`.
 
 Two things in that graph are worth knowing when a playback result is used as evidence: the playback positioning
 node runs with **hand-set tuning** — `max_gps_accuracy 0.2`, `skip_gyro_calibration true`, `gyro_offset 0.01`
-([`:33-35`](../open_mower/launch/test_playback.launch#L33)) — and it is the **only place in the repo where
-`rqt_reconfigure` is reachable** ([`:38`](../open_mower/launch/test_playback.launch#L38)). That is a GUI, not a
-spawner: the settled finding that **no `dynamic_reconfigure` spawner exists anywhere in the launch tree** still
-holds, but a human can change parameters at runtime here and nowhere else.
+([`:33-35`](../open_mower/launch/test_playback.launch#L33)) — and it starts `rqt_reconfigure`
+([`:38`](../open_mower/launch/test_playback.launch#L38)). **It is not the only place that does.** The same GUI is
+started **ungated** by `remote_rviz.launch:3` ([`remote_rviz.launch:3`](../open_mower/launch/remote_rviz.launch#L3))
+and, behind an `arg` defaulting to false, by `uss_slowdown_sim.launch:106`
+([`:61,106`](../open_mower/launch/uss_slowdown_sim.launch#L61)); a fourth is commented out at
+`mower_simulation/launch/_mower_simulation.launch:12`. An earlier draft of this page said playback was the only
+reachable one — that was wrong, and the ungated rviz graph is the one that matters, because it starts whenever
+rviz does. **None of these is a spawner:** the settled finding that **no `dynamic_reconfigure` spawner exists
+anywhere in the launch tree** still holds. What changes is only that a human can change parameters at runtime from
+more than one graph.
 
 ## `planner_test` — a parameter that reads as configurable and is dead
 

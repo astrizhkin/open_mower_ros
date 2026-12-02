@@ -61,6 +61,14 @@ local costmap"* ([`local_costmap_params.yaml:20-23`](../../../../src/open_mower/
 **There is no equivalent note for the social layers.** So their absence is not a documented design choice — it
 is unexplained, and the package gives no clue whether it was ever wired.
 
+**Updated 2026-12-02, and the distinction is the point:** the package's *existence* is now a recorded owner
+decision — keep it, "will be useful in a future" — with prerequisites listed for whoever wires it later (a people
+source on `/people`, `PassingLayer` moved into a header, the absolute `/people` subscription made per-layer, the
+two velocity defects resolved against the base class). **That decision lives on the project board, not in this
+repository.** `local_costmap_params.yaml` still carries its note and these layers still do not, so the contrast
+this section draws — deliberate-and-written-down versus unexplained — still holds *as a fact about the tree*. What
+has changed is only that "unexplained" no longer means "undecided".
+
 The nearest analogy is the contact layer, whose page records parameters sitting in a costmap that does not list
 the plugin — [that page, `:131`](../contact_sensor_layer/README.md) states the rule: a layer's parameters are
 read by nothing unless the layer appears in that costmap's `plugins` list. **Here there is not even a parameter
