@@ -37,18 +37,24 @@ rosidl_generate_interfaces(${PROJECT_NAME}
         DEPENDENCIES std_msgs geometry_msgs
 )
 
-add_executable(xbot_positioning
+# The CMake target is named xbot_positioning_node, NOT xbot_positioning: rosidl_generate_interfaces
+# already created a utility target with the project name, and CMake refuses to link into or
+# install a utility target ("Utility target \"xbot_positioning\" must not be used as the target of a
+# target_link_libraries call"). The installed executable keeps the name the launch files and the
+# pinned expected-node list use, via OUTPUT_NAME — the wire name does not move.
+add_executable(xbot_positioning_node
         src/xbot_positioning.cpp
         src/xbot_positioning_core.cpp
 )
+set_target_properties(xbot_positioning_node PROPERTIES OUTPUT_NAME xbot_positioning)
 
-target_include_directories(xbot_positioning PRIVATE
+target_include_directories(xbot_positioning_node PRIVATE
         include
         src
         /usr/include/eigen3
 )
 
-ament_target_dependencies(xbot_positioning
+ament_target_dependencies(xbot_positioning_node
         geometry_msgs
         nav_msgs
         sensor_msgs
@@ -62,12 +68,12 @@ ament_target_dependencies(xbot_positioning
 
 # The node uses this package's own generated interfaces (KalmanState, SetPoseSrv,
 # GPSControlSrv), so it has to be built after them and linked against them.
-target_link_libraries(xbot_positioning
+target_link_libraries(xbot_positioning_node
         ${${PROJECT_NAME}_EXPORTED_TARGETS}
         ${PROJECT_NAME}__rosidl_typesupport_cpp
 )
 
-install(TARGETS xbot_positioning
+install(TARGETS xbot_positioning_node
         DESTINATION lib/${PROJECT_NAME}
 )
 
