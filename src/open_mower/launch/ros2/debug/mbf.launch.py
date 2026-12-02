@@ -1,0 +1,30 @@
+"""`launch/debug/mbf.launch` — transcribed."""
+import os
+
+from launch import LaunchDescription
+from launch.actions import IncludeLaunchDescription
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch_ros.actions import Node
+
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+del _os, _sys
+import om_env
+from om_env import LAUNCH_DIR
+
+
+def generate_launch_description():
+    relative = om_env.required("OM_USE_RELATIVE_POSITION")
+    params = [{"mode": "relative" if relative else "absolute",
+               "map_filename": "my-apr2025-edit1.geojson"}]
+    if not relative:
+        params[0]["datum_lat"] = om_env.required("OM_DATUM_LAT")
+        params[0]["datum_long"] = om_env.required("OM_DATUM_LONG")
+        params[0]["datum_height"] = om_env.required("OM_DATUM_HEIGHT")
+    return LaunchDescription([
+        IncludeLaunchDescription(PythonLaunchDescriptionSource(
+            os.path.join(LAUNCH_DIR, "include", "_move_base.launch.py"))),
+        Node(package="mower_map", executable="mower_map_service", name="map_service",
+             output="screen", parameters=params),
+    ])
