@@ -53,6 +53,25 @@ def strip_xml_comments(text):
     return re.sub(r"<!--.*?-->", "", text, flags=re.S)
 
 
+def norm(path):
+    """Make a launch-file path comparable across the two trees.
+
+    The ROS 1 tree records `include/_gps.launch`; the ROS 2 tree records
+    `include/_gps.launch.py`. Compared verbatim the two file sets can never intersect, so the
+    per-name "did the set of hard-required files change" test reported *every* hard-required
+    name as changed — 44 of 44 on a clean tree — which is not a finding, it is the instrument
+    failing to read its input. Stripping the extension makes the same file name the same key on
+    both sides.
+    """
+    # splitext only removes the LAST extension: `include/_gps.launch.py` would come back as
+    # `include/_gps.launch`, still not equal to the ROS 1 key. Strip the launch suffix
+    # explicitly, longest form first.
+    for suffix in (".launch.py", ".launch"):
+        if path.endswith(suffix):
+            return path[: -len(suffix)]
+    return os.path.splitext(path)[0]
+
+
 def ros1_names(launch_dir):
     """name -> {kind, files}. kind: required | defaulted | optional | eval | comment-only."""
     found = {}
@@ -88,8 +107,8 @@ def ros1_names(launch_dir):
                     # Python port naturally reads it once and reuses the value. Counting
                     # occurrences made a faithful port look like drift (measured: OM_GAMEPAD
                     # 4 vs 2).
-                    found[name].setdefault("required_files", set()).add(path)
-                found[name]["files"].add(path)
+                    found[name].setdefault("required_files", set()).add(norm(path))
+                found[name]["files"].add(norm(path))
             for name in EVAL_RE.findall(live):
                 found.setdefault(name, {"kinds": set(), "files": set(), "required": 0})
                 found[name]["kinds"].add("defaulted")  # optenv-with-default inside $(eval)
@@ -118,11 +137,11 @@ def ros2_names(launch_dir):
                 found.setdefault(name, {"kinds": set(), "files": set(), "required": 0})
                 found[name]["kinds"].add(kind)
                 if kind == "required":
-                    found[name].setdefault("required_files", set()).add(path)
-                found[name]["files"].add(path)
+                    found[name].setdefault("required_files", set()).add(norm(path))
+                found[name]["files"].add(norm(path))
             for name in NAME_RE.findall(text):
                 found.setdefault(name, {"kinds": {"comment-only"}, "files": set()})
-                found[name]["files"].add(path)
+                found[name]["files"].add(norm(path))
     return found
 
 
