@@ -307,7 +307,9 @@ class MowerCommsSim : public rclcpp::Node {
     } else {
       speed_mow = 0;
     }
-    res->success = true;
+    // The response is empty: in ROS 1 the handler returned true, and in ROS 2 sending a
+    // response is the success signal. There is no `success` field to set — the compiler
+    // refused one when it was invented here.
   }
 
   void setEmergencyMode(const std::shared_ptr<mower_msgs::srv::EmergencyModeSrv::Request> req,
@@ -321,7 +323,6 @@ class MowerCommsSim : public rclcpp::Node {
         setEmergencyMode(req, res);
       }
       req->emergency_bit = mower_msgs::srv::EmergencyModeSrv::Request::EMERGENCY_ALL;
-      res->success = true;
       return;
     }
     if (req->set_reset) {
@@ -351,7 +352,6 @@ class MowerCommsSim : public rclcpp::Node {
     }
 
     publishActuators();
-    res->success = true;
   }
 
   void highLevelStatusReceived(const std::shared_ptr<mower_msgs::msg::HighLevelStatus> msg) {

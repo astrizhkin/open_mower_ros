@@ -1,0 +1,29 @@
+"""Pre-build gate: parse every package.xml in the tree.
+
+Run it before `colcon build`, not after. A malformed manifest is only discovered by
+ament_package_xml, which runs after every dependency has already been compiled — on this
+host that is 36 minutes of emulated build to find one illegal `--` inside a comment.
+
+This exists because mower_simulation failed a 36-minute colcon run on an XML comment
+containing a double hyphen -- `--packages-select` inside <!-- --> is not legal XML, and
+colcon only finds out when ament_package_xml runs, which is after every dependency has
+already been compiled.
+"""
+import os
+import sys
+import xml.dom.minidom
+
+root = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+bad = 0
+for dirpath, dirnames, filenames in os.walk(root):
+    dirnames[:] = [d for d in dirnames if d not in (".git", "build", "install", "log")]
+    if "package.xml" not in filenames:
+        continue
+    p = os.path.join(dirpath, "package.xml")
+    try:
+        xml.dom.minidom.parse(p)
+    except Exception as exc:
+        bad += 1
+        print("MANIFEST INVALID  %s\n    %s" % (p, exc))
+print("manifests checked, %d invalid" % bad)
+sys.exit(1 if bad else 0)
