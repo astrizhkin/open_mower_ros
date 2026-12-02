@@ -1,0 +1,100 @@
+# `tools/config_census` — the pinned reconfigure surface, and a checker for it
+
+**Tier: contract tooling.** This directory observes the packages it censuses. It contains no code from them
+and changes none of them.
+
+```bash
+python3 tools/config_census/census.py            # per-file table + total
+python3 tools/config_census/census.py --expect   # exit 1 if the tree moved off the pinned numbers
+python3 tools/config_census/census.py --json tools/config_census/census.json
+python3 tools/config_census/check_drift.py --selftest          # prove the checker can fail
+python3 tools/config_census/check_drift.py --node mower_logic  # live graph (never run yet - see Status)
+```
+
+Stdlib-only Python. No pip, no rospy — the live path shells out to `rosparam`.
+
+---
+
+## ⚠ This is a FLOOR, not a count of the configuration surface
+
+**Read this before quoting the number 134 anywhere.** The census pins the **`dynamic_reconfigure`** surface. It
+does not pin the configuration surface, and three things sit below the floor:
+
+1. **Packages that mix a reconfigure server with plain `nh.param` reads are undercounted.** The two navigation
+   layers have **27** parameters between them, not the **17** their `.cfg` files declare.
+2. **Packages with no `.cfg` at all are invisible to it:** `mower_msgs`, `xbot_msgs`, `xbot_positioning`,
+   `mower_map`, `odrive_base`, `odrive_msgs`, `odrive_node`, `odrive_ros_control`, `xbot_remote`, `mower_utils`,
+   `mower_comms`, `mower_map_service`. `xbot_remote` reads **zero** parameters — it creates `paramNh("~")` and
+   never uses it.
+3. **No `dynamic_reconfigure` spawner exists anywhere in the launch tree.** Every value therefore arrives from
+   yaml at startup, and the only runtime path in the repository is `rqt_reconfigure` in
+   `src/open_mower/launch/test_playback.launch:38`. `check_drift.py` consequently reports **how many live values
+   differ from the `.cfg` default** rather than assuming the server was configured — a value equal to its default
+   is indistinguishable from a value nobody set, and that distinction is the whole point of the checker.
+
+## The number, and the method that produces it
+
+**134 parameters across 7 `.cfg` files.**
+
+| file | params |
+|---|---|
+| `src/mower_logic/cfg/MowerLogic.cfg` | 61 |
+| `src/lib/ftc_local_planner/cfg/FTCPlanner.cfg` | 35 |
+| `src/lib/navigation_layers/range_sensor_layer/cfg/RangeSensorLayer.cfg` | 14 |
+| `src/mower_simulation/cfg/MowerSimulation.cfg` | 8 |
+| `src/lib/hoverboard-driver/config/Hoverboard.cfg` | 7 |
+| `src/lib/navigation_layers/social_navigation_layers/cfg/ProxemicLayer.cfg` | 6 |
+| `src/lib/navigation_layers/contact_sensor_layer/cfg/ContactSensorLayer.cfg` | 3 |
+| **total** | **134** |
+
+**Method: count `\.add(` excluding `add_group`.** A `gen.add` grep gives **102 and is wrong** — 32 parameters come
+from group generators (`grp_pid` 12, `grp_cp` 6, `grp_bot` 6, `grp_recovery` 4, `grp_obstacles` 4).
+`FTCPlanner.cfg` has 35 parameters and only **3** `gen.add` calls. The fixture records both numbers under
+`method_evidence` so the correction cannot be re-lost.
+
+Type split: 86 `double_t`, 30 `bool_t`, 16 `int_t`, 2 `str_t`. One name, `enabled`, appears in three different
+`.cfg` files — three separate servers, not one parameter.
+
+## How the files are discovered — and the bug this avoids
+
+`.cfg` files are found by reading the **`generate_dynamic_reconfigure_options(...)`** blocks in each package's
+`CMakeLists.txt`, **not** by globbing a `cfg/` directory.
+
+**A `cfg/` glob silently drops one file: `src/lib/hoverboard-driver/config/Hoverboard.cfg` lives in `config/`.**
+That is 7 parameters missing, and the total — 127 — still looks plausible next to a number you half-remember.
+This was found while writing the generator, not after: the first version used the glob and the per-file table came
+out with six rows.
+
+**Discovering the files from the `generate_dynamic_reconfigure_options()` blocks in `CMakeLists.txt` is the only
+method that finds all seven.** If you count this surface any other way — a glob, a `grep -r`, a file listing —
+state which way you used, because the difference is exactly 7 parameters and nothing about the result looks wrong.
+
+**The same trap applies to the worktree layout.** This generator walks `<repo>/src`. A git worktree placed *inside*
+`src/` makes it see every `.cfg` twice and silently doubles the census. Keep worktrees outside the source tree.
+
+## The classification column is empty on purpose
+
+`census.json` carries `classification_column.writer_reader_both: null` with a note. **Do not fill it in casually.**
+It is filled by `task-35`, when the owner decides config arbitration. Until then, an unowned parameter is a
+finding, not a blank.
+
+## Status of the checker — stated honestly
+
+- **Run and observed:** `census.py --expect` → per-file counts and the total match, exit 0.
+  `check_drift.py --selftest` → injects one value drift, one missing parameter and one extra parameter into a copy
+  of the fixture and reports **3 differences**; the mutation targets are taken *from* the fixture, so the test
+  cannot rot when a parameter is renamed. A no-drift control reports **0 differences** and exits 0.
+- **Never run:** the live path (`--node mower_logic`). It needs a started graph, which needs the dev harness
+  (`task-4`) merged. **Until it is run against a real server, "the checker reports 0 drift against a running
+  `mower_logic`" is a claim, not a result.**
+- **Known limitation:** `diff()` matches live keys by bare parameter name, which is correct for one node's
+  namespace at a time (`--node`, or `--offline` with a captured flat map). Pointing it at a whole-graph capture
+  without `--cfg` would compare names across servers that are not the same parameter.
+
+## Files
+
+| file | what it is |
+|---|---|
+| [`census.py`](census.py) | the generator; `EXPECTED_PER_FILE` is the pinned table — if the tree disagrees, **the tree is reported**, and changing the table is a deliberate act that must be justified in a commit message |
+| [`census.json`](census.json) | the pinned fixture: 134 entries with name, type, default, min/max, level, description, the `.cfg` it came from and which generator added it |
+| [`check_drift.py`](check_drift.py) | live-vs-fixture diff: missing, extra, type drift, value drift, plus default-vs-set provenance |
