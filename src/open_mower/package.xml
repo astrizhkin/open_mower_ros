@@ -16,33 +16,47 @@
     Nothing in this package compiles, so there are no build_depend entries: a build-time
     dependency on mower_msgs or mower_simulation would make colcon order packages this package
     never includes, link against, or otherwise uses. Everything below is a runtime dependency
-    of the launch tree — a package the graph tries to start. They are listed as exec_depend
-    because that is what they are, and the list is transcribed from the ROS 1 manifest rather
-    than re-derived, so a missing entry is a visible diff and not a silent narrowing.
+    of the launch tree — a package the graph starts, or a plugin/message package the graph
+    loads at runtime.
+
+    This list is no longer a transcription anyone has to trust: `launch/tools/dep_crosscheck.py`
+    compares it against the launch tree's `Node(package=…)` names and the package column of the
+    pinned variant lists, and fails on any difference the checker's commented allow-list does
+    not explain. If you add, remove or rename an entry here, that check is part of the diff.
 
     Several of these are not ported yet and are not in this workspace. That is the honest
     state of the graph, and `ros2 launch open_mower open_mower.launch.py` naming one of them
     is the correct failure — see team/acceptance/M2.5/run.md.
   -->
-  <exec_depend>mower_msgs</exec_depend>
+  <!-- nodes the product graph starts (launch tree + pinned variant lists) -->
+  <exec_depend>mower_comms</exec_depend>
+  <exec_depend>mower_logic</exec_depend>
+  <exec_depend>mower_map</exec_depend>
   <exec_depend>mower_simulation</exec_depend>
+  <exec_depend>xbot_monitoring</exec_depend>
+  <exec_depend>xbot_remote</exec_depend>
+  <exec_depend>xbot_positioning</exec_depend>
+  <exec_depend>xbot_driver_gps</exec_depend>
+  <exec_depend>ntrip_client</exec_depend>
+  <exec_depend>e3_lib</exec_depend>
+  <exec_depend>mbf_costmap_nav</exec_depend>
+  <exec_depend>costmap_2d</exec_depend>
+  <exec_depend>slic3r_coverage_planner</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>twist_mux</exec_depend>
   <exec_depend>joy</exec_depend>
   <exec_depend>joy_teleop</exec_depend>
   <exec_depend>teleop_twist_joy</exec_depend>
-  <exec_depend>mower_map</exec_depend>
-  <exec_depend>mbf_costmap_nav</exec_depend>
+  <!-- loaded at runtime, never launched as a node: plugins and message packages
+       (each justified per-package in the dep_crosscheck.py allow-list) -->
+  <exec_depend>mower_msgs</exec_depend>
+  <exec_depend>rtcm_msgs</exec_depend>
   <exec_depend>ftc_local_planner</exec_depend>
   <exec_depend>global_planner</exec_depend>
-  <exec_depend>ublox</exec_depend>
-  <exec_depend>imu_tools</exec_depend>
-  <exec_depend>imu_filter_madgwick</exec_depend>
-  <exec_depend>twist_mux</exec_depend>
-  <exec_depend>rtcm_msgs</exec_depend>
-  <exec_depend>joint_state_controller</exec_depend>
-  <exec_depend>diff_drive_controller</exec_depend>
-  <exec_depend>robot_state_publisher</exec_depend>
   <exec_depend>range_sensor_layer</exec_depend>
   <exec_depend>contact_sensor_layer</exec_depend>
+  <exec_depend>joint_state_controller</exec_depend>
+  <exec_depend>diff_drive_controller</exec_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+"""Cross-check the three machine-readable statements of which packages the product graph needs.
+
+Three artifacts state the same fact and, until this file, nothing compared them
+(task-140 review finding 1, closed by task-144):
+
+  L — the launch tree:   every `Node(package="…")` under `launch/ros2/**`
+  E — the manifest:      every `<exec_depend>` in `src/open_mower/package.xml`
+  P — the pinned lists:  the package column of `EXPECTED_NODES.hardware.txt` and
+                         `EXPECTED_NODES.simulation.txt` — the gate inputs. The union
+                         file `EXPECTED_NODES.txt` is a review aid of mutually exclusive
+                         variants and is deliberately NOT compared.
+
+A package launched but not declared is an image that builds green and fails at runtime.
+A package declared but never launched is dead weight that survives review. Both were
+true at once on `ros2_dev` when this checker was written — and it FAILED, which is the
+proof that it examines something.
+
+Comparisons (each names its direction, so a fix cannot land on the wrong side):
+  pinned-not-declared      P \\ E   — the gate's own package column missing from the manifest
+  launched-not-declared    L \\ E   — the graph starts a package the image will not carry
+  declared-not-launched    E \\ (L ∪ P) — the manifest carries a package no graph starts
+  pinned-not-in-launch-tree P \\ L  — a pinned list expects a package no launch file names
+                                        (the list drifted from the tree: regenerate it)
+
+Legitimate asymmetries are allowed ONLY through the explicit, per-package commented
+ALLOW lists below. A stale allow entry — one that no longer explains a real difference —
+is itself a failure: an allow-list entry that explains nothing is a comment that lies
+about the tree, and comments are what this checker replaced.
+
+Standing checker rule (plan §5.1): print the count examined, fail on zero examined,
+name the root scanned. Exit split matches the sibling gates (env_parity, ready_gate):
+0 pass · 1 the answer is no · 2 could not ask (missing input, zero examined).
+
+The Node scan is a balanced-paren walk of each `Node(` call block, not a one-line
+regex: a reordered kwarg must not silently shrink the examined set. A `Node(` block
+with no literal `package="…"` is reported, never guessed at.
+
+Blind spot, stated rather than hidden: packages reached through `ExecuteProcess`
+(`ros2 bag record` in include/_record.launch.py) or `get_package_share_directory`
+(`rosbridge_server` in include/_rosbridge.launch.py) are not `Node(package=…)` and so
+are not in L. The allow-list entries for those name the fact where it matters.
+
+Usage:
+    python3 src/open_mower/launch/tools/dep_crosscheck.py [repo-root]
+"""
+import os
+import re
+import sys
+
+DEPEND_RE = re.compile(r"<(exec_depend|depend)>([^<]+)</\1>")
+NODE_OPEN_RE = re.compile(r"(?<![A-Za-z0-9_])Node\(")
+PKG_IN_BLOCK_RE = re.compile(r'package="([^"]+)"')
+
+# ---------------------------------------------------------------------------
+# Allow-list: every entry names ONE package, ONE direction, and WHY the asymmetry
+# is legitimate. Entries were derived from the tree (grep of launch + params), not
+# from memory. If you remove an entry's reason, the entry goes stale and fails.
+# ---------------------------------------------------------------------------
+ALLOW = {
+    "launched-not-declared": {
+        # Dev/sim/GUI entry points, never the product graph entered at
+        # open_mower.launch.py. The product image does not carry GUI tools.
+        "rviz": "GUI; named only by sim/dev entry points (sim_mower_logic, sim_navigation, test_playback) — the headless product never launches it",
+        "rviz2": "GUI; named only by the remote_rviz entry point",
+        "rqt_reconfigure": "GUI dev tool; named only by remote_rviz and test_playback",
+        "mower_utils": "named only by test_playback (a dev playback entry point)",
+        "rosbag2_cli": "named only by debug/sim entry points (debug/positioning, debug/slip, test_playback, uss_slowdown_sim); the product's include/_record.launch.py runs `ros2 bag record` through ExecuteProcess, which the Node scan cannot see — its own docstring names installation an image question",
+        # ESC bring-up for the hoverboard / odrive 4x4 bodies. These include files
+        # are reachable from NO top-level entry point (grep of the whole launch
+        # tree); STRIGA's ESC is driven by mower_comms. Revisit when those bodies
+        # are ported — until then declaring them would put ROS 1 driver packages
+        # in the STRIGA image for a graph that cannot start.
+        "controller_manager": "ros2_control bring-up for the hoverboard/odrive ESC includes (_hoverboard4x4, _odrive_can4x4), which no top-level entry point includes; STRIGA's ESC is mower_comms",
+        "hoverboard_driver": "hoverboard 4x4 ESC driver, named only by include/_hoverboard4x4.launch.py — unreachable from any top-level entry point, body not ported",
+        "odrive_ros_control": "odrive 4x4 driver, named only by include/_odrive_can4x4.launch.py — unreachable from any top-level entry point, body not ported",
+    },
+    "declared-not-launched": {
+        # Runtime dependencies the graph USES without launching as a node:
+        # message packages and pluginlib plugins named in parameter files.
+        "mower_msgs": "transitive message dependency: nodes across the graph exchange its messages; nothing launches it as a node",
+        "rtcm_msgs": "message dependency of the NTRIP correction path (remapped `rtcm` topic in include/_gps.launch.py, include/_ntrip_client.launch.py)",
+        "ftc_local_planner": "pluginlib controller plugin loaded by mbf_costmap_nav — named in params/move_base_flex.yaml and include/_move_base.launch.py params, not launched as a node",
+        "global_planner": "pluginlib global-planner plugin loaded by mbf_costmap_nav — named in params/move_base_flex.yaml, not launched as a node",
+        "range_sensor_layer": "costmap_2d layer plugin named by params/costmap_common_params.yaml, local/global/uss costmap params",
+        "contact_sensor_layer": "costmap_2d layer plugin named by params local/global costmap params; in-tree, interfaces-only (its own port is a node-port task, not this manifest's)",
+        # ros_control controller names for the hoverboard/odrive ESC bring-up.
+        # Referenced by params/hardware_specific/STRIGA/drive4x4.yaml, which only
+        # the unreachable ESC includes load. ROS 1 controller names — the params
+        # file is itself unported (plan §4b.10); the ESC bring-up port renames or
+        # removes them, and this entry going stale is how that gets noticed.
+        "joint_state_controller": "ros_control controller named by params/hardware_specific/STRIGA/drive4x4.yaml, loaded only by the unreachable hoverboard/odrive ESC includes; ROS 1 name, params unported (plan §4b.10)",
+        "diff_drive_controller": "ros_control controller named by params/hardware_specific/STRIGA/drive4x4.yaml, loaded only by the unreachable hoverboard/odrive ESC includes; ROS 1 name, params unported (plan §4b.10)",
+    },
+    "pinned-not-declared": {},
+    "pinned-not-in-launch-tree": {},
+}
+
+
+def node_package_names(text):
+    """package= names from every Node( call block in one launch file.
+
+    Returns (names, blocks_seen, blocks_without_literal_package).
+    """
+    names, blocks, missing = [], 0, []
+    for m in NODE_OPEN_RE.finditer(text):
+        depth, i = 1, m.end()
+        while i < len(text) and depth:
+            if text[i] == "(":
+                depth += 1
+            elif text[i] == ")":
+                depth -= 1
+            i += 1
+        blocks += 1
+        found = PKG_IN_BLOCK_RE.findall(text[m.end():i])
+        if found:
+            names.extend(found)
+        else:
+            missing.append(m.start())
+    return names, blocks, missing
+
+
+def scan_launch_tree(launch_dir):
+    """L: package names from Node(package=…) across every *.launch.py under launch_dir."""
+    pkgs, files, blocks, missing = set(), 0, 0, []
+    for dirpath, dirnames, filenames in os.walk(launch_dir):
+        dirnames.sort()
+        for f in sorted(filenames):
+            if not f.endswith(".launch.py"):
+                continue
+            files += 1
+            text = open(os.path.join(dirpath, f), encoding="utf-8").read()
+            names, nblocks, nmissing = node_package_names(text)
+            blocks += nblocks
+            if nmissing:
+                missing.append("%s (%d Node block(s) with no literal package=)"
+                               % (os.path.relpath(os.path.join(dirpath, f), launch_dir),
+                                  len(nmissing)))
+            pkgs.update(names)
+    return pkgs, files, blocks, missing
+
+
+def scan_manifest(manifest_path):
+    """E: exec_depend (and format-3 depend) names from the package manifest."""
+    text = open(manifest_path, encoding="utf-8").read()
+    return {m.group(2).strip() for m in DEPEND_RE.finditer(text)}
+
+
+def scan_pinned_lists(list_paths):
+    """P: the package column (field 2) of the pinned variant lists. Returns (pkgs, rows, per-file)."""
+    pkgs, rows, per_file = set(), 0, []
+    for path in list_paths:
+        n = 0
+        for line in open(path, encoding="utf-8"):
+            if line.startswith("#") or not line.strip():
+                continue
+            fields = line.rstrip("\n").split("\t")
+            if len(fields) < 2:
+                return None, "malformed row (fewer than 2 tab-separated fields) in %s: %r" % (path, line)
+            pkgs.add(fields[1])
+            n += 1
+        per_file.append((os.path.basename(path), n))
+        rows += n
+    return pkgs, rows, per_file
+
+
+def main():
+    root = sys.argv[1] if len(sys.argv) > 1 else \
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.dirname(os.path.abspath(__file__))))))
+    launch_dir = os.path.join(root, "src", "open_mower", "launch", "ros2")
+    manifest = os.path.join(root, "src", "open_mower", "package.xml")
+    tools_dir = os.path.join(root, "src", "open_mower", "launch", "tools")
+    lists = [os.path.join(tools_dir, "EXPECTED_NODES.hardware.txt"),
+             os.path.join(tools_dir, "EXPECTED_NODES.simulation.txt")]
+
+    for p in [launch_dir, manifest] + lists:
+        if not os.path.exists(p):
+            print("CHECKER ERROR: input missing: %s" % p)
+            print("root scanned: %s" % root)
+            return 2
+
+    L, l_files, l_blocks, l_missing = scan_launch_tree(launch_dir)
+    E = scan_manifest(manifest)
+    P, p_rows, p_per_file = scan_pinned_lists(lists)
+    if P is None:
+        print("CHECKER ERROR: %s" % p_rows)  # p_rows carries the error string
+        print("root scanned: %s" % root)
+        return 2
+
+    print("DEP CROSS-CHECK — root scanned: %s" % root)
+    print("  L launch tree   %s — %d files, %d Node blocks, %d distinct packages"
+          % (launch_dir, l_files, l_blocks, len(L)))
+    for note in l_missing:
+        print("    NOTE: %s — a Node() whose package is not a literal string is NOT counted" % note)
+    print("  E manifest      %s — %d exec_depend" % (manifest, len(E)))
+    print("  P pinned lists  %s — %d rows, %d distinct packages"
+          % (", ".join("%s (%d)" % (a, b) for a, b in p_per_file), p_rows, len(P)))
+
+    # Zero examined is an unrun test wearing a green coat (plan §5.1).
+    zero = [n for n, s in (("L", L), ("E", E), ("P", P)) if not s]
+    if zero:
+        print("CHECKER ERROR: examined zero in %s — refusing to report a result"
+              % ", ".join(zero))
+        return 2
+
+    diffs = {
+        "pinned-not-declared": sorted(P - E),
+        "launched-not-declared": sorted(L - E),
+        "declared-not-launched": sorted(E - (L | P)),
+        "pinned-not-in-launch-tree": sorted(P - L),
+    }
+
+    unexplained, explained, stale = [], 0, []
+    for direction, members in diffs.items():
+        allow = ALLOW[direction]
+        for pkg in members:
+            if pkg in allow:
+                explained += 1
+                print("  [explained]   %-8s %-26s %s" % (direction, pkg, allow[pkg]))
+            else:
+                unexplained.append((direction, pkg))
+                print("  [UNEXPLAINED] %-8s %-26s (no allow-list entry, not in the other set)"
+                      % (direction, pkg))
+        for pkg in sorted(allow):
+            if pkg not in members:
+                stale.append((direction, pkg))
+                print("  [STALE]       %-8s %-26s allow-list entry explains nothing anymore — "
+                      "the asymmetry is gone, remove the entry" % (direction, pkg))
+
+    print("DEP CROSS-CHECK: examined L=%d E=%d P=%d ; differences %d (explained %d, "
+          "unexplained %d, stale allow-list %d)"
+          % (len(L), len(E), len(P),
+             sum(len(v) for v in diffs.values()), explained, len(unexplained), len(stale)))
+    if unexplained or stale:
+        print("VERDICT: FAIL — the three statements of the product graph's packages disagree")
+        return 1
+    print("VERDICT: PASS — every difference between the three statements is explained")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
