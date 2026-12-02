@@ -87,24 +87,37 @@ LISTENER_WAIT=${LISTENER_WAIT:-75}
 # Two more axes the first fix left untested, both found by review:
 #   * spelling. A path copied out of a `-v` spec often ends in `/`. Comparing raw
 #     strings made `$WS` and `$WS/` different workspaces, so three correct cases
-#     refused because of how the input was written rather than what it was. Both the
-#     argument and each PATH entry are normalised of a trailing slash.
+#     refused because of how the input was written rather than what it was. One
+#     `${1%/}` is not enough - `ws//` still differs, and `ws/build/..` differs too -
+#     so both sides go through realpath -m, which collapses repeated slashes and
+#     resolves `.` and `..` lexically without requiring the path to exist.
 #   * package identity. Accepting `$WS/install` on sight is not safe: a merged tree
 #     that built some *other* package matches, and the gate certifies a workspace where
 #     xbot_remote was never built - the exact packaging bug it exists to catch, coming
 #     back as a pass. So a match must also find this package's ament index marker:
 #       <entry>/share/ament_index/resource_index/packages/xbot_remote
 #     which is the correct location in both layouts, because the entry already differs.
+#     The test is `-f`, not `-e`: ament writes that marker as an empty file, and a
+#     directory of the same name is not evidence the package is installed.
+ament_normpath() { # lexical path normalisation; -m so a not-yet-built path is fine
+    if command -v realpath >/dev/null 2>&1; then
+        realpath -m -- "$1"
+    else
+        printf '%s\n' "${1%/}"   # degraded: say so rather than pretend
+    fi
+}
+
 ament_prefix_has_this_ws() {
-    local ws="${1%/}" entry marker
+    local ws entry marker
     local -a entries
     AMENT_MATCHED_ENTRY=""
+    ws=$(ament_normpath "${1:-}")
     IFS=':' read -r -a entries <<< "$AMENT_PREFIX_PATH"
     for entry in "${entries[@]}"; do
-        entry="${entry%/}"
+        entry=$(ament_normpath "$entry")
         if [ "$entry" = "$ws/install/xbot_remote" ] || [ "$entry" = "$ws/install" ]; then
             marker="$entry/share/ament_index/resource_index/packages/xbot_remote"
-            if [ -e "$marker" ]; then
+            if [ -f "$marker" ]; then
                 AMENT_MATCHED_ENTRY="$entry"
                 return 0
             fi
@@ -137,6 +150,10 @@ if [ "${1:-}" = "--selftest" ]; then
     mk_marker "$ST_WS/install/xbot_remote_extra/share/ament_index/resource_index/packages/xbot_remote_extra"
     # another checkout, fully populated - must never satisfy the gate
     mk_marker "$ST_OTHER/install/xbot_remote/share/ament_index/resource_index/packages/xbot_remote"
+    # a DIRECTORY where the empty marker file should be - a name is not an install
+    mkdir -p "$ST_ROOT/dir-marker/install/xbot_remote/share/ament_index/resource_index/packages/xbot_remote"
+    # a build directory under the workspace, for the `..` spelling case
+    mkdir -p "$ST_WS/build"
 
     FAILS=0
     st_check() { # <description> <want 0=accept 1=refuse> <AMENT_PREFIX_PATH> <ws spelling>
@@ -155,10 +172,13 @@ if [ "${1:-}" = "--selftest" ]; then
     st_check "--merge-install layout"                  0 "/opt/ros/jazzy:$ST_WS/install" "$ST_WS"
     st_check "real entry behind a decoy entry"         0 "$ST_OTHER/install/xbot_remote:$ST_WS/install/xbot_remote" "$ST_WS"
     st_check "ws spelled with a trailing slash"        0 "$ST_WS/install/xbot_remote" "$ST_WS/"
+    st_check "ws spelled with two trailing slashes"    0 "$ST_WS/install/xbot_remote" "$ST_WS//"
+    st_check "ws spelled through build/.."             0 "$ST_WS/install/xbot_remote" "$ST_WS/build/.."
     st_check "entry spelled with a trailing slash"     0 "$ST_WS/install/xbot_remote/" "$ST_WS"
     st_check "nothing built (the packaging bug)"       1 "/opt/ros/jazzy" "$ST_WS"
     st_check "another checkout's install tree"         1 "/opt/ros/jazzy:$ST_OTHER/install/xbot_remote" "$ST_WS"
     st_check "suffix look-alike"                       1 "/opt/ros/jazzy:$ST_WS/install/xbot_remote_extra" "$ST_WS"
+    st_check "marker is a directory, not a file"       1 "$ST_ROOT/dir-marker/install/xbot_remote" "$ST_ROOT/dir-marker"
     st_check "empty AMENT_PREFIX_PATH"                 1 "" "$ST_WS"
     st_check "merged tree without this package"        1 "/opt/ros/jazzy:$ST_ROOT/merged-other/install" "$ST_ROOT/merged-other"
     st_check "isolated dir with no ament marker"       1 "/opt/ros/jazzy:$ST_ROOT/no-marker/install/xbot_remote" "$ST_ROOT/no-marker"
