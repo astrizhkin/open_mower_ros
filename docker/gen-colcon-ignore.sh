@@ -20,12 +20,21 @@
 # A manifest with NO build system at all is reported, not silently excluded: that is a tree we did not
 # expect, and the honest response is to stop and look.
 #
-# Usage:  docker/gen-colcon-ignore.sh [--apply]
-#         no flag  -> report only (what was examined, what would be marked)
-#         --apply  -> write the markers
+# Usage:  docker/gen-colcon-ignore.sh [--apply|--print-kept]
+#         no flag      -> report only (what was examined, what would be marked)
+#         --apply      -> write the markers
+#         --print-kept -> quiet: one kept package directory per line, for the Dockerfile's rosdep
+#                         step. The dependency set and the build set come from the same rule, so
+#                         they cannot drift apart.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-APPLY=0; [ "${1:-}" = "--apply" ] && APPLY=1
+APPLY=0; PRINT_KEPT=0
+case "${1:-}" in
+  --apply)       APPLY=1 ;;
+  --print-kept)  PRINT_KEPT=1 ;;
+  "")            ;;
+  *) echo "unknown flag: $1" >&2; exit 2 ;;
+esac
 
 examined=0; excluded=0; kept=0; unknown=0
 : > /tmp/colcon_ignore_excluded.txt
@@ -52,6 +61,11 @@ while IFS= read -r -d '' manifest; do
     *)       unknown=$((unknown+1));   printf '%-58s %s\n' "${dir#./}" "$cls" >> /tmp/colcon_ignore_unknown.txt ;;
   esac
 done < <(find . -name package.xml -not -path './build/*' -not -path './install/*' -not -path './log/*' -print0)
+
+if [ "$PRINT_KEPT" = 1 ]; then
+  awk '{print $1}' /tmp/colcon_ignore_kept.txt
+  exit 0
+fi
 
 echo "== examined: $examined package.xml files under $(pwd) (find, all depths; build/install/log skipped) =="
 echo "== excluded (catkin -> COLCON_IGNORE): $excluded"
