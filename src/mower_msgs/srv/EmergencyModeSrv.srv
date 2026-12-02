@@ -12,5 +12,5 @@ uint8 EMERGENCY_ALL=100
 bool set_reset
 uint8 emergency_bit
 string reason
-duration duration
+builtin_interfaces/Duration duration
 ---
