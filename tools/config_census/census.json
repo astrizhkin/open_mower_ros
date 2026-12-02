@@ -1,0 +1,1431 @@
+{
+  "classification_column": {
+    "note": "LEFT EMPTY ON PURPOSE. This column is filled by task-35 when the owner decides config arbitration. Do not fill it in casually: an unowned parameter is a finding, not a blank.",
+    "writer_reader_both": null
+  },
+  "discovery": "generate_dynamic_reconfigure_options() blocks in CMakeLists.txt; a `cfg/` directory glob silently drops src/lib/hoverboard-driver/config/Hoverboard.cfg (7 parameters)",
+  "floor_caveat": {
+    "invisible": "packages with no .cfg at all are not represented here",
+    "invisible_packages": [
+      "mower_msgs",
+      "xbot_msgs",
+      "xbot_positioning",
+      "mower_map",
+      "odrive_base",
+      "odrive_msgs",
+      "odrive_node",
+      "odrive_ros_control",
+      "xbot_remote",
+      "mower_utils",
+      "mower_comms",
+      "mower_map_service"
+    ],
+    "no_spawner": "no dynamic_reconfigure spawner exists anywhere in the launch tree (grep for dynamic_reconfigure across .launch and .py returns nothing), so every value arrives from yaml at startup. The only runtime path is the rqt_reconfigure GUI, in three places: open_mower/launch/remote_rviz.launch:3 (ungated), open_mower/launch/test_playback.launch:38 (arg, default False) and open_mower/launch/uss_slowdown_sim.launch:106 (arg, default False); a fourth is commented out at mower_simulation/launch/_mower_simulation.launch:12.",
+    "statement": "This is a FLOOR, not a count of the configuration surface. It pins the dynamic_reconfigure surface only.",
+    "undercounted": "packages that mix a reconfigure server with plain nh.param reads are undercounted; the two navigation layers have 27 parameters, not 17"
+  },
+  "kind": "dynamic_reconfigure parameter census",
+  "method": "count `\\.add(` excluding `add_group`; a `gen.add` grep gives 102 and is wrong",
+  "method_evidence": {
+    "cross_file_name_reuse": [
+      "enabled"
+    ],
+    "from_group_generators": 32,
+    "gen_add_only": 102,
+    "note": "A `gen.add` grep reports the first number and misses the second. That is the whole reason the census was wrong at 102.",
+    "types": {
+      "bool_t": 30,
+      "double_t": 86,
+      "int_t": 16,
+      "str_t": 2
+    }
+  },
+  "parameters": [
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "0.5",
+      "description": "The max speed with which the control point is moved along the path if the straight distance is larger than speed_fast_threshold",
+      "generator": "grp_cp",
+      "level": 0,
+      "max": "2.0",
+      "min": "0",
+      "name": "speed_fast",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "1.5",
+      "description": "Min straight distance in front of the robot for fast speed to be used",
+      "generator": "grp_cp",
+      "level": 0,
+      "max": "5.0",
+      "min": "0",
+      "name": "speed_fast_threshold",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "5.0",
+      "description": "Max angle between current pose and pose on path to still count as straight line",
+      "generator": "grp_cp",
+      "level": 0,
+      "max": "45.0",
+      "min": "0",
+      "name": "speed_fast_threshold_angle",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "0.2",
+      "description": "Slow speed",
+      "generator": "grp_cp",
+      "level": 0,
+      "max": "2.0",
+      "min": "0",
+      "name": "speed_slow",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "20.0",
+      "description": "The max angular speed with which the control point is moved along the path",
+      "generator": "grp_cp",
+      "level": 0,
+      "max": "180.0",
+      "min": "1.0",
+      "name": "speed_angular",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "1.0",
+      "description": "Acceleration for speed transition",
+      "generator": "grp_cp",
+      "level": 0,
+      "max": "10.0",
+      "min": "0",
+      "name": "acceleration",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "1.0",
+      "description": "KP for speed controller lon",
+      "generator": "grp_pid",
+      "level": 0,
+      "max": "25.0",
+      "min": "0.0",
+      "name": "kp_lon",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "0.0",
+      "description": "KI for speed controller lon",
+      "generator": "grp_pid",
+      "level": 0,
+      "max": "5.0",
+      "min": "0.0",
+      "name": "ki_lon",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "10.0",
+      "description": "KI windup for speed controller lon",
+      "generator": "grp_pid",
+      "level": 0,
+      "max": "25.0",
+      "min": "0.0",
+      "name": "ki_lon_max",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "0.0",
+      "description": "KD for speed controller lon",
+      "generator": "grp_pid",
+      "level": 0,
+      "max": "5.0",
+      "min": "0.0",
+      "name": "kd_lon",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "0.0",
+      "description": "KI for speed controller lat",
+      "generator": "grp_pid",
+      "level": 0,
+      "max": "5.0",
+      "min": "0.0",
+      "name": "ki_lat",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "10.0",
+      "description": "KI windup for speed controller lat",
+      "generator": "grp_pid",
+      "level": 0,
+      "max": "25.0",
+      "min": "0.0",
+      "name": "ki_lat_max",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "1.0",
+      "description": "KP for speed controller lat",
+      "generator": "grp_pid",
+      "level": 0,
+      "max": "25.0",
+      "min": "0.0",
+      "name": "kp_lat",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "0.0",
+      "description": "KD for speed controller lat",
+      "generator": "grp_pid",
+      "level": 0,
+      "max": "5.0",
+      "min": "0.0",
+      "name": "kd_lat",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "1.0",
+      "description": "KP for angle controller",
+      "generator": "grp_pid",
+      "level": 0,
+      "max": "25.0",
+      "min": "0.0",
+      "name": "kp_ang",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "0.0",
+      "description": "KI for angle controller",
+      "generator": "grp_pid",
+      "level": 0,
+      "max": "5.0",
+      "min": "0.0",
+      "name": "ki_ang",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "10.0",
+      "description": "KI windup for speed controller angle",
+      "generator": "grp_pid",
+      "level": 0,
+      "max": "25.0",
+      "min": "0.0",
+      "name": "ki_ang_max",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "0.0",
+      "description": "KD for angle controller",
+      "generator": "grp_pid",
+      "level": 0,
+      "max": "5.0",
+      "min": "0.0",
+      "name": "kd_ang",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "2.0",
+      "description": "Max speed to send to the controller",
+      "generator": "grp_bot",
+      "level": 0,
+      "max": "5.0",
+      "min": "0.0",
+      "name": "max_cmd_vel_speed",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "2.0",
+      "description": "Max angular speed to send to the controller",
+      "generator": "grp_bot",
+      "level": 0,
+      "max": "6.28",
+      "min": "0.0",
+      "name": "max_cmd_vel_ang",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "1.0",
+      "description": "Wait for robot to get closer than max_goal_distance_error to the goal before setting goal as finished",
+      "generator": "grp_bot",
+      "level": 0,
+      "max": "3.0",
+      "min": "0.0",
+      "name": "max_goal_distance_error",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "10.0",
+      "description": "Wait for robot to get a better angle than max_goal_angle_error before setting goal as finished",
+      "generator": "grp_bot",
+      "level": 0,
+      "max": "360.0",
+      "min": "0.0",
+      "name": "max_goal_angle_error",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "5.0",
+      "description": "Timeout for max_goal_distance_error and max_goal_angle_error",
+      "generator": "grp_bot",
+      "level": 0,
+      "max": "100.0",
+      "min": "0.0",
+      "name": "goal_timeout",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "1.0",
+      "description": "Stop controller if robot is further away than max_follow_distance (i.e. crash detection)",
+      "generator": "grp_bot",
+      "level": 0,
+      "max": "3.0",
+      "min": "0.0",
+      "name": "max_follow_distance",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "True",
+      "description": "Only allow forward driving",
+      "generator": "gen",
+      "level": 0,
+      "name": "forward_only",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "False",
+      "description": " Load default config",
+      "generator": "gen",
+      "level": 0,
+      "name": "restore_defaults",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "False",
+      "description": " Emit debug_pid topic",
+      "generator": "gen",
+      "level": 0,
+      "name": "debug_pid",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "True",
+      "description": "Try to detect and resolve oscillations between multiple solutions in the same equivalence class (robot frequently switches between left/right/forward/backwards).",
+      "generator": "grp_recovery",
+      "level": 0,
+      "name": "oscillation_recovery",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "5.0",
+      "description": "Oscillation velocity eps",
+      "generator": "grp_recovery",
+      "level": 0,
+      "max": "100.0",
+      "min": "0.0",
+      "name": "oscillation_v_eps",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "5.0",
+      "description": "Oscillation omega eps",
+      "generator": "grp_recovery",
+      "level": 0,
+      "max": "100.0",
+      "min": "0.0",
+      "name": "oscillation_omega_eps",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "5.0",
+      "description": "duration until recovery in s",
+      "generator": "grp_recovery",
+      "level": 0,
+      "max": "100.0",
+      "min": "0.0",
+      "name": "oscillation_recovery_min_duration",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "True",
+      "description": "check and stop for obstacles in path",
+      "generator": "grp_obstacles",
+      "level": 0,
+      "name": "check_obstacles",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "5",
+      "description": "how many path segments should be used for collision check",
+      "generator": "grp_obstacles",
+      "level": 0,
+      "max": "20",
+      "min": "0",
+      "name": "obstacle_lookahead",
+      "type": "int_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "True",
+      "description": "check footprint at actual pose for collision",
+      "generator": "grp_obstacles",
+      "level": 0,
+      "name": "obstacle_footprint",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg",
+      "default": "True",
+      "description": "debug obstacle check as marker array",
+      "generator": "grp_obstacles",
+      "level": 0,
+      "name": "debug_obstacle",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/lib/hoverboard-driver/config/Hoverboard.cfg",
+      "default": "10.0",
+      "description": "Feed forward gain.",
+      "generator": "gen",
+      "level": 1,
+      "max": "100",
+      "min": "-100",
+      "name": "f",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/hoverboard-driver/config/Hoverboard.cfg",
+      "default": "10.0",
+      "description": "Proportional gain.",
+      "generator": "gen",
+      "level": 1,
+      "max": "100",
+      "min": "-100",
+      "name": "p",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/hoverboard-driver/config/Hoverboard.cfg",
+      "default": "0.1",
+      "description": "Integral gain.",
+      "generator": "gen",
+      "level": 1,
+      "max": "100",
+      "min": "-100",
+      "name": "i",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/hoverboard-driver/config/Hoverboard.cfg",
+      "default": "1.0",
+      "description": "Derivative gain.",
+      "generator": "gen",
+      "level": 1,
+      "max": "100",
+      "min": "-100",
+      "name": "d",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/hoverboard-driver/config/Hoverboard.cfg",
+      "default": "-10.0",
+      "description": "Min bounds for the integral windup",
+      "generator": "gen",
+      "level": 1,
+      "max": "0",
+      "min": "-100",
+      "name": "i_clamp_min",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/hoverboard-driver/config/Hoverboard.cfg",
+      "default": "10.0",
+      "description": "Max bounds for the integral windup",
+      "generator": "gen",
+      "level": 1,
+      "max": "100",
+      "min": "0",
+      "name": "i_clamp_max",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/hoverboard-driver/config/Hoverboard.cfg",
+      "default": "False",
+      "description": "Antiwindup.",
+      "generator": "gen",
+      "level": 1,
+      "name": "antiwindup",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/lib/navigation_layers/contact_sensor_layer/cfg/ContactSensorLayer.cfg",
+      "default": "True",
+      "description": "Whether to apply this plugin or not",
+      "generator": "gen",
+      "level": 0,
+      "name": "enabled",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/lib/navigation_layers/contact_sensor_layer/cfg/ContactSensorLayer.cfg",
+      "default": "0.5",
+      "description": "Obstacle circle radius",
+      "generator": "gen",
+      "level": 0,
+      "name": "obstacle_radius",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/navigation_layers/contact_sensor_layer/cfg/ContactSensorLayer.cfg",
+      "default": "0.2",
+      "description": "Obstacle center offset",
+      "generator": "gen",
+      "level": 0,
+      "name": "obstacle_forward_offset",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/navigation_layers/range_sensor_layer/cfg/RangeSensorLayer.cfg",
+      "default": "True",
+      "description": "Whether to apply this plugin or not",
+      "generator": "gen",
+      "level": 0,
+      "name": "enabled",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/lib/navigation_layers/range_sensor_layer/cfg/RangeSensorLayer.cfg",
+      "default": "1.2",
+      "description": "Phi value (sensor 50% trust zone), m",
+      "generator": "gen",
+      "level": 0,
+      "max": "10",
+      "min": "0",
+      "name": "phi",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/navigation_layers/range_sensor_layer/cfg/RangeSensorLayer.cfg",
+      "default": "2.0",
+      "description": "Gamma exponent for MARKING (obstacle band + ramp): weight = 1-(theta/max_angle)^exp. 2=stock, center-peaked (trust boresight, less on angles)",
+      "generator": "gen",
+      "level": 0,
+      "max": "10",
+      "min": "0.1",
+      "name": "gamma_exp",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/navigation_layers/range_sensor_layer/cfg/RangeSensorLayer.cfg",
+      "default": "2.5",
+      "description": "Gamma exponent for CLEARING (free space ahead of reading): lower = flatter, so blind/between-sensors cells at the cone edge are actually cleared instead of lingering until pixel_decay. 2.5 = tuned default (2026-09-06 sweep on real US geometry)",
+      "generator": "gen",
+      "level": 0,
+      "max": "10",
+      "min": "0.1",
+      "name": "gamma_exp_clear",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/navigation_layers/range_sensor_layer/cfg/RangeSensorLayer.cfg",
+      "default": "2.0",
+      "description": "Delta tanh slope: near/far transition sharpness around phi (stock=2)",
+      "generator": "gen",
+      "level": 0,
+      "max": "50",
+      "min": "0.1",
+      "name": "delta_slope",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/navigation_layers/range_sensor_layer/cfg/RangeSensorLayer.cfg",
+      "default": "1",
+      "description": "Inflate the triangular area covered by the sensor (percentage)",
+      "generator": "gen",
+      "level": 0,
+      "max": "1",
+      "min": "0",
+      "name": "inflate_cone",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/navigation_layers/range_sensor_layer/cfg/RangeSensorLayer.cfg",
+      "default": "0.0",
+      "description": "No Readings Timeout",
+      "generator": "gen",
+      "level": 0,
+      "min": "0.0",
+      "name": "no_readings_timeout",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/navigation_layers/range_sensor_layer/cfg/RangeSensorLayer.cfg",
+      "default": "0.2",
+      "description": "Probability below which cells are marked as free",
+      "generator": "gen",
+      "level": 0,
+      "max": "1.0",
+      "min": "0.0",
+      "name": "clear_threshold",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/navigation_layers/range_sensor_layer/cfg/RangeSensorLayer.cfg",
+      "default": "0.8",
+      "description": "Probability above which cells are marked as occupied",
+      "generator": "gen",
+      "level": 0,
+      "max": "1.0",
+      "min": "0.0",
+      "name": "mark_threshold",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/navigation_layers/range_sensor_layer/cfg/RangeSensorLayer.cfg",
+      "default": "0.1",
+      "description": "Minimum obstacle thicnkness, m",
+      "generator": "gen",
+      "level": 0,
+      "max": "1.0",
+      "min": "0.0",
+      "name": "min_obstacle_thickness",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/navigation_layers/range_sensor_layer/cfg/RangeSensorLayer.cfg",
+      "default": "0.0",
+      "description": "Obstacle offset, %",
+      "generator": "gen",
+      "level": 0,
+      "max": "0.5",
+      "min": "-0.5",
+      "name": "obstacle_center_offset",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/navigation_layers/range_sensor_layer/cfg/RangeSensorLayer.cfg",
+      "default": "False",
+      "description": "Clear on max reading",
+      "generator": "gen",
+      "level": 0,
+      "name": "clear_on_max_reading",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/lib/navigation_layers/range_sensor_layer/cfg/RangeSensorLayer.cfg",
+      "default": "False",
+      "description": "Use decay",
+      "generator": "gen",
+      "level": 0,
+      "name": "use_decay",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/lib/navigation_layers/range_sensor_layer/cfg/RangeSensorLayer.cfg",
+      "default": "10.0",
+      "description": "Pixel decay, sec",
+      "generator": "gen",
+      "level": 0,
+      "max": "256.0",
+      "min": "0.0",
+      "name": "pixel_decay",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/navigation_layers/social_navigation_layers/cfg/ProxemicLayer.cfg",
+      "default": "True",
+      "description": "Whether to apply this plugin or not ",
+      "generator": "gen",
+      "level": 0,
+      "name": "enabled",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/lib/navigation_layers/social_navigation_layers/cfg/ProxemicLayer.cfg",
+      "default": "10.0",
+      "description": "Smallest value to publish on costmap adjustments",
+      "generator": "gen",
+      "level": 0,
+      "max": "254.0",
+      "min": "1.0",
+      "name": "cutoff",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/navigation_layers/social_navigation_layers/cfg/ProxemicLayer.cfg",
+      "default": "77.0",
+      "description": "Amplitude of adjustments at peak",
+      "generator": "gen",
+      "level": 0,
+      "max": "254.0",
+      "min": "0.0",
+      "name": "amplitude",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/navigation_layers/social_navigation_layers/cfg/ProxemicLayer.cfg",
+      "default": "0.25",
+      "description": "Covariance of adjustments",
+      "generator": "gen",
+      "level": 0,
+      "max": "5.0",
+      "min": "0.0",
+      "name": "covariance",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/navigation_layers/social_navigation_layers/cfg/ProxemicLayer.cfg",
+      "default": "5.0",
+      "description": "Factor with which to scale the velocity",
+      "generator": "gen",
+      "level": 0,
+      "max": "20.0",
+      "min": "0.0",
+      "name": "factor",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/lib/navigation_layers/social_navigation_layers/cfg/ProxemicLayer.cfg",
+      "default": "0.75",
+      "description": "Pause before clearing leg list",
+      "generator": "gen",
+      "level": 0,
+      "max": "2.0",
+      "min": "0.0",
+      "name": "keep_time",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "0",
+      "description": "0 - Manual, 1 - Semiautomatic, 2 - Automatic",
+      "generator": "gen",
+      "level": 0,
+      "max": "2",
+      "min": "0",
+      "name": "automatic_mode",
+      "type": "int_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "2",
+      "description": "Initial distance to drive back straight for undocking",
+      "generator": "gen",
+      "level": 0,
+      "max": "100",
+      "min": "0",
+      "name": "undock_distance",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "0",
+      "description": "Second stage distance to drive back at angle for undocking",
+      "generator": "gen",
+      "level": 0,
+      "max": "100",
+      "min": "0",
+      "name": "undock_angled_distance",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "0",
+      "description": "Angle to drive back for second stage undocking",
+      "generator": "gen",
+      "level": 0,
+      "max": "90",
+      "min": "-90",
+      "name": "undock_angle",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "True",
+      "description": "True to fix the undock angle, false to vary it",
+      "generator": "gen",
+      "level": 0,
+      "name": "undock_fixed_angle",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "True",
+      "description": "True to use a curved second stage, false for a straight second stage",
+      "generator": "gen",
+      "level": 0,
+      "name": "undock_use_curve",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "False",
+      "description": "True to do a dry run along the perimeter without mowing",
+      "generator": "gen",
+      "level": 0,
+      "name": "perimeter_dry_run",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "False",
+      "description": "True if the docking station is at the home coordinate",
+      "generator": "gen",
+      "level": 0,
+      "name": "dock_station_at_home",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "2",
+      "description": "Distance to drive forward during docking",
+      "generator": "gen",
+      "level": 0,
+      "max": "100",
+      "min": "0",
+      "name": "docking_distance",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "1.5",
+      "description": "Distance to approach docking point",
+      "generator": "gen",
+      "level": 0,
+      "max": "5",
+      "min": "0",
+      "name": "docking_approach_distance",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "4",
+      "description": "How often should we retry docking",
+      "generator": "gen",
+      "level": 0,
+      "max": "50",
+      "min": "0",
+      "name": "docking_retry_count",
+      "type": "int_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "0",
+      "description": "Continue docking for extra time (s) to ensure good contact",
+      "generator": "gen",
+      "level": 0,
+      "max": "1.0",
+      "min": "0",
+      "name": "docking_extra_time",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "False",
+      "description": "Whether to attempt redocking if the voltage is no longer detected after docking.",
+      "generator": "gen",
+      "level": 0,
+      "name": "docking_redock",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "0",
+      "description": "Which perimeter signal should be used? 0-None, positive number gives signal number and uses counterclockwise docking, negative numbers use clockwise docking",
+      "generator": "gen",
+      "level": 0,
+      "max": "2",
+      "min": "-2",
+      "name": "perimeter_signal",
+      "type": "int_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "3",
+      "description": "Outline count to mow before filling",
+      "generator": "gen",
+      "level": 0,
+      "max": "255",
+      "min": "0",
+      "name": "outline_count",
+      "type": "int_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "0",
+      "description": "Outlines to overlap with fill",
+      "generator": "gen",
+      "level": 0,
+      "max": "255",
+      "min": "0",
+      "name": "outline_overlap_count",
+      "type": "int_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "0.0",
+      "description": "Additional outer outline offset, use positive values for safety, negative values to enlarge the area",
+      "generator": "gen",
+      "level": 0,
+      "max": "1.0",
+      "min": "-1.0",
+      "name": "outline_offset",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "0",
+      "description": "Mowing angle offset",
+      "generator": "gen",
+      "level": 0,
+      "max": "180",
+      "min": "-180",
+      "name": "mow_angle_offset",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "False",
+      "description": "If true then the offset is relative to East, if false then the offset is relative to the auto-detected angle.",
+      "generator": "gen",
+      "level": 0,
+      "name": "mow_angle_offset_is_absolute",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "0",
+      "description": "Mowing angle automatic increment. Will be added to the offset every time the entire map is finished",
+      "generator": "gen",
+      "level": 0,
+      "max": "180",
+      "min": "0",
+      "name": "mow_angle_increment",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "0.14",
+      "description": "Width of the mower",
+      "generator": "gen",
+      "level": 0,
+      "max": "2",
+      "min": "0.1",
+      "name": "tool_width",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "False",
+      "description": "True to enable mow motor",
+      "generator": "gen",
+      "level": 0,
+      "name": "enable_mower",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "False",
+      "description": "True to disable mowing automatically",
+      "generator": "gen",
+      "level": 0,
+      "name": "manual_pause_mowing",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "0.0",
+      "description": "Empty battery voltage (SOC 0%)",
+      "generator": "gen",
+      "level": 0,
+      "max": "90.0",
+      "min": "0.0",
+      "name": "battery_empty_voltage",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "0.0",
+      "description": "Full battery voltage (SOC 100%)",
+      "generator": "gen",
+      "level": 0,
+      "max": "90.0",
+      "min": "0.0",
+      "name": "battery_full_voltage",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "-1",
+      "description": "Voltage to return to docking station (immediate) (0 to deactivate)",
+      "generator": "gen",
+      "level": 0,
+      "name": "battery_low_voltage",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "-1",
+      "description": "SOC to return to docking station (immediate) (0 to deactivate)",
+      "generator": "gen",
+      "level": 0,
+      "name": "battery_low_soc",
+      "type": "int_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "-1",
+      "description": "Voltage to shutdown (immediate) (0 to deactivate)",
+      "generator": "gen",
+      "level": 0,
+      "name": "battery_shutdown_voltage",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "-1",
+      "description": "SOC to shutdown (immediate) (0 to deactivate)",
+      "generator": "gen",
+      "level": 0,
+      "name": "battery_shutdown_soc",
+      "type": "int_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "-1",
+      "description": "Do not start charge if voltage above. (0 to deactivate)",
+      "generator": "gen",
+      "level": 0,
+      "name": "charge_start_voltage",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "-1",
+      "description": "Do not start charge if battery SOC above (0 to deactivate)",
+      "generator": "gen",
+      "level": 0,
+      "name": "charge_start_soc",
+      "type": "int_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "-1",
+      "description": "Max. charge current before charging get switched off (0 to deactivate)",
+      "generator": "gen",
+      "level": 0,
+      "name": "charge_max_current",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "-1",
+      "description": "Charge up to this battery voltage, before charging get switched off (0 to deactivate)",
+      "generator": "gen",
+      "level": 0,
+      "name": "charge_stop_voltage",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "-1",
+      "description": "Charge up to this battery soc, before charging get switched off (0 to deactivate)",
+      "generator": "gen",
+      "level": 0,
+      "name": "charge_stop_soc",
+      "type": "int_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "0",
+      "description": "Stop charge if current drop below (0 to deactivate)",
+      "generator": "gen",
+      "level": 0,
+      "name": "charge_stop_current",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "0",
+      "description": "Charger min voltage to start charing or detect charger is connected (0 to deactivate)",
+      "generator": "gen",
+      "level": 0,
+      "name": "charger_min_voltage",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "0",
+      "description": "Charger max voltage to start charging (0 to deactivate)",
+      "generator": "gen",
+      "level": 0,
+      "name": "charger_max_voltage",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "0",
+      "description": "Min battery temperature to start charging (0 to deactivate)",
+      "generator": "gen",
+      "level": 0,
+      "name": "charge_min_battery_temperature",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "0",
+      "description": "Stop charge if battery tempertaure above (0 to deactivate)",
+      "generator": "gen",
+      "level": 0,
+      "name": "charge_max_battery_temperature",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "0",
+      "description": "Stop charge if balancer temperature above (0 to deactivate)",
+      "generator": "gen",
+      "level": 0,
+      "name": "charge_stop_balancer_temperature",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "75.0",
+      "description": "Motor temperature to pause mowing",
+      "generator": "gen",
+      "level": 0,
+      "max": "120.0",
+      "min": "0.0",
+      "name": "motor_hot_temperature",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "50.0",
+      "description": "Motor temperature to allow mowing",
+      "generator": "gen",
+      "level": 0,
+      "max": "120.0",
+      "min": "0.0",
+      "name": "motor_cold_temperature",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "0.2",
+      "description": "Wheel motor phase resistance in ohms (for I^2R thermal check)",
+      "generator": "gen",
+      "level": 0,
+      "max": "2.0",
+      "min": "0.01",
+      "name": "wheel_motor_phase_resistance",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "50.0",
+      "description": "Thermal overload threshold (W) over 180s window",
+      "generator": "gen",
+      "level": 0,
+      "max": "2000.0",
+      "min": "1.0",
+      "name": "wheel_motor_overload_power_long",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "120.0",
+      "description": "Thermal overload threshold (W) over 30s window",
+      "generator": "gen",
+      "level": 0,
+      "max": "2000.0",
+      "min": "1.0",
+      "name": "wheel_motor_overload_power_short",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "True",
+      "description": "Enable wheel motor thermal overload protection",
+      "generator": "gen",
+      "level": 0,
+      "name": "wheel_motor_thermal_enabled",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "0.5",
+      "description": "Maximum mower blade duty cycle power (0.0-1.0)",
+      "generator": "gen",
+      "level": 0,
+      "max": "1.0",
+      "min": "0.1",
+      "name": "mower_power_max",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "0.75",
+      "description": "Mower power multiplier (0.0-1.0), actual duty = mower_power_max * mower_power",
+      "generator": "gen",
+      "level": 0,
+      "max": "1.0",
+      "min": "0.5",
+      "name": "mower_power",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "0.2",
+      "description": "We allow driving as long as our position is better than this value (m)",
+      "generator": "gen",
+      "level": 0,
+      "max": "1.0",
+      "min": "0.01",
+      "name": "max_position_accuracy",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "10.0",
+      "description": "Time to wait after good GPS fix",
+      "generator": "gen",
+      "level": 0,
+      "max": "60.0",
+      "min": "0.0",
+      "name": "gps_wait_time",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "10.0",
+      "description": "Time to allow driving without valid GPS",
+      "generator": "gen",
+      "level": 0,
+      "max": "60.0",
+      "min": "0.0",
+      "name": "gps_timeout",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "False",
+      "description": "True to add a fake obstacle to hopefully help path approach",
+      "generator": "gen",
+      "level": 0,
+      "name": "add_fake_obstacle",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "False",
+      "description": "True to ignore gps errors. USE ONLY FOR SIMULATION!",
+      "generator": "gen",
+      "level": 0,
+      "name": "ignore_gps_errors",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "3",
+      "description": "Maximum attempts to reach the first point of the mow path before trimming",
+      "generator": "gen",
+      "level": 0,
+      "max": "10",
+      "min": "1",
+      "name": "max_first_point_attempts",
+      "type": "int_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "3",
+      "description": "After <max_first_point_attempts> we start to trim the path beginning this often",
+      "generator": "gen",
+      "level": 0,
+      "max": "10",
+      "min": "1",
+      "name": "max_first_point_trim_attempts",
+      "type": "int_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "0",
+      "description": "0 - Ignore, 1 - Dock, 2 - Dock until dry, 3 - Pause Automatic Mode",
+      "generator": "gen",
+      "level": 0,
+      "max": "3",
+      "min": "0",
+      "name": "rain_mode",
+      "type": "int_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "1",
+      "description": "Time to wait after rain to resume mowing",
+      "generator": "gen",
+      "level": 0,
+      "max": "1440",
+      "min": "30",
+      "name": "rain_delay_minutes",
+      "type": "int_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "0",
+      "description": "Rain must be detected continuosly for this time to trigger rain_mode",
+      "generator": "gen",
+      "level": 0,
+      "max": "300",
+      "min": "20",
+      "name": "rain_check_seconds",
+      "type": "int_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "\"\"",
+      "description": "Comma-separated contact configs: [!]<I|M|E|L|S><timeout_ms>. \"\n    \"I=Ignore, M=Monitor(costmap), E=Emergency (LL+HL, non-latched), \"\n    \"H=High-level Latching bumper emergency (costmap + HL latch, reset by S), \"\n    \"S=Kill switch (press resets all HL emergency). \"\n    \"Example: S,H,H,I -> contact1=kill switch, contact2-3=bumpers, contact4=ignored",
+      "generator": "gen",
+      "level": 0,
+      "name": "emergency_input_config",
+      "type": "str_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "\"\"",
+      "description": "Comma separated list of ultrasonic sensors, where each sensor can be enabled or disabled in modes '<E>nabled|<D>isabled",
+      "generator": "gen",
+      "level": 0,
+      "name": "uss_input_config",
+      "type": "str_t"
+    },
+    {
+      "cfg": "src/mower_logic/cfg/MowerLogic.cfg",
+      "default": "1",
+      "description": "Sensor behavior: 0=Ignore, 1=Bumper Emergency, 2=Bumper + US Stop, 3=Bumper + US Avoid",
+      "generator": "gen",
+      "level": 0,
+      "max": "3",
+      "min": "0",
+      "name": "sensor_behavior",
+      "type": "int_t"
+    },
+    {
+      "cfg": "src/mower_simulation/cfg/MowerSimulation.cfg",
+      "default": "36",
+      "description": "battery voltage",
+      "generator": "gen",
+      "level": 0,
+      "max": "72",
+      "min": "0",
+      "name": "battery_voltage",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_simulation/cfg/MowerSimulation.cfg",
+      "default": "40",
+      "description": "battery voltage",
+      "generator": "gen",
+      "level": 0,
+      "max": "100",
+      "min": "0",
+      "name": "temperature_mower",
+      "type": "double_t"
+    },
+    {
+      "cfg": "src/mower_simulation/cfg/MowerSimulation.cfg",
+      "default": "False",
+      "description": "is charging",
+      "generator": "gen",
+      "level": 0,
+      "name": "is_charging",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/mower_simulation/cfg/MowerSimulation.cfg",
+      "default": "False",
+      "description": "mower error",
+      "generator": "gen",
+      "level": 0,
+      "name": "mower_error",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/mower_simulation/cfg/MowerSimulation.cfg",
+      "default": "False",
+      "description": "mower running",
+      "generator": "gen",
+      "level": 0,
+      "name": "mower_running",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/mower_simulation/cfg/MowerSimulation.cfg",
+      "default": "False",
+      "description": "wheels_stalled",
+      "generator": "gen",
+      "level": 0,
+      "name": "wheels_stalled",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/mower_simulation/cfg/MowerSimulation.cfg",
+      "default": "False",
+      "description": "emergency_stop",
+      "generator": "gen",
+      "level": 0,
+      "name": "emergency_stop",
+      "type": "bool_t"
+    },
+    {
+      "cfg": "src/mower_simulation/cfg/MowerSimulation.cfg",
+      "default": "False",
+      "description": "rain",
+      "generator": "gen",
+      "level": 0,
+      "name": "rain",
+      "type": "bool_t"
+    }
+  ],
+  "per_file": {
+    "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg": 35,
+    "src/lib/hoverboard-driver/config/Hoverboard.cfg": 7,
+    "src/lib/navigation_layers/contact_sensor_layer/cfg/ContactSensorLayer.cfg": 3,
+    "src/lib/navigation_layers/range_sensor_layer/cfg/RangeSensorLayer.cfg": 14,
+    "src/lib/navigation_layers/social_navigation_layers/cfg/ProxemicLayer.cfg": 6,
+    "src/mower_logic/cfg/MowerLogic.cfg": 61,
+    "src/mower_simulation/cfg/MowerSimulation.cfg": 8
+  },
+  "tier": "contract",
+  "total_parameters": 134
+}
