@@ -41,11 +41,17 @@ SOURCE_EXT = (".cpp", ".cc", ".cxx", ".h", ".hpp", ".py")
 
 
 def unbuilt_sources(pkg_dir):
-    """Source files present in the package but not reachable from any declared target."""
+    """Source files present in the package but not reachable from any declared target.
+
+    `tools/` is excluded. It holds repository tooling that happens to live inside a package
+    directory — xbot_msgs/tools/generate_rename_references.py is the M2.1 rename-reference
+    generator — and counting it made a complete message package look unfinished. A total
+    that counts the generator is a function of the generator.
+    """
     n = 0
     for dirpath, dirnames, filenames in os.walk(pkg_dir):
         dirnames[:] = [d for d in dirnames if d not in (".git", "build", "install", "log",
-                                                        "__pycache__", "generated")]
+                                                        "__pycache__", "generated", "tools")]
         n += sum(1 for f in filenames if f.endswith(SOURCE_EXT))
     return n
 
