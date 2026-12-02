@@ -44,8 +44,6 @@
        "The manifest contains invalid XML", which is how this was found. -->
   <build_depend>libwebsocketpp-dev</build_depend>
   <build_depend>libboost-dev</build_depend>
-  <build_depend>libwebsocketpp-dev</build_depend>
-  <build_depend>libboost-dev</build_depend>
 
   <!-- Deliberately absent: xbot_msgs, roscpp, std_msgs. The node uses no xbot_msgs
        or std_msgs type and there is no ROS 1 build on this branch. xbot_msgs is not
