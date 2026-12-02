@@ -98,6 +98,16 @@ def main():
     if names is None:
         print("GATE ERROR: could not read the ROS graph: %s" % err)
         return 2
+    if not names:
+        # An empty node list is not a graph with zero expected nodes in it. `ros2 node list`
+        # returns an empty success when discovery has not propagated (or the daemon is
+        # absent), which under an emulator is the common case. Reporting "0 of N present"
+        # there would look like a working gate refusing, and the next reader would act on
+        # it. Refuse to answer instead.
+        print("GATE ERROR: the graph query succeeded but returned no nodes at all — that is "
+              "indistinguishable from discovery not working, so the gate will not report a "
+              "verdict. Check ROS_DOMAIN_ID / ROS_DISCOVERY_SERVER, or run on native arch.")
+        return 2
 
     present, missing = [], []
     for name, _pkg in expected:
