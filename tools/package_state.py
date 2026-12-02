@@ -56,6 +56,25 @@ def unbuilt_sources(pkg_dir):
     return n
 
 
+def exclusion_conflicts(rows):
+    """Packages the list says are built but which carry a COLCON_IGNORE marker.
+
+    Found by accident on ros2_dev: `mower_simulation` is classified ros2-code and
+    `contact_sensor_layer` interfaces-only, and both carry the marker M0.3 generated before
+    those packages were ported. colcon's only signal was a warning — "ignoring unknown
+    package ... in --packages-select" — and the package simply was not built. The state list
+    and the exclusion list disagreed, silently.
+    """
+    out = []
+    for row in rows:
+        pkg, rel = row[0], row[3]
+        if row[2].startswith("ros1-not-built"):
+            continue
+        if os.path.exists(os.path.join(rel, "COLCON_IGNORE")):
+            out.append((pkg, row[2], rel))
+    return out
+
+
 def classify(pkg_dir, manifest):
     text = open(manifest, encoding="utf-8", errors="replace").read()
     name_m = NAME_RE.search(text)
@@ -127,12 +146,20 @@ def render(rows):
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "print"
     rows = scan()
+    conflicts = exclusion_conflicts(rows)
+    if conflicts:
+        print("EXCLUSION CONFLICT: these packages are listed as built but carry COLCON_IGNORE,")
+        print("so colcon will not build them and says only 'ignoring unknown package':")
+        for pkg, state, rel in conflicts:
+            print("  %-24s %-28s %s" % (pkg, state, rel))
     text = render(rows)
     if mode == "baseline":
         open(OUT, "w", encoding="utf-8").write(text)
         print("wrote %s (%d packages)" % (OUT, len(rows)))
-        return 0
+        return 1 if conflicts else 0
     if mode == "check":
+        if conflicts:
+            return 1
         if not os.path.exists(OUT):
             print("CHECK FAIL: no committed PACKAGE_STATE.txt")
             return 1
