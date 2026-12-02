@@ -58,8 +58,40 @@ PKG_IN_BLOCK_RE = re.compile(r'package="([^"]+)"')
 # from memory. If you remove an entry's reason, the entry goes stale and fails.
 # ---------------------------------------------------------------------------
 ALLOW = {
-    "launched-not-declared": {},
-    "declared-not-launched": {},
+    "launched-not-declared": {
+        # Dev/sim/GUI entry points, never the product graph entered at
+        # open_mower.launch.py. The product image does not carry GUI tools.
+        "rviz": "GUI; named only by sim/dev entry points (sim_mower_logic, sim_navigation, test_playback) — the headless product never launches it",
+        "rviz2": "GUI; named only by the remote_rviz entry point",
+        "rqt_reconfigure": "GUI dev tool; named only by remote_rviz and test_playback",
+        "mower_utils": "named only by test_playback (a dev playback entry point)",
+        "rosbag2_cli": "named only by debug/sim entry points (debug/positioning, debug/slip, test_playback, uss_slowdown_sim); the product's include/_record.launch.py runs `ros2 bag record` through ExecuteProcess, which the Node scan cannot see — its own docstring names installation an image question",
+        # ESC bring-up for the hoverboard / odrive 4x4 bodies. These include files
+        # are reachable from NO top-level entry point (grep of the whole launch
+        # tree); STRIGA's ESC is driven by mower_comms. Revisit when those bodies
+        # are ported — until then declaring them would put ROS 1 driver packages
+        # in the STRIGA image for a graph that cannot start.
+        "controller_manager": "ros2_control bring-up for the hoverboard/odrive ESC includes (_hoverboard4x4, _odrive_can4x4), which no top-level entry point includes; STRIGA's ESC is mower_comms",
+        "hoverboard_driver": "hoverboard 4x4 ESC driver, named only by include/_hoverboard4x4.launch.py — unreachable from any top-level entry point, body not ported",
+        "odrive_ros_control": "odrive 4x4 driver, named only by include/_odrive_can4x4.launch.py — unreachable from any top-level entry point, body not ported",
+    },
+    "declared-not-launched": {
+        # Runtime dependencies the graph USES without launching as a node:
+        # message packages and pluginlib plugins named in parameter files.
+        "mower_msgs": "transitive message dependency: nodes across the graph exchange its messages; nothing launches it as a node",
+        "rtcm_msgs": "message dependency of the NTRIP correction path (remapped `rtcm` topic in include/_gps.launch.py, include/_ntrip_client.launch.py)",
+        "ftc_local_planner": "pluginlib controller plugin loaded by mbf_costmap_nav — named in params/move_base_flex.yaml and include/_move_base.launch.py params, not launched as a node",
+        "global_planner": "pluginlib global-planner plugin loaded by mbf_costmap_nav — named in params/move_base_flex.yaml, not launched as a node",
+        "range_sensor_layer": "costmap_2d layer plugin named by params/costmap_common_params.yaml, local/global/uss costmap params",
+        "contact_sensor_layer": "costmap_2d layer plugin named by params local/global costmap params; in-tree, interfaces-only (its own port is a node-port task, not this manifest's)",
+        # ros_control controller names for the hoverboard/odrive ESC bring-up.
+        # Referenced by params/hardware_specific/STRIGA/drive4x4.yaml, which only
+        # the unreachable ESC includes load. ROS 1 controller names — the params
+        # file is itself unported (plan §4b.10); the ESC bring-up port renames or
+        # removes them, and this entry going stale is how that gets noticed.
+        "joint_state_controller": "ros_control controller named by params/hardware_specific/STRIGA/drive4x4.yaml, loaded only by the unreachable hoverboard/odrive ESC includes; ROS 1 name, params unported (plan §4b.10)",
+        "diff_drive_controller": "ros_control controller named by params/hardware_specific/STRIGA/drive4x4.yaml, loaded only by the unreachable hoverboard/odrive ESC includes; ROS 1 name, params unported (plan §4b.10)",
+    },
     "pinned-not-declared": {},
     "pinned-not-in-launch-tree": {},
 }
