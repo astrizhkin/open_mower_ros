@@ -40,11 +40,25 @@ def run(cmd):
     return out.stdout, ""
 
 
+def qualify(name, namespace="/"):
+    """One canonical form for a node: namespace-qualified, no trailing slash.
+
+    Matching is exact against this form. It used to be a substring test, and the reviewer
+    defeated it: `joy_teleop` expecting /joy_vel PASSED when /joy_teleop published nothing
+    and a different node /joy_teleop_ext published /joy_vel. Same for `mower_comms` satisfied
+    by `/mower_comms_sim`. Presence was already exact; a publisher check that is looser than
+    the presence check makes the verdict line mean something other than what it says.
+    """
+    ns = (namespace or "/").rstrip("/")
+    return "%s/%s" % (ns, name.strip().lstrip("/"))
+
+
 def rclpy_graph():
     """Ask the graph directly. The `ros2` CLI is a separate Python process, and under an
     emulator it is both slow and dependent on UDP multicast discovery, which does not work
     under QEMU (measured 2026-12-02: an in-process rclpy query saw the graph while
-    `ros2 node list --no-daemon` saw nothing). Returns (names, {topic: [node names]}, err).
+    `ros2 node list --no-daemon` saw nothing). Returns (names, {topic: [node names]}, err),
+    with every node name namespace-qualified.
     """
     try:
         import rclpy
@@ -58,7 +72,7 @@ def rclpy_graph():
     while time.time() < deadline:
         rclpy.spin_once(probe, timeout_sec=0.2)
         pairs = probe.get_node_names_and_namespaces()
-        names.update(n for n, _ns in pairs)
+        names.update(qualify(n, ns) for n, ns in pairs)
         # `get_endpoint_info_by_topic` does not exist on Jazzy's Node (measured). The
         # precise question — does THIS node publish THIS topic — is answered per node by
         # get_publisher_names_and_types_by_node, which does. A subscriber-only node returns
@@ -70,13 +84,15 @@ def rclpy_graph():
                 published = probe.get_publisher_names_and_types_by_node(nname, nns)
             except Exception:
                 # The remote node may not answer; fall back to the topic's publisher count
-                # so a slow peer cannot make the gate claim a topic has no publisher.
+                # so a slow peer cannot make the gate claim a topic has no publisher. The
+                # owner is recorded as unknown, which fails the exact-name check below
+                # rather than crediting a node that was not asked.
                 for topic, _t in probe.get_topic_names_and_types():
                     if probe.count_publishers(topic) > 0:
-                        pubs.setdefault(topic, set()).add(nname)
+                        pubs.setdefault(topic, set()).add("<unqueriable>")
                 continue
             for topic, _types in published:
-                pubs.setdefault(topic, set()).add(nname)
+                pubs.setdefault(topic, set()).add(qualify(nname, nns))
         if names and all(t in pubs for t in WANT_TOPICS):
             break
     probe.destroy_node()
@@ -99,7 +115,7 @@ def publishers_of(topic):
     out, err = run(["ros2", "topic", "info", topic, "-v", "--no-daemon"])
     if out is None:
         return None, err
-    names, in_pub = [], False
+    names, in_pub, pending = [], False, None
     for line in out.splitlines():
         s = line.strip()
         if s.startswith("Publisher count"):
@@ -109,7 +125,10 @@ def publishers_of(topic):
             in_pub = False
             continue
         if in_pub and s.startswith("Node name:"):
-            names.append(s.split("Node name:", 1)[1].strip())
+            pending = s.split("Node name:", 1)[1].strip()
+        elif in_pub and s.startswith("Node namespace:") and pending is not None:
+            names.append(qualify(pending, s.split("Node namespace:", 1)[1].strip()))
+            pending = None
     return names, ""
 
 
@@ -118,8 +137,8 @@ def evaluate(rows, names, pubs_map, args, must_be_absent):
     expected = [p[0] for p in rows]
     present, missing = [], []
     for name in expected:
-        bare = name.lstrip("/")
-        if any(n.rstrip("/") == "/" + bare or n.rstrip("/") == bare for n in names):
+        want = qualify(name)
+        if any(n == want for n in names):
             present.append(name)
         else:
             missing.append(name)
@@ -139,8 +158,7 @@ def evaluate(rows, names, pubs_map, args, must_be_absent):
             pub_fail.append((name, topic, "graph query failed: %s" % perr))
         elif not pubs:
             pub_fail.append((name, topic, "no publisher (subscriber-only or absent)"))
-        elif not any(name.rstrip("/") in p.rstrip("/") or p.rstrip("/").endswith("/" + name)
-                     for p in pubs):
+        elif qualify(name) not in pubs:
             pub_fail.append((name, topic, "published, but not by the expected node: %s" % pubs))
         else:
             pub_ok += 1
