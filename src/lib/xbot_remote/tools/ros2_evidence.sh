@@ -48,6 +48,13 @@ VX=${VX:-0.3}
 VZ=${VZ:-0.1}
 HZ=${HZ:-10}
 DURATION=${DURATION:-20}
+# EXPECT_PEAK is the value the measurement asserts the peak equals. It defaults to VX,
+# which is the honest pairing for a normal run. It is a separate knob for one reason:
+# while expect-peak is hard-wired to VX, the peak assertion cannot be observed to fail
+# from this harness at all, and an assertion nobody has seen refuse is a claim rather
+# than a test. Setting EXPECT_PEAK different from VX contradicts it deliberately, and
+# only a negative leg does that.
+EXPECT_PEAK=${EXPECT_PEAK:-$VX}
 # These two are the emulated host's startup costs, measured on this machine, not
 # guesses: an rclcpp process needs tens of seconds before it is on the graph.
 # NODE_WAIT is a wall-clock budget in seconds; NODE_QUERIES is the count budget.
@@ -68,39 +75,74 @@ LISTENER_WAIT=${LISTENER_WAIT:-75}
 
 # --- the workspace assertion, as a function, so it can be tested without a robot ---
 # Two install layouts are correct and both must be accepted:
-#   colcon default      -> $WS/install/xbot_remote
+#   colcon default         -> $WS/install/xbot_remote
 #   colcon --merge-install -> $WS/install
-# The match is an exact path component, not a suffix. The previous form
+# The match is an exact path component, not a suffix. The original form
 # (`grep -q "install/xbot_remote$"`) failed in both directions: it refused a correct
-# --merge-install workspace (false red), and because it was unanchored it also
-# matched any path *ending* in install/xbot_remote - including another checkout's
-# install tree already on the path - so the gate could certify a workspace that is
-# not the one under test (false green). Exact equality against the two prefixes this
-# script knows about removes both.
+# --merge-install workspace (false red), and because it was unanchored it also matched
+# any path *ending* in install/xbot_remote - including another checkout's install tree
+# already on the path - so the gate could certify a workspace that is not the one under
+# test (false green).
+#
+# Two more axes the first fix left untested, both found by review:
+#   * spelling. A path copied out of a `-v` spec often ends in `/`. Comparing raw
+#     strings made `$WS` and `$WS/` different workspaces, so three correct cases
+#     refused because of how the input was written rather than what it was. Both the
+#     argument and each PATH entry are normalised of a trailing slash.
+#   * package identity. Accepting `$WS/install` on sight is not safe: a merged tree
+#     that built some *other* package matches, and the gate certifies a workspace where
+#     xbot_remote was never built - the exact packaging bug it exists to catch, coming
+#     back as a pass. So a match must also find this package's ament index marker:
+#       <entry>/share/ament_index/resource_index/packages/xbot_remote
+#     which is the correct location in both layouts, because the entry already differs.
 ament_prefix_has_this_ws() {
-    local ws="$1" entry
+    local ws="${1%/}" entry marker
     local -a entries
     AMENT_MATCHED_ENTRY=""
     IFS=':' read -r -a entries <<< "$AMENT_PREFIX_PATH"
     for entry in "${entries[@]}"; do
+        entry="${entry%/}"
         if [ "$entry" = "$ws/install/xbot_remote" ] || [ "$entry" = "$ws/install" ]; then
-            AMENT_MATCHED_ENTRY="$entry"
-            return 0
+            marker="$entry/share/ament_index/resource_index/packages/xbot_remote"
+            if [ -e "$marker" ]; then
+                AMENT_MATCHED_ENTRY="$entry"
+                return 0
+            fi
         fi
     done
     return 1
 }
 
-# `bash ros2_evidence.sh --selftest` exercises that gate on its own - no ROS, no
-# build, no node, two seconds. A gate that has never been observed to refuse is a
-# claim, not a gate, so both the accepting cases and the refusing cases are asserted.
+# `bash ros2_evidence.sh --selftest` exercises that gate on its own - no ROS, no node,
+# a couple of seconds. A gate that has never been observed to refuse is a claim, not a
+# gate, so both the accepting cases and the refusing cases are asserted. The fixtures
+# are built in a temp tree because the gate now reads the filesystem: a string-only
+# selftest could not tell "the path matched" from "this package is actually installed
+# there", which is the distinction the gate exists for.
 if [ "${1:-}" = "--selftest" ]; then
-    SELFTEST_WS=${SELFTEST_WS:-/opt/ros2_ws}
+    ST_ROOT=$(mktemp -d)
+    trap 'rm -rf "$ST_ROOT"' EXIT
+    ST_WS=${SELFTEST_WS:-$ST_ROOT/ws}
+    ST_OTHER=$ST_ROOT/other-checkout
+    mk_marker() { mkdir -p "$(dirname "$1")" && : > "$1"; }
+    # isolated layout, this package present
+    mk_marker "$ST_WS/install/xbot_remote/share/ament_index/resource_index/packages/xbot_remote"
+    # merged layout, this package present
+    mk_marker "$ST_WS/install/share/ament_index/resource_index/packages/xbot_remote"
+    # merged layout containing only some other package - no xbot_remote marker
+    mk_marker "$ST_ROOT/merged-other/install/share/ament_index/resource_index/packages/otherpkg"
+    # a directory that looks like an isolated install but has no ament marker
+    mkdir -p "$ST_ROOT/no-marker/install/xbot_remote/lib/xbot_remote"
+    # suffix look-alike, fully populated
+    mk_marker "$ST_WS/install/xbot_remote_extra/share/ament_index/resource_index/packages/xbot_remote_extra"
+    # another checkout, fully populated - must never satisfy the gate
+    mk_marker "$ST_OTHER/install/xbot_remote/share/ament_index/resource_index/packages/xbot_remote"
+
     FAILS=0
-    st_check() { # <description> <want 0=accept 1=refuse> <AMENT_PREFIX_PATH value>
-        local desc="$1" want="$2" val="$3" got
+    st_check() { # <description> <want 0=accept 1=refuse> <AMENT_PREFIX_PATH> <ws spelling>
+        local desc="$1" want="$2" val="$3" ws="$4" got
         AMENT_PREFIX_PATH="$val"
-        if ament_prefix_has_this_ws "$SELFTEST_WS"; then got=0; else got=1; fi
+        if ament_prefix_has_this_ws "$ws"; then got=0; else got=1; fi
         if [ "$got" -eq "$want" ]; then
             echo "  ok    $desc (accept=$got)"
         else
@@ -108,15 +150,19 @@ if [ "${1:-}" = "--selftest" ]; then
             FAILS=$((FAILS + 1))
         fi
     }
-    echo "== selftest: ament_prefix_has_this_ws against $SELFTEST_WS"
-    st_check "colcon default install dir"            0 "/opt/ros/jazzy:/opt/ros2_ws/install/xbot_remote"
-    st_check "--merge-install layout"                0 "/opt/ros/jazzy:/opt/ros2_ws/install"
-    st_check "real entry behind a decoy entry"       0 "/tmp/other/install/xbot_remote:/opt/ros2_ws/install/xbot_remote"
-    st_check "nothing built (the packaging bug)"     1 "/opt/ros/jazzy"
-    st_check "another checkout's install tree"       1 "/opt/ros/jazzy:/home/other/wt/install/xbot_remote"
-    st_check "suffix look-alike"                     1 "/opt/ros/jazzy:/opt/ros2_ws/install/xbot_remote_extra"
-    st_check "empty AMENT_PREFIX_PATH"               1 ""
-    echo "SELFTEST_WS=$SELFTEST_WS fails=$FAILS"
+    echo "== selftest: ament_prefix_has_this_ws (fixtures under $ST_ROOT)"
+    st_check "colcon default install dir"              0 "/opt/ros/jazzy:$ST_WS/install/xbot_remote" "$ST_WS"
+    st_check "--merge-install layout"                  0 "/opt/ros/jazzy:$ST_WS/install" "$ST_WS"
+    st_check "real entry behind a decoy entry"         0 "$ST_OTHER/install/xbot_remote:$ST_WS/install/xbot_remote" "$ST_WS"
+    st_check "ws spelled with a trailing slash"        0 "$ST_WS/install/xbot_remote" "$ST_WS/"
+    st_check "entry spelled with a trailing slash"     0 "$ST_WS/install/xbot_remote/" "$ST_WS"
+    st_check "nothing built (the packaging bug)"       1 "/opt/ros/jazzy" "$ST_WS"
+    st_check "another checkout's install tree"         1 "/opt/ros/jazzy:$ST_OTHER/install/xbot_remote" "$ST_WS"
+    st_check "suffix look-alike"                       1 "/opt/ros/jazzy:$ST_WS/install/xbot_remote_extra" "$ST_WS"
+    st_check "empty AMENT_PREFIX_PATH"                 1 "" "$ST_WS"
+    st_check "merged tree without this package"        1 "/opt/ros/jazzy:$ST_ROOT/merged-other/install" "$ST_ROOT/merged-other"
+    st_check "isolated dir with no ament marker"       1 "/opt/ros/jazzy:$ST_ROOT/no-marker/install/xbot_remote" "$ST_ROOT/no-marker"
+    echo "SELFTEST_WS=$ST_WS fails=$FAILS"
     if [ "$FAILS" -eq 0 ]; then exit 0; else exit 1; fi
 fi
 
@@ -253,9 +299,15 @@ echo "== measuring /joy_vel for ${MEASURE}s; frames sent after a ${LISTENER_WAIT
 # false-red path that the exact tie does not already create.
 MIN_SAMPLES=${MIN_SAMPLES:-$((DURATION * HZ * 4 / 5))}
 python3 "$TOOLS/measure_twist.py" --duration "$MEASURE" --threshold 0.2 --min-window 2 \
-    --expect-peak "$VX" --expect-samples-file /tmp/ws_sent_frames.txt \
+    --expect-peak "$EXPECT_PEAK" --expect-samples-file /tmp/ws_sent_frames.txt \
     --min-samples "$MIN_SAMPLES" /joy_vel &
 MEASURE_PID=$!
+if [ "$EXPECT_PEAK" != "$VX" ]; then
+    # Printed so a reader of the transcript can never mistake this for a product
+    # result: the sender is sending VX and the measurement is asserting a different
+    # peak on purpose, to show the peak assertion can refuse.
+    echo "  NOTE: expect-peak $EXPECT_PEAK != sent vx $VX - deliberate contradiction of the peak assertion (negative leg)"
+fi
 # The listener is another rclcpp process: under emulation it needs the same tens of
 # seconds to appear on the graph, so the frames have to keep coming after it lands.
 sleep "$LISTENER_WAIT"
