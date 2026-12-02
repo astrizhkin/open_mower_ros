@@ -6,7 +6,7 @@
 #   interfaces-only  rosidl interfaces only, NO target, unbuilt sources present
 #                    -> NOT a ported package
 #   ros1-not-built   catkin manifest, present in the tree, excluded from the build
-# total packages: 29  interfaces-only (3 unbuilt source files)=1, ros1-not-built (0 source files)=3, ros1-not-built (1 source files)=2, ros1-not-built (18 source files)=1, ros1-not-built (20 source files)=1, ros1-not-built (25 source files)=1, ros1-not-built (3 source files)=7, ros1-not-built (4 source files)=2, ros1-not-built (5 source files)=1, ros1-not-built (6 source files)=2, ros1-not-built (7 source files)=1, ros1-not-built (9 source files)=2, ros2-code=3, ros2-msgs=2
+# total packages: 29  ament-no-targets=1, interfaces-only (3 unbuilt source files)=1, ros1-not-built (0 source files)=3, ros1-not-built (1 source files)=2, ros1-not-built (18 source files)=1, ros1-not-built (20 source files)=1, ros1-not-built (3 source files)=7, ros1-not-built (4 source files)=2, ros1-not-built (5 source files)=1, ros1-not-built (6 source files)=2, ros1-not-built (7 source files)=1, ros1-not-built (9 source files)=2, ros2-code=3, ros2-msgs=2
 # name	build_type	state	path
 contact_sensor_layer	ament_cmake	interfaces-only (3 unbuilt source files)	src/lib/navigation_layers/contact_sensor_layer
 e3_lib	catkin	ros1-not-built (3 source files)	src/lib/e3_lib
@@ -21,7 +21,7 @@ mower_utils	catkin	ros1-not-built (3 source files)	src/mower_utils
 navigation_layers	catkin	ros1-not-built (0 source files)	src/lib/navigation_layers/navigation_layers
 odrive_can	catkin	ros1-not-built (4 source files)	src/lib/ros_odrive/odrive_node
 odrive_ros_control	catkin	ros1-not-built (3 source files)	src/lib/ros_odrive/odrive_ros_control
-open_mower	catkin	ros1-not-built (25 source files)	src/open_mower
+open_mower	ament_cmake	ament-no-targets	src/open_mower
 range_sensor_layer	catkin	ros1-not-built (3 source files)	src/lib/navigation_layers/range_sensor_layer
 slic3r_coverage_planner	catkin	ros1-not-built (3 source files)	src/lib/slic3r_coverage_planner
 social_navigation_layers	catkin	ros1-not-built (5 source files)	src/lib/navigation_layers/social_navigation_layers

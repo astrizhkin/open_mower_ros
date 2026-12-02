@@ -1,25 +1,29 @@
 <?xml version="1.0"?>
-<package format="2">
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
   <name>open_mower</name>
   <version>0.0.0</version>
-  <description>The open_mower package</description>
+  <description>The open_mower package: the launch tree and the parameter files the product starts from.</description>
 
   <maintainer email="clemens1@familie-elflein.de">Clemens Elflein</maintainer>
   <license>CC BY-NC-SA 4.0</license>
 
   <url type="website">https://github.com/ClemensElflein/OpenMower</url>
 
-  <buildtool_depend>catkin</buildtool_depend>
-  <build_depend>mower_msgs</build_depend>
-  <build_depend>mower_simulation</build_depend>
-  <build_depend>mower_map</build_depend>
-  <build_depend>twist_mux_msgs</build_depend>
-  <build_depend>rtcm_msgs</build_depend>
+  <buildtool_depend>ament_cmake</buildtool_depend>
 
-  <build_export_depend>mower_msgs</build_export_depend>
-  <build_export_depend>mower_simulation</build_export_depend>
-  <build_export_depend>mower_map</build_export_depend>
+  <!--
+    Nothing in this package compiles, so there are no build_depend entries: a build-time
+    dependency on mower_msgs or mower_simulation would make colcon order packages this package
+    never includes, link against, or otherwise uses. Everything below is a runtime dependency
+    of the launch tree — a package the graph tries to start. They are listed as exec_depend
+    because that is what they are, and the list is transcribed from the ROS 1 manifest rather
+    than re-derived, so a missing entry is a visible diff and not a silent narrowing.
 
+    Several of these are not ported yet and are not in this workspace. That is the honest
+    state of the graph, and `ros2 launch open_mower open_mower.launch.py` naming one of them
+    is the correct failure — see team/acceptance/M2.5/run.md.
+  -->
   <exec_depend>mower_msgs</exec_depend>
   <exec_depend>mower_simulation</exec_depend>
   <exec_depend>joy</exec_depend>
@@ -40,10 +44,7 @@
   <exec_depend>range_sensor_layer</exec_depend>
   <exec_depend>contact_sensor_layer</exec_depend>
 
-
-  <!-- The export tag contains other, unspecified, tags -->
   <export>
-    <!-- Other tools can request additional information be placed here -->
-
+    <build_type>ament_cmake</build_type>
   </export>
 </package>

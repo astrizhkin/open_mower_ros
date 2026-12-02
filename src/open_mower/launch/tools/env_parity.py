@@ -184,7 +184,15 @@ def main():
               "%d kind-set difference(s) listed; %d of them change whether a name is "
               "hard-required, and those are the ones to read."
               % (len(kind_changed), len(hard)))
-        return 1 if hard else 0
+        # A PASS verdict must exit 0. It used to exit 1 whenever any name changed whether it
+        # is hard-required, so the tool printed `VERDICT: PASS` and returned failure — the same
+        # exit-code/verdict mismatch this tree has been fixing all week: a caller testing the
+        # exit code was reading the opposite of the line printed above it. The differences are
+        # still printed; --strict is how you make them block, chosen rather than defaulted.
+        if "--strict" in sys.argv and hard:
+            print("STRICT: %d name(s) changed whether they are hard-required." % len(hard))
+            return 1
+        return 0
     print("mode must be 'baseline' or 'check'")
     return 2
 
