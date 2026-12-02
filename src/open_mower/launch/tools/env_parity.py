@@ -152,10 +152,12 @@ def main():
         # hard-required in one tree and never hard-required in the other.
         # Comparing kind *sets* per name is too weak: a name read with $(env X) in three
         # files and downgraded to a default in one of them still has "required" in its set,
-        # so the set comparison says nothing. Counting the hard-required reads catches the
-        # one-site downgrade — which is exactly how a mower starts booting on a default.
+        # so the set comparison says nothing. Compare the *set of files* that read each name
+        # hard-required — comparing their COUNTS (which this used to do) lets a required read
+        # move from one file to another and report no difference at all.
         hard = sorted(n for n in set(a) & set(b)
-                      if len(a[n].get("required_files", ())) != len(b[n].get("required_files", ())))
+                      if set(a[n].get("required_files", ()))
+                      != set(b[n].get("required_files", ())))
         print("ROS 1 tree : %d names (%s)" % (
             len(a), ",".join("%s=%d" % kv for kv in sorted(
                 {k: sum(1 for v in a.values() if k in v["kinds"])
