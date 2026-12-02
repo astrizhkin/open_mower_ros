@@ -34,6 +34,8 @@
 #include <tf2/convert.h>
 #include <tf2/time.h>
 #include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
+#include <tf2_ros/buffer.h>            // tf2_ros::Buffer lives here in Jazzy; transform_listener.h alone is not enough
+#include <tf2_ros/create_timer_ros.h>
 #include <tf2_ros/transform_broadcaster.h>
 #include <tf2_ros/transform_listener.h>
 
@@ -480,7 +482,7 @@ void onGpsPose(const xbot_msgs::msg::AbsolutePose::SharedPtr msg) {
 
 bool findStaticTransform(const std::string& targetFrame, const std::string& sourceFrame, tf2::Vector3 &vec) {
     tf2_ros::Buffer tfBuffer(gnode->get_clock());
-    tf2_ros::TransformListener tfListener(tfBuffer, *gnode, true);
+    tf2_ros::TransformListener tfListener(tfBuffer, gnode, true);
     try{
         geometry_msgs::msg::TransformStamped transform = tfBuffer.lookupTransform(targetFrame, sourceFrame, gnode->get_clock()->now(), tf2::durationFromSec(20.0));
         tf2::fromMsg(transform.transform.translation,vec);
@@ -527,7 +529,7 @@ int main(int argc, char **argv) {
         accel_bias.setValue(accel_bias_x,accel_bias_y,accel_bias_z);
         skip_accelermoter_calibration = true;
     }
-    if(!findStaticTransform("base_link", "gps")){
+    if(!findStaticTransform("base_link", "gps", antenna_offset)){
         // Same behaviour as ROS 1: no antenna offset, no node. A positioning node that
         // guesses its antenna offset is worse than one that refuses to start.
         rclcpp::shutdown();
