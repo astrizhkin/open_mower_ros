@@ -18,20 +18,11 @@ REPO = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
 def generate_launch_description():
     manifest = os.path.join(HERE, "EXPECTED_NODES.txt")
     ld = LaunchDescription([DeclareLaunchArgument("manifest", default_value=manifest)])
-    with open(manifest, encoding="utf-8") as handle:
-        for line in handle:
-            if line.startswith("#") or not line.strip():
-                continue
-            parts = line.rstrip("\n").split("\t")
-            if len(parts) < 5:
-                continue
-            name, _pkg, _exe, _src, topic = parts[:5]
-            # ExecuteProcess, not Node: `open_mower` is not an ament package yet, so there
-            # is no package share directory to resolve an executable from. The script path
-            # is the honest form while the package is still catkin.
-            ld.add_action(ExecuteProcess(
-                cmd=["python3", os.path.join(HERE, "stub_node.py"), "--name", name] +
-                        (["--publish", topic] if topic else ["--subscribe", "/stub/idle"]),
-                name="stub_" + name.lstrip("/"), output="log",
-            ))
+    # ExecuteProcess, not Node: `open_mower` is not an ament package yet, so there is no
+    # package share directory to resolve an executable from. One process hosts every stub
+    # node — 26 separate rclpy processes under QEMU starved the container so badly that
+    # `ros2 node list` could not finish, and a gate that cannot read the graph is useless.
+    ld.add_action(ExecuteProcess(
+        cmd=["python3", os.path.join(HERE, "stub_node.py"), "--from-manifest", manifest],
+        name="stub_graph", output="screen"))
     return ld

@@ -27,9 +27,12 @@ import sys
 import time
 
 
+CMD_TIMEOUT = 180.0   # QEMU: `ros2 node list` did not finish inside 60 s with a 26-node graph
+
+
 def run(cmd):
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=CMD_TIMEOUT)
     except (subprocess.TimeoutExpired, OSError) as exc:
         return None, str(exc)
     if out.returncode != 0:
