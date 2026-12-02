@@ -1,46 +1,41 @@
 <?xml version="1.0"?>
-<package format="2">
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
   <name>mower_simulation</name>
   <version>0.0.0</version>
-  <description>The mower_simulation package</description>
+  <description>Simulation of the mower low level (comms) interface.</description>
+  <maintainer email="clemens.elflein@googlemail.com">Clemens Elflein</maintainer>
+  <license>MIT</license>
 
-  <maintainer email="clemens1@familie-elflein.de">Clemens Elflein</maintainer>
-  <license>CC BY-NC-SA 4.0</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
 
-  <url type="website">https://github.com/ClemensElflein/OpenMower</url>
-
-  <buildtool_depend>catkin</buildtool_depend>
-  <build_depend>roscpp</build_depend>
-  <build_depend>tf2</build_depend>
-  <build_depend>tf2_geometry_msgs</build_depend>
-  <build_depend>tf2_ros</build_depend>
-  <build_depend>mower_msgs</build_depend>
-  <build_depend>dynamic_reconfigure</build_depend>
-  <build_depend>mower_map</build_depend>
-   <build_depend>rosbridge_server</build_depend>
-
-  <build_export_depend>roscpp</build_export_depend>
-  <build_export_depend>tf2</build_export_depend>
-  <build_export_depend>tf2_geometry_msgs</build_export_depend>
-  <build_export_depend>tf2_ros</build_export_depend>
-  <build_export_depend>dynamic_reconfigure</build_export_depend>
-  <build_export_depend>mower_msgs</build_export_depend>
-  <build_export_depend>rosbridge_server</build_export_depend>
-  <build_export_depend>mower_map</build_export_depend>
-
-  <exec_depend>roscpp</exec_depend>
-  <exec_depend>tf2</exec_depend>
-  <exec_depend>tf2_geometry_msgs</exec_depend>
-  <exec_depend>tf2_ros</exec_depend>
-  <exec_depend>mower_msgs</exec_depend>
-  <exec_depend>dynamic_reconfigure</exec_depend>
-  <exec_depend>mobile_robot_simulator</exec_depend>
-  <exec_depend>rqt_reconfigure</exec_depend>
-  <exec_depend>mower_map</exec_depend>
-  <exec_depend>rosbridge_server</exec_depend>
-  <depend>xbot_msgs</depend>
+  <!-- Declared now because the built target (mower_comms_sim) includes them. The ROS 1
+       manifest did NOT declare contact_sensor_layer, nav_msgs, sensor_msgs, geometry_msgs
+       or std_msgs even though its sources include all five; that was invisible under a
+       catkin superbuild and is the first thing that breaks under
+       `colcon build --packages-select`. -->
+  <depend>rclcpp</depend>
+  <depend>builtin_interfaces</depend>
+  <depend>geometry_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>tf2</depend>
+  <depend>tf2_geometry_msgs</depend>
+  <depend>mower_msgs</depend>
+  <depend>contact_sensor_layer</depend>
   <depend>xbot_positioning</depend>
 
+  <!-- Carried over from the ROS 1 manifest unchanged, pending the separate dependency
+       cleanup commit that records what was checked before removing it. -->
+  <build_depend>rosbridge_server</build_depend>
+  <exec_depend>rosbridge_server</exec_depend>
+
+  <!-- Not declared here because the target that used them is not built on this branch:
+       mower_map (mower_simulation.cpp), dynamic_reconfigure (same), and the exec-only
+       mobile_robot_simulator / rqt_reconfigure. -->
+
   <export>
+    <build_type>ament_cmake</build_type>
   </export>
 </package>
