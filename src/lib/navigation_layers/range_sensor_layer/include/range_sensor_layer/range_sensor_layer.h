@@ -360,19 +360,31 @@ private:
 
   // The ROS 1 layer published its OWN grid on <layer>/costmap when
   // `debug_publisher: true` (the live uss_costmap config sets it), through
-  // costmap_2d::Costmap2DPublisher. nav2's Costmap2DPublisher cannot be built from a
-  // layer at 1.3.14: its constructor wants a `nav2_util::LifecycleNode::WeakPtr`, while
-  // `Layer::node_` is the BASE `rclcpp_lifecycle::LifecycleNode::WeakPtr`, and a
-  // weak_ptr to base does not convert to a weak_ptr to derived. So the diagnostic is
-  // published directly, as a plain OccupancyGrid on the same topic. What it does not
-  // carry is the GetCostmap service and the incremental CostmapUpdate stream that
-  // nav2's publisher also offers — stated here so nobody reads this topic as the
-  // costmap node's own grid, which is a different publisher on a different topic.
+  // costmap_2d::Costmap2DPublisher. Two things changed on nav2 1.3.14, both measured on
+  // the running graph at task/181-nav2-bringup @ 9d35fe6 rather than read off a header:
+  //
+  //   * nav2's Costmap2DPublisher cannot be built from a layer: its constructor wants a
+  //     `nav2_util::LifecycleNode::WeakPtr`, while `Layer::node_` is the BASE
+  //     `rclcpp_lifecycle::LifecycleNode::WeakPtr`, and a weak_ptr to base does not
+  //     convert to a weak_ptr to derived.
+  //   * the host already publishes every layer's grid by itself — `Costmap2DROS` holds
+  //     `std::vector<std::unique_ptr<Costmap2DPublisher>> layer_publishers_`
+  //     (costmap_2d_ros.hpp:359), and the bring-up graph really does carry
+  //     `<layer>`, `<layer>_raw`, `<layer>_updates`, `<layer>_raw_updates` for
+  //     `uss_layer` and for `contact_layer`.
+  //
+  // So this knob is a DUPLICATE of something nav2 now does for free, kept because the
+  // live config sets it and because it keeps the ROS 1 topic name. Dropping it is the
+  // follow-up decision — dropping the parameter instead would silently change the config
+  // contract, which is not this port's call. What this publisher does NOT carry is the
+  // GetCostmap service and the incremental update stream nav2's version offers.
   rclcpp::Publisher<nav_msgs::msg::OccupancyGrid>::SharedPtr debug_pub_;
 
-  // Declared here because it is defined in the .cpp and called from updateCosts(): a
-  // member that is called but not declared is a compile error, and the error only shows
-  // up on the commit that introduced the call - which is this one.
+  /**
+   * @brief Publish this layer's OWN grid on <layer>/costmap - the `debug_publisher:
+   * true` diagnostic the live uss_costmap config enables. See the member above for why
+   * this is a hand-built OccupancyGrid rather than nav2's Costmap2DPublisher.
+   */
   void publishDebugCostmap();
 
   /**
