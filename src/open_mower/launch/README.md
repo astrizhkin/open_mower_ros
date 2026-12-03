@@ -81,16 +81,24 @@ is validated anywhere; a wrong value is a roslaunch file-not-found, not a config
 | [`_hoverboard4x4.launch`](include/_hoverboard4x4.launch) | `hoverboard_driver` + `controller_spawner` **twice**, in `front` and `rear` namespaces (`:7-18`) | `OM_BODY` (twice), `OM_EXT_DRIVE_PARAMS` | `OM_DRIVE_ESC_TYPE=hoverboard4x4` |
 | [`_odrive_can4x4.launch`](include/_odrive_can4x4.launch) | `odrive_ros_control_node` (`:12`), `controller_spawner` (`:18`) | `OM_BODY`, `OM_EXT_DRIVE_PARAMS` | `OM_DRIVE_ESC_TYPE=odrive_can4x4` |
 | [`_localization.launch`](include/_localization.launch) | `xbot_positioning`, **`required="true"`** (`:2`) | `OM_EXT_LOCALIZATION`; `max_gps_accuracy` hard-coded `0.2` (`:7`) | every product graph |
-| [`_move_base.launch`](include/_move_base.launch) | `mbf_costmap_nav` **`required="true"`** (`:12`), `move_base_legacy_relay.py` (`:24`), `robot_state_publisher` (`:6`), a standalone `costmap_2d_node` named `uss_costmap` (`:33`) | `OM_BODY` / `OM_EXT_URDF` for `robot_model` (`:3-4`) | `open_mower.launch:9`, `move_around.launch:6`, `sim_*.launch` |
+| [`_move_base.launch`](include/_move_base.launch) — **the ROS 1 include** | `mbf_costmap_nav` **`required="true"`** (`:12`), `move_base_legacy_relay.py` (`:24`), `robot_state_publisher` (`:6`), a standalone `costmap_2d_node` named `uss_costmap` (`:33`) | `OM_BODY` / `OM_EXT_URDF` for `robot_model` (`:3-4`) | `open_mower.launch:9`, `move_around.launch:6`, `sim_*.launch` |
+| [`ros2/include/_move_base.launch.py`](ros2/include/_move_base.launch.py) — **the ROS 2 include: the navigation graph the product start reaches on this branch** | `robot_state_publisher` (node name `rob_st_pub`), `controller_server` (pkg `nav2_controller`) and `planner_server` (pkg `nav2_planner`) — both `LifecycleNode` with `autostart=True` — and a standalone `nav2_costmap_2d` node named `uss_costmap`. **No `mbf_costmap_nav`, no legacy relay, no ROS 1 `costmap_2d` node.** Parameters come from the `nav2_*` files in `params/`, not the ROS 1 costmap yamls | none read directly: `om_env` resolves `OM_BODY` / `OM_EXT_URDF` for the URDF and exits 2 if that file is missing | `launch/ros2/open_mower.launch.py` (unconditional include) |
 | [`_teleop.launch`](include/_teleop.launch) | `joy_node` + a teleop node, **both `required="true"`** (`:3,8,20,29`) | `OM_GAMEPAD` selects `xbox360` vs everything else (`:2,19`); `OM_EXT_GAMEPAD_PARAMS` | `OM_TELEOP_ENABLED` (default `True`, [`open_mower.launch:14`](open_mower.launch#L14)) |
 | [`_record.launch`](include/_record.launch) | two `rosbag record` nodes | `OM_ENABLE_RECORDING`, `OM_ENABLE_RECORDING_ALL`, `RECORDINGS_PATH` | included unconditionally; the nodes are `if=`-guarded |
 | [`_rosbridge.launch`](include/_rosbridge.launch) | one line: includes `rosbridge_server/rosbridge_websocket.launch` | none | the remote graphs |
 
 **Two things the table makes visible that a single file does not.**
 
-- **`required="true"` on `xbot_positioning`, `mbf_costmap_nav`, `joy_node` and the teleop node** means one of those
-  dying takes the whole launch down. [`../README.md`](../README.md) owns the consequence; the point here is that the
-  flag is on the *localization* and *planning* nodes, not on the comms node.
+- **`required="true"` on `xbot_positioning`, `mbf_costmap_nav`, `joy_node` and the teleop node** — all four in
+  the **ROS 1** XML — means one of those dying takes the whole launch down. [`../README.md`](../README.md) owns
+  the consequence; the point here is that the flag is on the *localization* and *planning* nodes, not on the
+  comms node. **The ROS 2 graph has no `required=` equivalent, and its navigation nodes fail differently:** a
+  `LifecycleNode` whose plugin cannot load is left `unconfigured [1]` or `inactive [2]` with its process still
+  running — measured at `task/181-nav2-bringup`, `controller_server` sits `inactive` while still publishing
+  `/nav_vel`, because the layer plugins it names are not built. So in the ROS 2 graph, presence in the graph
+  is not readiness: the derived gate lists and `ready_gate.py` assert node names and publishers, **not**
+  lifecycle state (task-181 review M3, still open), and the state must be read from `/…/get_state` or the
+  node's log — never from `ros2 lifecycle get`, which is unstable on these nodes.
 - **`_teleop.launch` reads `OM_GAMEPAD` twice, in two different syntaxes** — as a group guard via
   `$(eval env('OM_GAMEPAD') == 'xbox360')` (`:2,19`) and as a value inside a file name at
   [`:27`](include/_teleop.launch#L27): `file="$(env PARAMS_PATH)/$(env OM_GAMEPAD)_$(env OM_EXT_GAMEPAD_PARAMS)"`.

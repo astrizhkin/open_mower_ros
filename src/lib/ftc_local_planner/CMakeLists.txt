@@ -122,9 +122,12 @@ ament_export_dependencies(rosidl_default_runtime)
 # TEAM.md §7.3.2: scaffolding does not ride into the product install prefix.
 #
 # What this does NOT break: `colcon build` leaves BUILD_TESTING ON, so the standing harness
-# (test/run_harness.sh, which runs the *installed* binary against the *installed* configs)
-# and the two gtests are unchanged for every dev, review and QA run. Only a build that asks
-# for `-DBUILD_TESTING=OFF` — the production shape — loses them, which is the point.
+# (test/run_harness.sh) and the two gtests are unchanged for every dev, review and QA run.
+# The harness execs the INSTALLED binary but reads its parameter files from the SOURCE tree
+# (`PKG_SHARE="$WS/src/lib/ftc_local_planner/test/config"`, run_harness.sh:27), so gating the
+# config install cannot break it either way — a stronger conclusion than the sentence this
+# replaces corrected. Only a build that asks for `-DBUILD_TESTING=OFF` — the production shape —
+# loses them, which is the point.
 if(BUILD_TESTING)
   # The controller-level harness: a simulated plant + map + TF + odom + a FollowPath client, which drives
   # the plugin inside nav2's released controller_server. It is scaffolding, not product code, and it is the
