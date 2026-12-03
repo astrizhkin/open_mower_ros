@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# The one branch-verification entry point. TEAM.md §2.2 points the standing build loop here.
+#
+# WHY THIS FILE EXISTS (task-166, from QA's task-163 §2)
+# Before this change **nothing in the tree ran the config-census tools**. Not the standing
+# loop written in TEAM.md §2.2, not any Dockerfile, not the one workflow, not smoke.sh, not
+# pre-commit. `census.py --expect` and `plain_reads.py --expect` were hand-run instruments,
+# and the only pointer the product tree gave a human (`plain_reads.py --expect`, in both
+# navigation-layer READMEs) was the one that stayed green when a port deleted a
+# `generate_dynamic_reconfigure_options()` block without flipping the fixture state.
+# So this is not a refactor of an existing gate: **it is the first runner.** An instrument
+# nobody invokes is not a gate (TEAM.md §3).
+#
+# WHAT IT RUNS, IN THIS ORDER
+#   1 tools/check_manifests.py                      pre-build: every package.xml must parse
+#   2 docker/gen-colcon-ignore.sh                   the marker set, derived from the tree
+#   3 tools/config_census/census.py --expect        the config surface: state + name sets
+#   4 tools/config_census/plain_reads.py --expect   the same fixture assertion + the plain reads
+#   5 colcon build --merge-install                  the build itself
+#   6 tools/package_state.py check                  post-build: state list vs tree
+#   7 src/open_mower/launch/tools/dep_crosscheck.py launch tree vs manifest vs pinned lists
+#
+# Steps 1, 2 and 6 are the ones TEAM.md §2.2 already named, in the same positions: the
+# manifest check and the ignore generator BEFORE the build, the package-state check AFTER
+# it. Steps 3, 4 and 7 are the ones nothing used to run.
+#
+# EXIT RULE — the part that makes it a gate
+# Each step runs **unpiped**, so its output reaches the terminal as it happens and its real
+# exit status is the one captured. The code is printed on its own line. The **first
+# non-zero step ends the run** and the script exits with **that** code, so a caller can
+# still tell 1 (the answer is no) from 2 (could not ask) — the split the sibling gates use.
+# `set -e` is deliberately NOT used: it aborts before the code is printed, which is exactly
+# the failure mode this script exists to remove (a gate that stops without saying why).
+#
+# ENVIRONMENT
+# Run it inside the ROS 2 dev image, where the image entrypoint has sourced
+# /opt/ros/jazzy/setup.bash. Override the entrypoint and step 5 dies with 127 /
+# "Could not find ament_cmake" — that is an environment fault, not a code fault, and the
+# line below says which. Native amd64 on this host (§4.5); the header prints the arch so
+# the evidence names what it measured.
+#
+# Usage (from the host, under the guard):
+#   docker run --rm --platform linux/amd64 -v $WS/wt/<tree>:/ws <image> \
+#     bash -lc 'cd /ws && ./docker/branch-check.sh'
+set -uo pipefail
+
+cd "$(dirname "$0")/.." || { echo "branch-check: cannot reach the repo root"; exit 2; }
+
+STEPS=0
+FAILED=""
+
+run_step () {          # run_step <n> <label> <command...>
+  local n="$1" label="$2"; shift 2
+  printf '\n=== step %s: %s\n' "$n" "$label"
+  "$@"                 # unpiped: stdout/stderr straight through, rc is the command's own
+  local rc=$?
+  printf -- '--- step %s (%s): EXIT=%d\n' "$n" "$label" "$rc"
+  STEPS=$((STEPS+1))
+  if [ "$rc" -ne 0 ]; then
+    FAILED="step $n ($label) exit $rc"
+    printf '\nBRANCH CHECK STOPPED: %s\n' "$FAILED"
+    printf 'Steps after it did not run. The exit code above is the step'"'"'s own, not the harness'"'"'s.\n'
+    if [ "$label" = "colcon build --merge-install" ] && [ "$rc" -ge 126 ]; then
+      printf 'That looks like an ENVIRONMENT fault, not a code fault: colcon is not runnable here.\n'
+      printf 'The image entrypoint sources /opt/ros/jazzy/setup.bash; if you overrode the entrypoint,\n'
+      printf 'source it yourself (TEAM.md §2.2).\n'
+    fi
+    exit "$rc"
+  fi
+}
+
+printf '== branch-check: %s\n' "$(pwd)"
+printf '== arch=%s  python=%s  colcon=%s\n' \
+  "$(uname -m)" "$(python3 -V 2>&1)" "$(command -v colcon || echo 'NOT ON PATH')"
+
+run_step 1 "check_manifests"        python3 -B tools/check_manifests.py
+run_step 2 "gen-colcon-ignore"      ./docker/gen-colcon-ignore.sh
+run_step 3 "census --expect"        python3 -B tools/config_census/census.py --expect
+run_step 4 "plain_reads --expect"   python3 -B tools/config_census/plain_reads.py --expect
+run_step 5 "colcon build --merge-install" colcon build --merge-install
+run_step 6 "package_state check"    python3 -B tools/package_state.py check
+run_step 7 "dep_crosscheck"         python3 -B src/open_mower/launch/tools/dep_crosscheck.py
+
+printf '\nBRANCH CHECK PASSED: %d steps, every one exit 0.\n' "$STEPS"
+exit 0
