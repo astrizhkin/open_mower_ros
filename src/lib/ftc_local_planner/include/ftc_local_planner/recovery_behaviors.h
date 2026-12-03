@@ -41,8 +41,9 @@
 
 
 #include <boost/circular_buffer.hpp>
-#include <geometry_msgs/TwistStamped.h>
-#include <ros/ros.h>
+#include <cmath>
+
+#include "geometry_msgs/msg/twist_stamped.hpp"
 
 namespace ftc_local_planner
 {
@@ -79,14 +80,14 @@ public:
   
   /**
    * @brief Add a new twist measurement to the internal buffer and compute a new decision
-   * @param twist geometry_msgs::TwistStamped velocity information
+   * @param twist geometry_msgs::msg::TwistStamped velocity information
    * @param v_max maximum forward translational velocity
    * @param v_backwards_max maximum backward translational velocity
    * @param omega_max maximum angular velocity 
    * @param v_eps Threshold for the average normalized linear velocity in (0,1) that must not be exceded (e.g. 0.1)
    * @param omega_eps Threshold for the average normalized angular velocity in (0,1) that must not be exceded (e.g. 0.1)
    */
-  void update(const geometry_msgs::TwistStamped &twist, double v_max, double v_backwards_max, double omega_max, double v_eps, double omega_eps);
+  void update(const geometry_msgs::msg::TwistStamped &twist, double v_max, double v_backwards_max, double omega_max, double v_eps, double omega_eps);
   
   /**
    * @brief Check if the robot got stucked

@@ -1,0 +1,129 @@
+# task-37 / M4.1 — the nav2 costmap controller configuration that SELECTS the FTC plugin.
+#
+# This is the evidence that the plugin is not merely loadable but chosen by a real nav2 host:
+# nav2's released controller_server reads controller_plugins + <id>.plugin and logs the id it loaded.
+#
+# Parameter values: every FTC value below is the cfg/FTCPlanner.cfg DEFAULT, transcribed unchanged.
+# Nothing here is tuned to make a scenario pass — the scenarios are built by breaking the INPUT
+# (a wall on the path, a lateral shove, a 2-pose path), not by loosening a threshold.
+# The two entries that are NOT FTC defaults are marked inline.
+
+controller_server:
+  ros__parameters:
+    use_sim_time: false
+    controller_frequency: 20.0
+    # Progress checking is NEUTRALISED, not removed: an empty list is not a typed parameter value in
+    # ROS 2, and nav2 1.3.14 aborts on `progress_checker_plugins: []` ("No parameter value set"). So the
+    # default checker is kept and given bounds it cannot reach inside a 90 s run — required_movement_radius
+    # is never satisfied, so its timer never arms, and the timer limit is beyond the harness window.
+    # Why it matters: left at its defaults (0.5 m / 10 s) the watchdog would fire FAILED_TO_MAKE_PROGRESS
+    # in the obstacle scenario and mask FTC's own NO_VALID_CONTROL refusal. The only failure paths under
+    # test must be FTC's (deviation stop, collision stop, goal timeouts).
+    progress_checker_plugins: ["progress_checker"]
+    progress_checker.plugin: "nav2_controller::SimpleProgressChecker"
+    # The names matter and a wrong one is silent: SimpleProgressChecker declares its own defaults
+    # (0.5 m, 10.0 s) with declare_parameter_if_not_declared, so a typo'd key is simply never read.
+    # The first run of this harness used `movement_time_limit`, which is not the parameter's name —
+    # it is `movement_time_allowance` — and the checker aborted a healthy 11 s run at exactly 10 s.
+    # radius 0.01 m means the baseline resets on essentially every cycle, so the watchdog is inert
+    # without being removed (an empty progress_checker_plugins list is not a legal ROS 2 value).
+    progress_checker.required_movement_radius: 0.01
+    progress_checker.movement_time_allowance: 1000.0
+    controller_plugins: ["FTCPlanner"]
+    FTCPlanner.plugin: "ftc_local_planner/FTCPlanner"
+
+    # --- cfg/FTCPlanner.cfg, ControlPoint group (defaults) ---
+    FTCPlanner.speed_fast: 0.5
+    FTCPlanner.speed_fast_threshold: 1.5
+    FTCPlanner.speed_fast_threshold_angle: 5.0
+    FTCPlanner.speed_slow: 0.2
+    FTCPlanner.speed_angular: 20.0
+    FTCPlanner.acceleration: 1.0
+
+    # --- PID group (defaults) ---
+    FTCPlanner.kp_lon: 1.0
+    FTCPlanner.ki_lon: 0.0
+    FTCPlanner.ki_lon_max: 10.0
+    FTCPlanner.kd_lon: 0.0
+    FTCPlanner.ki_lat: 0.0
+    FTCPlanner.ki_lat_max: 10.0
+    FTCPlanner.kp_lat: 1.0
+    FTCPlanner.kd_lat: 0.0
+    FTCPlanner.kp_ang: 1.0
+    FTCPlanner.ki_ang: 0.0
+    FTCPlanner.ki_ang_max: 10.0
+    FTCPlanner.kd_ang: 0.0
+
+    # --- Robot group (defaults). These four are the thresholds the harness reports its error curve
+    #     against; they are FTC's own, not the 5 deg / 0.2 m pair that FTC discards (plan §11.1).
+    FTCPlanner.max_cmd_vel_speed: 2.0
+    FTCPlanner.max_cmd_vel_ang: 2.0
+    FTCPlanner.max_goal_distance_error: 1.0
+    FTCPlanner.max_goal_angle_error: 10.0
+    FTCPlanner.goal_timeout: 5.0
+    FTCPlanner.max_follow_distance: 1.0
+
+    FTCPlanner.forward_only: true
+    FTCPlanner.debug_pid: false
+
+    # --- recovery group (defaults) ---
+    FTCPlanner.oscillation_recovery: true
+    FTCPlanner.oscillation_v_eps: 5.0
+    FTCPlanner.oscillation_omega_eps: 5.0
+    FTCPlanner.oscillation_recovery_min_duration: 5.0
+
+    # --- obstacles group (defaults) ---
+    FTCPlanner.check_obstacles: true
+    FTCPlanner.obstacle_lookahead: 5
+    FTCPlanner.obstacle_footprint: true
+    FTCPlanner.debug_obstacle: true
+
+    # Two goal checkers, so one host can show both: the FTC one and nav2's stock one.
+    # FollowPath's per-goal goal_checker_id is what selects between them (plan §11.1).
+    goal_checker_plugins: ["ftc_goal_checker", "stock_checker"]
+    ftc_goal_checker.plugin: "ftc_local_planner/FTCGoalChecker"
+    ftc_goal_checker.controller_name: "FTCPlanner"
+    stock_checker.plugin: "nav2_controller::SimpleGoalChecker"
+    stock_checker.xy_goal_tolerance: 0.15
+    # NOT an FTC default — this is the stock nav2 checker, configured deliberately wide in yaw so the
+    # scenario can show a pose-only checker calling "reached" while FTC is still rotating.
+    stock_checker.yaw_goal_tolerance: 3.14
+    stock_checker.stateful: false
+
+    # failure_tolerance 0 means a NoValidControl from the plugin terminates the action at once instead of
+    # being retried. FTC latches is_crashed, so retrying would only spin on zeros.
+    failure_tolerance: 0.0
+
+
+# The costmap is a SEPARATE node (nav2's controller_server constructs a Costmap2DROS named
+# "local_costmap"), so its parameters are a top-level key in this file, not a child of
+# controller_server. Nested under controller_server they are simply not read, and the costmap silently
+# comes up with nav2's default plugin set (static+obstacle+inflation) and robot_base_frame=base_link —
+# which is what the first run of this harness did, and it failed activation waiting for a TF of a frame
+# the harness never publishes.
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      global_frame: map
+      robot_base_frame: base_footprint
+      rolling_window: true
+      width: 8
+      height: 8
+      resolution: 0.1
+      update_frequency: 5.0
+      publish_frequency: 2.0
+      transform_tolerance: 0.5
+      plugins: ["static_layer"]
+      # nav2 only fills in the default plugin type when `plugins` still equals its own default list. Once
+      # the list is overridden, every entry needs its own `.plugin`, or Costmap2DROS dies with
+      # "Can not get 'plugin' param value for static_layer" and the whole activation fails.
+      static_layer.plugin: "nav2_costmap_2d::StaticLayer"
+      static_layer:
+        # Absolute on purpose. nav2 constructs the costmap as Costmap2DROS(name, "/", name), so the node
+        # is /local_costmap/local_costmap and a RELATIVE map_topic resolves to /local_costmap/map — which
+        # is not where the map is published. The symptom is not a subscription error: the static layer
+        # stays not-current and controller_server aborts the goal with CONTROLLER_TIMED_OUT
+        # ("Costmap timed out waiting for update") 0.3 s in. Measured, not theorised.
+        map_topic: /map
+        subscribe_to_updates: false
+        track_unknown_space: false

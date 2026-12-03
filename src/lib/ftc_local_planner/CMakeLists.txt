@@ -1,91 +1,153 @@
-cmake_minimum_required(VERSION 3.0.2)
+cmake_minimum_required(VERSION 3.8)
 project(ftc_local_planner)
 
-find_package(catkin REQUIRED
-        COMPONENTS
-            costmap_2d
-            dynamic_reconfigure
-            nav_core
-            nav_msgs
-            pluginlib
-            roscpp
-		tf
-		tf2
-		tf2_geometry_msgs
-		tf2_ros
-		geometry_msgs
-		std_msgs
-		message_generation
-        )
+if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
 
-
+find_package(ament_cmake REQUIRED)
+find_package(builtin_interfaces REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(lifecycle_msgs REQUIRED)
+find_package(nav2_core REQUIRED)
+find_package(nav2_costmap_2d REQUIRED)
+find_package(nav2_msgs REQUIRED)
+find_package(nav_msgs REQUIRED)
+find_package(pluginlib REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(rclcpp_action REQUIRED)
+find_package(rclcpp_lifecycle REQUIRED)
+find_package(rosidl_default_generators REQUIRED)
+find_package(std_msgs REQUIRED)
+find_package(tf2 REQUIRED)
+find_package(tf2_eigen REQUIRED)
+find_package(tf2_geometry_msgs REQUIRED)
+find_package(tf2_ros REQUIRED)
+find_package(visualization_msgs REQUIRED)
 find_package(Eigen3 REQUIRED)
-include_directories(
-    include
-    ${catkin_INCLUDE_DIRS}
-		${Eigen3_INCLUDE_DIRS}
-    )
-add_definitions(${Eigen3_DEFINITIONS})
+find_package(Boost REQUIRED)
 
-
-# dynamic reconfigure
-generate_dynamic_reconfigure_options(
-    cfg/FTCPlanner.cfg
+# The two interfaces the ROS 1 package generated with add_service_files/add_message_files.
+# Names and field names are unchanged; `time` becomes builtin_interfaces/Time because rosidl has no
+# `time` primitive (plan §2g).
+rosidl_generate_interfaces(${PROJECT_NAME}
+  "msg/PID.msg"
+  "srv/PlannerGetProgress.srv"
+  DEPENDENCIES builtin_interfaces std_msgs
 )
 
-## Generate services in the 'srv' folder
-add_service_files(
-		FILES
-		PlannerGetProgress.srv
+# ONE library for both plugin classes and the registry, and it is NOT named after the package:
+# rosidl_generate_interfaces(${PROJECT_NAME}) already owns a target called ftc_local_planner, and CMake
+# refuses to link or install a UTILITY target. The library name is what the plugin XML must name.
+add_library(ftc_nav2_plugins SHARED
+#
+# Not two libraries: the FTC goal checker reads the controller's completion state through a process-local
+# registry (completion_state.h). Two libraries would each carry their own copy of that map and the checker
+# would never see the controller. One library is dlopened once per process, so both classes share it.
+  src/ftc_planner.cpp
+  src/ftc_goal_checker.cpp
+  src/completion_registry.cpp
+  src/recovery_behaviors.cpp
+)
+target_include_directories(ftc_nav2_plugins PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
+  ${EIGEN3_INCLUDE_DIRS}
+  ${Boost_INCLUDE_DIRS}
+)
+ament_target_dependencies(ftc_nav2_plugins
+  builtin_interfaces
+  geometry_msgs
+  nav2_core
+  nav2_costmap_2d
+  nav_msgs
+  pluginlib
+  rclcpp
+  rclcpp_lifecycle
+  std_msgs
+  tf2
+  tf2_eigen
+  tf2_geometry_msgs
+  tf2_ros
+  visualization_msgs
+)
+rosidl_get_typesupport_target(cpp_typesupport_target ${PROJECT_NAME} "rosidl_typesupport_cpp")
+target_link_libraries(ftc_nav2_plugins "${cpp_typesupport_target}")
+
+# Linking the generated C++ typesupport is what orders this library after the interface generator: Jazzy's
+# rosidl does not create a `<pkg>__generate_messages_target`, so the typesupport target is the dependency.
+
+pluginlib_export_plugin_description_file(nav2_core ftc_plugins.xml)
+
+install(
+  TARGETS ftc_nav2_plugins
+  ARCHIVE DESTINATION lib
+  LIBRARY DESTINATION lib
+  RUNTIME DESTINATION bin
+)
+install(
+  DIRECTORY include/
+  DESTINATION include/${PROJECT_NAME}
+)
+ament_export_include_directories(include/${PROJECT_NAME})
+ament_export_libraries(ftc_nav2_plugins)
+ament_export_dependencies(
+  builtin_interfaces
+  geometry_msgs
+  nav2_core
+  nav2_costmap_2d
+  nav_msgs
+  pluginlib
+  rclcpp
+  rclcpp_lifecycle
+  std_msgs
+  tf2
+  tf2_eigen
+  tf2_geometry_msgs
+  tf2_ros
+  visualization_msgs
+)
+ament_export_dependencies(rosidl_default_runtime)
+
+# The controller-level harness: a simulated plant + map + TF + odom + a FollowPath client, which drives
+# the plugin inside nav2's released controller_server. It is scaffolding, not product code, and it is the
+# instrument the task's evidence rests on.
+add_executable(ftc_controller_harness test/ftc_controller_harness_node.cpp)
+ament_target_dependencies(ftc_controller_harness
+  geometry_msgs
+  lifecycle_msgs
+  nav2_msgs
+  nav_msgs
+  rclcpp
+  rclcpp_action
+  std_msgs
+  tf2
+  tf2_geometry_msgs
+  tf2_ros
 )
 
-add_message_files(
-        FILES
-        PID.msg
+install(
+  TARGETS ftc_controller_harness
+  DESTINATION lib/${PROJECT_NAME}
+)
+install(
+  DIRECTORY test/config
+  DESTINATION share/${PROJECT_NAME}/test
 )
 
-generate_messages(
-		DEPENDENCIES
-		std_msgs
-)
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
 
+  # The goal checker's semantics, including the case where the stock nav2 checker and the FTC checker
+  # disagree at the same pose.
+  ament_add_gtest(test_ftc_goal_checker test/test_ftc_goal_checker.cpp)
+  target_link_libraries(test_ftc_goal_checker ftc_nav2_plugins)
+  ament_target_dependencies(test_ftc_goal_checker nav2_costmap_2d rclcpp rclcpp_lifecycle)
 
-catkin_package(
-    INCLUDE_DIRS include
-    LIBRARIES ftc_local_planner
-    CATKIN_DEPENDS
-        dynamic_reconfigure
-        pluginlib
-        roscpp
-		tf
-		tf2_geometry_msgs
-		tf2_ros
-)
+  # The plugin XML is only loadable if the export, the library and the exported symbols all line up.
+  ament_add_gtest(test_plugin_load test/test_plugin_load.cpp)
+  target_link_libraries(test_plugin_load ftc_nav2_plugins)
+  ament_target_dependencies(test_plugin_load nav2_core pluginlib)
+endif()
 
-catkin_package(
-		CATKIN_DEPENDS message_runtime
-)
-
-add_library(ftc_local_planner 
-	    src/ftc_planner.cpp
-        src/recovery_behaviors.cpp)
-target_link_libraries(ftc_local_planner ${catkin_LIBRARIES})
-add_dependencies(ftc_local_planner ${catkin_EXPORTED_TARGETS} ${${PROJECT_NAME}_EXPORTED_TARGETS})
-add_dependencies(ftc_local_planner ftc_local_planner_gencfg)
-add_dependencies(ftc_local_planner ftc_local_planner_generate_messages_cpp)
-
-
-install(TARGETS ftc_local_planner
-       ARCHIVE DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
-       LIBRARY DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
-       )
-       
-install(FILES blp_plugin.xml
-    DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}
-)
-
-install(DIRECTORY include/${PROJECT_NAME}/
-  DESTINATION ${CATKIN_PACKAGE_INCLUDE_DESTINATION}
-  PATTERN ".svn" EXCLUDE
-)
- 
+ament_package()

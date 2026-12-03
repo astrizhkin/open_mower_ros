@@ -37,6 +37,7 @@
  *********************************************************************/
 
 #include <ftc_local_planner/recovery_behaviors.h>
+#include <cmath>
 #include <functional>
 
 namespace ftc_local_planner
@@ -44,7 +45,7 @@ namespace ftc_local_planner
 
 // ============== FailureDetector Implementation ===================
 
-void FailureDetector::update(const geometry_msgs::TwistStamped& twist, double v_max, double v_backwards_max, double omega_max, double v_eps, double omega_eps)
+void FailureDetector::update(const geometry_msgs::msg::TwistStamped& twist, double v_max, double v_backwards_max, double omega_max, double v_eps, double omega_eps)
 {
     if (buffer_.capacity() == 0)
         return;

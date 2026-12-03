@@ -1,0 +1,13 @@
+<library path="ftc_nav2_plugins">
+  <class name="ftc_local_planner/FTCPlanner" type="ftc_local_planner::FTCPlanner" base_class_type="nav2_core::Controller">
+    <description>
+      FTC follow-the-carrot controller (the ROS 1 FTCPlanner algorithm, re-parented onto nav2_core::Controller).
+    </description>
+  </class>
+  <class name="ftc_local_planner/FTCGoalChecker" type="ftc_local_planner::FTCGoalChecker" base_class_type="nav2_core::GoalChecker">
+    <description>
+      FTC goal checker: completion is the controller's state machine reaching FINISHED without a latched
+      crash, not a pose tolerance. Required because nav2's SimpleGoalChecker cannot express that predicate.
+    </description>
+  </class>
+</library>
