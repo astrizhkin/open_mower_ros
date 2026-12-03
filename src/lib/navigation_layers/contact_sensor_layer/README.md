@@ -116,8 +116,9 @@ on a live server. The one name that is *not* under the layer is `transform_toler
 | `obstacle_radius` | `0.5` | **`0.25`** | radius of the marked disc, m ([`:195-211`](src/contact_sensor_layer.cpp#L195)) |
 | `obstacle_forward_offset` | `0.2` | **`0.1`** | moves the disc centre forward **in the bumper's own frame** — `in.point.x = offset` transformed from the message frame ([`:182-184`](src/contact_sensor_layer.cpp#L182)). So "forward" is the +x axis of the `contact_*` link, not the robot's heading. |
 
-**Three more on this branch that are *not* in the `.cfg`** — `topics`, `debug_publisher` and the costmap-level
-`transform_tolerance`. On the ROS 1 line there were **four**, and all four were read once at `onInitialize` with
+**Two more on this branch that are *not* in the `.cfg`** — `topics` and the costmap-level
+`transform_tolerance`. A third, `debug_publisher`, was read by the port and **removed by task-226**: nav2's
+host publishes each layer's grid unconditionally, so the knob had nothing left to switch (see the row below). On the ROS 1 line there were **four**, and all four were read once at `onInitialize` with
 `nh.param`, so they could not be changed at runtime and did not appear in `rqt_reconfigure`. On this branch they
 are *declared*, which is what puts them in `rqt_reconfigure` at all (plan §4b: the Jazzy `rqt_reconfigure` is a
 plain ROS 2 parameter GUI, and it survives for free precisely because the parameters are declared). The two
@@ -126,12 +127,12 @@ that left the surface are named where each one sat: **`ns`** is gone, and **`tra
 
 **This count is measured, not asserted.** `python3 ../../../../tools/config_census/plain_reads.py --expect`
 prints these names with their line numbers, adds the 3 in the `.cfg`, and asserts
-**17 (.cfg) + 8 (non-.cfg) = 25** across this layer and `range_sensor_layer` — **17 + 10 = 27** on the ROS 1
+**17 (.cfg) + 6 (non-.cfg) = 23** across this layer and `range_sensor_layer` — **17 + 10 = 27** on the ROS 1
 line. The tool pinned the ROS 1 spelling `nh.param("x", …)`; task-193 deleted that spelling, so the pattern grew
 the ROS 2 one (`declareParameter` / `declareBounded` / `declarePlain`, plus a literal-name `get_parameter`)
-rather than certify a zero. It prints `so: 25 per-layer SLOTS, but 21 distinct NAMES across the two packages` —
-**21**, not 25, because `topics`, `debug_publisher` and `transform_tolerance` are read by both layers and the
-`.cfg` sets overlap too (`enabled` is declared by both). On the ROS 1 line the same two lines read 27 slots /
+rather than certify a zero. It prints `so: 23 per-layer SLOTS, but 20 distinct NAMES across the two packages` —
+**20**, not 23, because `topics` and `transform_tolerance` are read by both layers and the `.cfg` sets overlap
+too (`enabled` is declared by both). On the ROS 1 line the same two lines read 27 slots /
 22 names; the two that left are the two `ns` reads. **The number to copy is the one the tool prints, not the one
 a review or a README quotes** — this page has been wrong about it before.
 **The check for the migration state of this layer's `.cfg` is `python3 ../../../../tools/config_census/census.py --expect`** —
@@ -164,7 +165,7 @@ surface are marked in place rather than deleted, so the ROS 1 record stays reada
 |---|---|---|---|
 | `topics` | hard-coded list containing `/bumper`, built on the ROS 1 line from an **inline XML string** ([`:45-48`](src/contact_sensor_layer.cpp#L45)) | `["/mower/bumper"]` ([`costmap_common_params.yaml:26`](../../../open_mower/params/costmap_common_params.yaml#L26), and unchanged in `nav2_local_costmap.yaml:71`) | a list of strings. On the ROS 1 line each was subscribed with queue 100 ([`:85`](src/contact_sensor_layer.cpp#L85)); on this branch each is subscribed with **`rclcpp::SensorDataQoS()`** (the subscription loop in `onInitialize()`) — Keep Last 5, **best effort**, volatile (`rmw_qos_profile_sensor_data`), so a dropped bumper message is now possible where it was not. That is a behaviour change the port introduced, not one it inherited |
 | `ns` | empty | not set | **gone on this branch.** On the ROS 1 line it was a prefix prepended to every topic name ([`:50,78-81`](src/contact_sensor_layer.cpp#L50)). ROS 2 composes and remaps names at the node, and no config in this tree ever set it — so it was dropped, not renamed |
-| `debug_publisher` | `false` | `false` ([`costmap_common_params.yaml:29`](../../../open_mower/params/costmap_common_params.yaml#L29), and `nav2_local_costmap.yaml:72`) | when true, publishes the layer's **own** grid. On the ROS 1 line that was a `costmap_2d::Costmap2DPublisher` under the layer namespace ([`:97-99,327-329`](src/contact_sensor_layer.cpp#L97)); **on this branch it is a hand-built `nav_msgs::msg::OccupancyGrid`** on `<layer>/costmap` (`publishDebugCostmap()`) — nav2 1.3.14's `Costmap2DPublisher` ctor wants a `nav2_util::LifecycleNode::WeakPtr` and a layer's base-typed `node_` does not convert to one. **It is a duplicate:** nav2's host already publishes every layer's grid (`Costmap2DROS::layer_publishers_`, `costmap_2d_ros.hpp:359`), and the task's own bring-up run recorded `/local_costmap/contact_layer` with its `_raw`/`_updates` siblings on the graph. The knob is kept for the ROS 1 topic name and the config contract; dropping it is an open decision, not a silent one. **And the grid it publishes is not trustworthy as an obstacle picture:** `publishDebugCostmap()` maps `NO_INFORMATION` (255) to `-1` and anything at or above `INSCRIBED_INFLATED_OBSTACLE` (253) to `100`, but passes everything below that through `static_cast<int8_t>(cost)` — so **costs 128–252 wrap negative and a consumer reads them as unknown** (`cost_values.hpp` in the pinned image for the constants). This is a property of the **published grid** only; a reading taken from the layer's raw grid over the costmap service does not have it, and the two readings of the same layer are not interchangeable. The sibling `range_sensor_layer` has the identical cast |
+| `debug_publisher` | `false` | **removed on this branch (task-226)** | On the ROS 1 line this made the layer publish its **own** grid on `<layer>/costmap` ([`:97-99,327-329`](src/contact_sensor_layer.cpp#L97)). The port first rebuilt it as a hand-built `nav_msgs::msg::OccupancyGrid`; task-226 **deleted it**, because nav2's host publishes every layer's grid unconditionally (`Costmap2DROS::layer_publishers_`, `costmap_2d_ros.hpp:359`): the bring-up graph carries `/local_costmap/contact_layer` with its `_raw`/`_updates` siblings **with the shipped value `false`**, so the host's publisher is gated by nothing we control, and the same host also answers a raw-cost service per layer — measured for the uss costmap as `/get_uss_layer`; the contact layer's equivalent was never queried, so no service name is claimed for it here. The layer-owned copy was a second way to be wrong and was wrong — its `static_cast<int8_t>` wraps costs 128–252 negative, read as unknown by every consumer. Deleted, not repaired; the full note is in `range_sensor_layer` |
 | `transform_tolerance_` | `0.3` | not set | **renamed on this branch, and the trap with it.** On the ROS 1 line the name had a trailing underscore under the layer namespace ([`:54`](src/contact_sensor_layer.cpp#L54)) and `transform_tolerance` (no underscore) was silently ignored. On this branch the layer reads the **costmap-level `transform_tolerance`** — the same name nav2's own layers read, declared by `Costmap2DROS` — with a fallback declaration only for a host that does not declare it (`onInitialize()`). Nothing in this tree set the old underscored name, so the rename costs no shipped value |
 
 `no_readings_timeout_` is **hard-coded to 1.0 s**. On the ROS 1 line that happened in `reconfigureCB`
@@ -278,7 +279,7 @@ the planner's reaction, not through the global costmap.
   `nav_msgs`, `pluginlib`, `rclcpp`, **`rclcpp_lifecycle`**, `std_msgs`, `tf2`, `tf2_geometry_msgs`, `tf2_ros`;
   exec `rclpy` (the test script) and `rosidl_default_runtime`; and
   `<member_of_group>rosidl_interface_packages</member_of_group>`, because the interface and the plugin now
-  build from one manifest. `nav_msgs` is there for the hand-built debug grid; `rclcpp_lifecycle` because the
+  build from one manifest. `nav_msgs` was there for the hand-built debug grid, which task-226 deleted along with its `#include` — the dependency is still declared, and whether it can be dropped is an unmeasured question, not a claim; `rclcpp_lifecycle` because the
   parameters are declared on a lifecycle node. **Dropped, with the reason written in the manifest comment
   rather than left to look like an oversight:** `catkin`, `message_generation` (rosidl replaces it), `roscpp`,
   `rospy`, `sensor_msgs`, `roslint`, and `dynamic_reconfigure` — the last for a different reason, no Jazzy

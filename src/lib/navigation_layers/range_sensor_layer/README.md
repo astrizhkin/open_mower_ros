@@ -149,7 +149,7 @@ layer not-current, which makes the whole costmap report not-current
 ([`:557-569`](src/range_sensor_layer.cpp#L557)). Shipped `no_readings_timeout: 1.0`
 ([`uss_costmap_params.yaml:42`](../../../open_mower/params/uss_costmap_params.yaml#L42)).
 
-## The parameter surface — 14 in the `.cfg`, 6 outside it on the ROS 1 record, 5 on the ROS 2 port
+## The parameter surface — 14 in the `.cfg`, 6 outside it on the ROS 1 record, 4 on the ROS 2 port
 
 Server namespace: `"~/" + name_` ([`:34`](src/range_sensor_layer.cpp#L34)) → for the shipped **ROS 1**
 instance, `/uss_costmap/costmap/uss_layer/`. In the **ROS 2** product file the same names appear as
@@ -192,13 +192,15 @@ different, from [`uss_costmap_params.yaml:39-74`](../../../open_mower/params/uss
 layer read, and the two that left are named above (`ns`, and `transform_tolerance_` → `transform_tolerance`).
 
 **This count is measured, not asserted.** `python3 ../../../../tools/config_census/plain_reads.py --expect`
-prints these with their line numbers, adds the 14 in the `.cfg`, and asserts **17 + 8 = 25** across this layer
+prints these with their line numbers, adds the 14 in the `.cfg`, and asserts **17 + 6 = 23** across this layer
 and `contact_sensor_layer` — **17 + 10 = 27** on the ROS 1 line. It also prints the read forms its pattern would
 miss, and exits 1 if any count moves. The tool pinned the ROS 1 spelling `nh.param("x", …)`; task-193 deleted
 that spelling, so the pattern grew the ROS 2 one (`declareParameter` / `declareBounded` / `declarePlain`, and a
-literal-name `get_parameter`) rather than certify zero. Note that 25 counts **per-layer slots**: `topics`,
-`debug_publisher` and `transform_tolerance` are read by both layers, so the number of *distinct names* across
-the two packages is 21, not 25 (22 of 27 on the ROS 1 line — the two that left are the two `ns` reads).
+literal-name `get_parameter`) rather than certify zero. Note that 23 counts **per-layer slots**: `topics` and
+`transform_tolerance` are read by both layers and `enabled` is in both `.cfg` files, so the number of *distinct
+names* across the two packages is **20**, not 23 (22 of 27 on the ROS 1 line: the two that left at task-193
+were the two `ns` reads, and the one that left at task-226 is `debug_publisher`, whose knob the host now makes
+unconditional). **The number to copy is the one the tool prints, not this sentence.**
 **The check for the migration state of this layer's `.cfg` is `python3 ../../../../tools/config_census/census.py --expect`** —
 it asserts that a file pinned `live-dr` really is named by a `generate_dynamic_reconfigure_options()` block and
 that a file pinned `migrated` really is not, and exits 1 naming the file and the state. **This file is pinned
@@ -218,7 +220,7 @@ surrounding analysis argues about; a reader wanting the ported code should read 
 | `topics` | hard-coded list containing `/sonar`, built from an **inline XML string** ([`:46-49`](src/range_sensor_layer.cpp#L46)) | `["/mower/uss"]` |
 | `ns` | empty | — |
 | `input_sensor_type` | `"ALL"` (`VARIABLE` \| `FIXED` \| `ALL`; an unrecognised value logs an error and leaves the callback unset) ([`:54-74,103-114`](src/range_sensor_layer.cpp#L54)) | `ALL` |
-| `debug_publisher` | `false` | **`true`** (`nav2_uss_costmap.yaml:66`) — the layer publishes **its own grid** on `<layer>/costmap`. On the ROS 1 line that was a `Costmap2DPublisher` ([`:128-130,624-626`](src/range_sensor_layer.cpp#L128)); **on this branch it is a hand-built `nav_msgs::msg::OccupancyGrid`**, because nav2 1.3.14's `Costmap2DPublisher` ctor wants a `nav2_util::LifecycleNode::WeakPtr` and a layer's base-typed `node_` does not convert to one. The topic name is spelled out by hand to stay identical to the ROS 1 one. **It is a duplicate** — nav2's host already publishes every layer's grid (`Costmap2DROS::layer_publishers_`) — **and the grid it publishes is not trustworthy as an obstacle picture:** `NO_INFORMATION` (255) maps to `-1` and anything at or above `INSCRIBED_INFLATED_OBSTACLE` (253) maps to `100`, but everything below goes through `static_cast<int8_t>(cost)`, so **costs 128–252 wrap negative and a consumer reads them as unknown**. That is a property of the **published grid** only; a reading taken from the raw grid over the costmap service does not have it, and the two are not interchangeable. The sibling `contact_sensor_layer` has the identical cast |
+| `debug_publisher` | `false` | **removed on this branch (task-226)** | The ROS 1 layer published **its own grid** on `<layer>/costmap` when this was true ([`:128-130,624-626`](src/range_sensor_layer.cpp#L128)). The port first rebuilt that as a hand-built `nav_msgs::msg::OccupancyGrid`, and task-226 **deleted it**: nav2's host publishes every layer's grid by itself — `Costmap2DROS::layer_publishers_` (`costmap_2d_ros.hpp:359`) — and does so **without any parameter gating**, which is measured, not assumed: `/local_costmap/contact_layer` is on the bring-up graph although that layer's shipped `debug_publisher` is `false`. For this layer the host gives `/uss_layer` (the grid, scaled 0–254 → 0–100), `/uss_layer_raw`, `/uss_layer_updates`, `/uss_layer_raw_updates`, and the raw-cost service `/get_uss_layer`. Nothing in this tree subscribed to the ROS 1 name `<layer>/costmap`, so what consumers lose is the name. The duplicate was also wrong: it passed the raw cost through `static_cast<int8_t>`, which wraps costs 128–252 negative and every consumer reads those cells as unknown — so it was deleted rather than repaired. See `contact_sensor_layer` for the same removal |
 | `allow_clearing` | `false` | **`true`** |
 | `transform_tolerance_` | `0.3` | not set — **on the ROS 1 line the name had a trailing underscore** ([`:60`](src/range_sensor_layer.cpp#L60)) and `transform_tolerance` was silently ignored. **On this branch the layer reads the costmap-level `transform_tolerance`**, the name nav2's own layers read and `Costmap2DROS` declares, with a fallback declaration only for a host that does not |
 
