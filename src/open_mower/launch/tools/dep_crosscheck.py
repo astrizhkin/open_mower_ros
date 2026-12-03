@@ -61,7 +61,7 @@ ALLOW = {
     "launched-not-declared": {
         # Dev/sim/GUI entry points, never the product graph entered at
         # open_mower.launch.py. The product image does not carry GUI tools.
-        "rviz2": "GUI; named only by the remote_rviz entry point",
+        "rviz2": "GUI; named by the remote_rviz, sim_mower_logic, sim_navigation and test_playback entry points",
         "rqt_reconfigure": "GUI dev tool; named only by remote_rviz and test_playback",
         "mower_utils": "named only by test_playback (a dev playback entry point)",
         "rosbag2_cli": "named only by debug/sim entry points (debug/positioning, debug/slip, test_playback, uss_slowdown_sim); the product's include/_record.launch.py runs `ros2 bag record` through ExecuteProcess, which the Node scan cannot see — its own docstring names installation an image question",
