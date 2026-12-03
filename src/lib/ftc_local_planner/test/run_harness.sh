@@ -50,14 +50,17 @@ esac
 pkill -x controller_server >/dev/null 2>&1
 sleep 1
 
-ros2 run nav2_controller controller_server --ros-args \
+# The binaries are invoked directly, not through `ros2 run`: the ros2 CLI is a Python wrapper and its
+# block-buffered stdout hides the report until the process exits, which makes a hung run indistinguishable
+# from a slow one.
+/opt/ros/jazzy/lib/nav2_controller/controller_server --ros-args \
   --params-file "$PKG_SHARE/ftc_controller_server.yaml" > "/tmp/cs_${SCENARIO}.log" 2>&1 &
 CS_PID=$!
 
 # Give the costmap one update before the goal exists.
 sleep 6
 
-ros2 run ftc_local_planner ftc_controller_harness --ros-args \
+stdbuf -oL -eL "$INSTALL/lib/ftc_local_planner/ftc_controller_harness" --ros-args \
   -p "scenario:=$SCENARIO" \
   -p "goal_checker_id:=$GOAL_CHECKER" \
   -p max_time:=90.0 \

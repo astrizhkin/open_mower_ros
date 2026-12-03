@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <thread>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -119,7 +120,12 @@ public:
         follow_path_topic_ = declare_parameter<std::string>("follow_path_topic", "/follow_path");
         map_topic_ = declare_parameter<std::string>("map_topic", "map");
         odom_topic_ = declare_parameter<std::string>("odom_topic", "odom");
-        cmd_vel_topic_ = declare_parameter<std::string>("cmd_vel_topic", "cmd_vel");
+                // Absolute. nav2's controller_server publishes through nav2_util::TwistPublisher(node, "cmd_vel")
+        // on the node base interface, so with the server at the root namespace the topic is /cmd_vel —
+        // NOT /controller_server/cmd_vel. Guessing the wrong one is silent: the plant never moves, the
+        // control point runs ahead of it, and FTC's own deviation stop fires. The cmd_vel_messages counter
+        // in the report is what makes that failure visible instead of mysterious.
+        cmd_vel_topic_ = declare_parameter<std::string>("cmd_vel_topic", "/cmd_vel");
         state_topic_ = declare_parameter<std::string>("state_topic", "/FTCPlanner/ftc_state");
         global_frame_ = declare_parameter<std::string>("global_frame", "map");
         base_frame_ = declare_parameter<std::string>("base_frame", "base_footprint");
@@ -143,21 +149,37 @@ public:
         state_sub_ = create_subscription<std_msgs::msg::String>(
             state_topic_, rclcpp::QoS(1).transient_local(),
             [this](const std_msgs::msg::String::SharedPtr m) { ftc_state_ = m->data; });
-        cmd_sub_ = create_subscription<geometry_msgs::msg::TwistStamped>(
+        // geometry_msgs::msg::Twist, not TwistStamped. nav2 1.3.14's controller_server publishes through
+        // nav2_util::TwistPublisher, whose publish(TwistStamped) overload converts and publishes the
+        // legacy Twist — `ros2 topic info /cmd_vel` reports Type: geometry_msgs/msg/Twist. Subscribing
+        // with the wrong type matches nothing and is silent; the cmd_vel_messages counter caught it.
+        cmd_sub_ = create_subscription<geometry_msgs::msg::Twist>(
             cmd_vel_topic_, 10,
-            [this](const geometry_msgs::msg::TwistStamped::SharedPtr m) {
-                last_cmd_ = m->twist;
+            [this](const geometry_msgs::msg::Twist::SharedPtr m) {
+                last_cmd_ = *m;
                 last_cmd_time_ = now();
+                cmd_msgs_++;
             });
 
-        action_client_ = rclcpp_action::create_client<FollowPath>(this, follow_path_topic_);
-        change_state_client_ = create_client<lifecycle_msgs::srv::ChangeState>(controller_node_ + "/change_state");
-        get_state_client_ = create_client<lifecycle_msgs::srv::GetState>(controller_node_ + "/get_state");
+        // The lifecycle bring-up makes blocking service calls from inside a timer callback. In rclcpp a
+        // callback group is mutually exclusive by default, so a response callback cannot run while the
+        // timer callback is running — the node deadlocks against its own default group. The clients get a
+        // Reentrant group of their own.
+        client_group_ = create_callback_group(rclcpp::CallbackGroupType::Reentrant);
+        action_client_ = rclcpp_action::create_client<FollowPath>(this, follow_path_topic_, client_group_);
+        change_state_client_ = create_client<lifecycle_msgs::srv::ChangeState>(
+            controller_node_ + "/change_state", rclcpp::ServicesQoS(), client_group_);
+        get_state_client_ = create_client<lifecycle_msgs::srv::GetState>(
+            controller_node_ + "/get_state", rclcpp::ServicesQoS(), client_group_);
 
+        RCLCPP_INFO(get_logger(), "harness: up. scenario=%s", scenario_.c_str());
         start_ = now();
+        last_cmd_time_ = now();
         timer_ = create_wall_timer(
             std::chrono::milliseconds(static_cast<int>(1000.0 / plant_rate_)),
             std::bind(&FtcControllerHarness::tick, this));
+        startup_thread_ = std::thread([this] { startup(); });
+        startup_thread_.detach();
     }
 
     std::string verdict() const { return verdict_; }
@@ -322,23 +344,6 @@ private:
     {
         const double dt = 1.0 / plant_rate_;
 
-        if (!started_) {
-            publish_map();
-            if (!bring_up_controller()) {
-                RCLCPP_ERROR(get_logger(), "controller_server did not reach ACTIVE");
-                verdict_ = "FAIL";
-                fail_reason_ = "controller_server did not reach ACTIVE (plugin load or costmap config failed)";
-                finish();
-                return;
-            }
-            path_ = build_path();
-            // Publish TF/odom before the goal exists: the controller's first cycle reads the costmap,
-            // which reads TF. Ordering this the other way produces a TF_ERROR that is the harness's bug.
-            publish_plant_state();
-            send_goal();
-            started_ = true;
-        }
-
         // plant integration
         geometry_msgs::msg::Twist cmd;
         if ((now() - last_cmd_time_).seconds() < 0.5) {
@@ -357,6 +362,10 @@ private:
         last_applied_ = cmd;
 
         publish_plant_state();
+        if (!done_ && map_ticks_ % 25 == 0) {
+            publish_map();
+        }
+        map_ticks_++;
         track();
 
         if ((now() - start_).seconds() > max_time_) {
@@ -413,6 +422,29 @@ private:
         finish();
     }
 
+    /// Startup runs on its own thread. The lifecycle bring-up is a sequence of blocking service calls,
+    /// and Costmap2DROS::on_activate blocks up to its transform_tolerance waiting for map->base. On the
+    /// timer callback that meant TF was published exactly once and then went stale, and activation timed
+    /// out. Off the timer, the timer keeps publishing TF at plant_rate while the bring-up waits.
+    void startup()
+    {
+        publish_map();
+        RCLCPP_INFO(get_logger(), "harness: map published on %s (%dx%d at %.2f m/px)",
+            map_topic_.c_str(), 80, 80, 0.1);
+        // Let TF/odom flow for a second before the costmap is asked to activate.
+        std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+        if (!bring_up_controller()) {
+            RCLCPP_ERROR(get_logger(), "controller_server did not reach ACTIVE");
+            verdict_ = "FAIL";
+            fail_reason_ = "controller_server did not reach ACTIVE (plugin load or costmap config failed)";
+            finish();
+            return;
+        }
+        path_ = build_path();
+        started_ = true;
+        send_goal();
+    }
+
     // ---------- verdict ----------
 
     void finish()
@@ -432,6 +464,8 @@ private:
             scenario_.c_str(), controller_id_.c_str(), goal_checker_id_.c_str());
         printf("path_poses=%zu plant_samples=%zu wall_time_s=%.1f\n",
             path_.poses.size(), samples_, (now() - start_).seconds());
+        // If this is zero the plant never heard the controller, and every number below is meaningless.
+        printf("cmd_vel_messages=%zu on %s\n", cmd_msgs_, cmd_vel_topic_.c_str());
         printf("follow_path_result=%s error_msg=%s\n", result_name_.c_str(), result_msg_.c_str());
         printf("ftc_state_last_seen=%s\n", ftc_state_.c_str());
         printf("tracked cross_track_m: max=%.3f p95=%.3f mean=%.3f\n",
@@ -499,21 +533,25 @@ private:
     rclcpp::Publisher<nav_msgs::msg::OccupancyGrid>::SharedPtr map_pub_;
     rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odom_pub_;
     rclcpp::Subscription<std_msgs::msg::String>::SharedPtr state_sub_;
-    rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr cmd_sub_;
+    rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr cmd_sub_;
     std::unique_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
     rclcpp_action::Client<FollowPath>::SharedPtr action_client_;
     rclcpp::Client<lifecycle_msgs::srv::ChangeState>::SharedPtr change_state_client_;
     rclcpp::Client<lifecycle_msgs::srv::GetState>::SharedPtr get_state_client_;
+    rclcpp::CallbackGroup::SharedPtr client_group_;
     rclcpp::TimerBase::SharedPtr timer_;
+    std::thread startup_thread_;
 
     nav_msgs::msg::Path path_;
     double px_{0.0}, py_{0.0}, pyaw_{0.0};
     geometry_msgs::msg::Twist last_cmd_, last_applied_;
-    rclcpp::Time start_ = rclcpp::Time(RCL_ROS_TIME);
-    rclcpp::Time last_cmd_time_ = rclcpp::Time(RCL_ROS_TIME);
+    // Initialised from the node clock, never from a bare rclcpp::Time(...): a Time built without the
+    // node's clock can carry a different time source and rclcpp throws on mixing them in arithmetic.
+    rclcpp::Time start_;
+    rclcpp::Time last_cmd_time_;
 
     Stats cross_track_, heading_err_;
-    std::size_t samples_{0};
+    std::size_t samples_{0}, map_ticks_{0}, cmd_msgs_{0};
     std::string ftc_state_;
     std::string result_name_ = "NONE_YET";
     std::string verdict_ = "PENDING", fail_reason_;

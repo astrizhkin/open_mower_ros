@@ -115,7 +115,7 @@ private:
 
     // State tracking
     std::uint32_t current_state{PRE_ROTATE};
-    rclcpp::Time state_entered_time_ = rclcpp::Time(RCL_ROS_TIME);
+    rclcpp::Time state_entered_time_;
 
     bool is_crashed{false};
 
@@ -147,7 +147,7 @@ private:
     double i_lon_error = 0.0;
     double i_lat_error = 0.0;
     double i_angle_error = 0.0;
-    rclcpp::Time last_time_ = rclcpp::Time(RCL_ROS_TIME);
+    rclcpp::Time last_time_;
 
     /**
      * Speed ramp for acceleration and deceleration
@@ -165,7 +165,7 @@ private:
      * Private members
      */
     FailureDetector failure_detector_; //!< Detect if the robot got stucked
-    rclcpp::Time time_last_oscillation_ = rclcpp::Time(RCL_ROS_TIME);  //!< Store at which time stamp the last oscillation was detected
+    rclcpp::Time time_last_oscillation_;  //!< Store at which time stamp the last oscillation was detected
     bool oscillation_detected_ = false;
     bool oscillation_warning_ = false;
 

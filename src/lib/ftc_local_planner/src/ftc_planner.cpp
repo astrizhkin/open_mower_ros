@@ -221,6 +221,12 @@ void FTCPlanner::configure(
 
     tf_buffer_ = tf;
     clock_ = node->get_clock();
+    // Every Time in this class is taken from the node clock. A default-constructed rclcpp::Time carries
+    // RCL_SYSTEM_TIME, and subtracting it from clock_->now() throws
+    // "can't subtract times with different time sources" the first time the state machine is timed.
+    state_entered_time_ = clock_->now();
+    last_time_ = clock_->now();
+    time_last_oscillation_ = clock_->now();
     costmap_ = costmap_ros.get();
     costmap_map_ = costmap_->getCostmap();
 
