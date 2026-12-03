@@ -49,7 +49,6 @@
 #include "nav2_costmap_2d/costmap_layer.hpp"
 #include "nav2_costmap_2d/layered_costmap.hpp"
 #include "nav2_util/node_utils.hpp"
-#include "nav_msgs/msg/occupancy_grid.hpp"
 #include "rcl_interfaces/msg/parameter_descriptor.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_lifecycle/lifecycle_node.hpp"
@@ -349,7 +348,6 @@ private:
   double min_x_, min_y_, max_x_, max_y_;
 
   bool use_decay_;
-  bool debug_publisher_;
   double pixel_decay_;
   // May updateCosts() lower master cells (strong clear -> FREE)?
   // false = legacy one-way merge (fill unknown + raise only) — safe when the
@@ -358,34 +356,19 @@ private:
   // decay can actually clear cells nothing else rewrites (uss_costmap).
   bool allow_clearing_;
 
-  // The ROS 1 layer published its OWN grid on <layer>/costmap when
-  // `debug_publisher: true` (the live uss_costmap config sets it), through
-  // costmap_2d::Costmap2DPublisher. Two things changed on nav2 1.3.14, both measured on
-  // the running graph at task/181-nav2-bringup @ 9d35fe6 rather than read off a header:
-  //
-  //   * nav2's Costmap2DPublisher cannot be built from a layer: its constructor wants a
-  //     `nav2_util::LifecycleNode::WeakPtr`, while `Layer::node_` is the BASE
-  //     `rclcpp_lifecycle::LifecycleNode::WeakPtr`, and a weak_ptr to base does not
-  //     convert to a weak_ptr to derived.
-  //   * the host already publishes every layer's grid by itself — `Costmap2DROS` holds
-  //     `std::vector<std::unique_ptr<Costmap2DPublisher>> layer_publishers_`
-  //     (costmap_2d_ros.hpp:359), and the bring-up graph really does carry
-  //     `<layer>`, `<layer>_raw`, `<layer>_updates`, `<layer>_raw_updates` for
-  //     `uss_layer` and for `contact_layer`.
-  //
-  // So this knob is a DUPLICATE of something nav2 now does for free, kept because the
-  // live config sets it and because it keeps the ROS 1 topic name. Dropping it is the
-  // follow-up decision — dropping the parameter instead would silently change the config
-  // contract, which is not this port's call. What this publisher does NOT carry is the
-  // GetCostmap service and the incremental update stream nav2's version offers.
-  rclcpp::Publisher<nav_msgs::msg::OccupancyGrid>::SharedPtr debug_pub_;
-
-  /**
-   * @brief Publish this layer's OWN grid on <layer>/costmap - the `debug_publisher:
-   * true` diagnostic the live uss_costmap config enables. See the member above for why
-   * this is a hand-built OccupancyGrid rather than nav2's Costmap2DPublisher.
-   */
-  void publishDebugCostmap();
+  // There is no `debug_publisher` knob here and no layer-owned publisher. The ROS 1
+  // layer published its OWN grid on <layer>/costmap; nav2's host already does that for
+  // every layer by itself - `Costmap2DROS` holds `layer_publishers_`
+  // (costmap_2d_ros.hpp:359) and publishes `<layer>`, `<layer>_raw`, `<layer>_updates`
+  // and `<layer>_raw_updates` with NO parameter gating, plus a GetCostmap service per
+  // layer (`/get_uss_layer`) that returns the raw costs. Measured on the running graph:
+  // `/local_costmap/contact_layer` is there although the contact layer's shipped
+  // `debug_publisher` is false, so the host's publisher is gated by nothing we control.
+  // A hand-built copy of the same grid was therefore a second way to be wrong - and it
+  // was wrong: passing the raw cost through `static_cast<int8_t>` wraps costs 128-252
+  // negative, which every consumer reads as unknown. Deleted, not repaired (task-226).
+  // What consumers lose is the ROS 1 topic name <layer>/costmap; nothing in this tree
+  // subscribes to it, and nav2's `<layer>` carries the same grid, correctly scaled.
 
   /**
    * @brief Find the area of 3 points of a triangle

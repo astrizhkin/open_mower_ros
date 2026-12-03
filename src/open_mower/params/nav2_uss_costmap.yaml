@@ -63,7 +63,13 @@ uss_costmap:
       clear_on_max_reading: false
       clear_threshold: 0.60
       mark_threshold: 0.90
-      debug_publisher: true
+      # `debug_publisher` is GONE (task-226). The layer used to publish its own grid on
+      # <layer>/costmap when it was true; nav2's host publishes every layer's grid
+      # unconditionally, so the knob had nothing left to switch. What the host gives for
+      # this layer, measured on the bring-up graph: /uss_layer (the grid, scaled to
+      # 0-100), /uss_layer_raw, /uss_layer_updates, /uss_layer_raw_updates, and the
+      # raw-cost service /get_uss_layer. Nothing in this tree subscribed to the ROS 1
+      # name <layer>/costmap, and the layer's own copy was wrong for costs 128-252.
       min_obstacle_thickness: 0.2
       obstacle_center_offset: 0.35
       # NOT transcribed from the ROS 1 file, deliberately (task-193). The ROS 1

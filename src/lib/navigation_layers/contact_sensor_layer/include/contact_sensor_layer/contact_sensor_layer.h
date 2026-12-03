@@ -47,7 +47,6 @@
 #include "nav2_costmap_2d/costmap_layer.hpp"
 #include "nav2_costmap_2d/layered_costmap.hpp"
 #include "nav2_util/node_utils.hpp"
-#include "nav_msgs/msg/occupancy_grid.hpp"
 #include "rcl_interfaces/msg/parameter_descriptor.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_lifecycle/lifecycle_node.hpp"
@@ -156,14 +155,6 @@ private:
   }
 
   /**
-   * @brief Publish this layer's OWN grid on <layer>/costmap (the `debug_publisher`
-   * diagnostic). nav2's Costmap2DPublisher takes a nav2_util::LifecycleNode::WeakPtr,
-   * which a layer's base-typed node_ does not convert to — see the same note in
-   * range_sensor_layer.
-   */
-  void publishDebugCostmap();
-
-  /**
    * @brief Handle an incoming Contact message to populate into costmap
    */
   void bufferIncomingContactMsg(const contact_sensor_layer::msg::Contact::SharedPtr contact_message);
@@ -216,18 +207,15 @@ private:
   std::vector<rclcpp::Subscription<contact_sensor_layer::msg::Contact>::SharedPtr> contact_subs_;
   double min_x_, min_y_, max_x_, max_y_;
 
-  bool debug_publisher_;
-
-  // The ROS 1 layer published its own grid on <layer>/costmap when `debug_publisher:
-  // true`. nav2's Costmap2DPublisher cannot be built from a layer at 1.3.14 (its ctor
-  // wants a nav2_util::LifecycleNode::WeakPtr; Layer::node_ is the base
-  // rclcpp_lifecycle type), so the diagnostic is a plain OccupancyGrid on the same topic.
-  // Measured on the bring-up graph at 9d35fe6, nav2's host ALREADY publishes each
-  // layer's grid (`Costmap2DROS::layer_publishers_`, costmap_2d_ros.hpp:359 — the graph
-  // carries /local_costmap/contact_layer and its _raw/_updates siblings), so this is a
-  // duplicate kept for the ROS 1 topic name and the config contract; see the same note
-  // in range_sensor_layer's header. The live costmap_common_params.yaml sets this false.
-  rclcpp::Publisher<nav_msgs::msg::OccupancyGrid>::SharedPtr debug_pub_;
+  // No `debug_publisher` knob and no layer-owned publisher here. nav2's host publishes
+  // every layer's grid unconditionally (`Costmap2DROS::layer_publishers_`,
+  // costmap_2d_ros.hpp:359): the bring-up graph carries /local_costmap/contact_layer and
+  // its _raw/_updates siblings although the shipped `debug_publisher` for this layer is
+  // false, so the host's publisher is gated by nothing we control — and the graph also
+  // carries a GetCostmap service per layer for the raw costs. The hand-built copy was a
+  // second way to be wrong and was wrong (its `static_cast<int8_t>` wraps costs 128-252
+  // negative, read by every consumer as unknown). Deleted, not repaired (task-226); the
+  // full note is in range_sensor_layer's header.
 
   /**
    * @brief Find the area of 3 points of a triangle

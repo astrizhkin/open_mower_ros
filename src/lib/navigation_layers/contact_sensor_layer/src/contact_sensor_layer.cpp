@@ -66,11 +66,6 @@ void ContactSensorLayer::onInitialize()
   // remaps names at the node, and the live config (params/costmap_common_params.yaml)
   // already gives the absolute topic name, so nothing in this tree used `ns`.
 
-  declarePlain(
-    node, "debug_publisher", false,
-    "Publish this layer's own grid on <layer>/costmap for diagnostics");
-  node->get_parameter(name_ + "." + "debug_publisher", debug_publisher_);
-
   // `transform_tolerance_` (trailing underscore, under the layer namespace) was the ROS
   // 1 name. nav2's layers read the COSTMAP-level `transform_tolerance`, which
   // Costmap2DROS declares; reading the same name keeps one knob one knob. Nothing in
@@ -115,42 +110,8 @@ void ContactSensorLayer::onInitialize()
 
   global_frame_ = layered_costmap_->getGlobalFrameID();
 
-  if (debug_publisher_) {
-    debug_pub_ = node->create_publisher<nav_msgs::msg::OccupancyGrid>(
-      name_ + "/costmap", rclcpp::SystemDefaultsQoS());
-  }
 }
 
-void ContactSensorLayer::publishDebugCostmap()
-{
-  if (!debug_pub_) {
-    return;
-  }
-
-  nav_msgs::msg::OccupancyGrid msg;
-  msg.header.frame_id = global_frame_;
-  msg.header.stamp = clock_->now();
-  msg.info.resolution = resolution_;
-  msg.info.width = size_x_;
-  msg.info.height = size_y_;
-  msg.info.origin.position.x = origin_x_;
-  msg.info.origin.position.y = origin_y_;
-  msg.info.origin.orientation.w = 1.0;
-
-  msg.data.resize(static_cast<size_t>(size_x_) * static_cast<size_t>(size_y_));
-  for (unsigned int i = 0; i < size_x_ * size_y_; i++) {
-    const unsigned char cost = costmap_[i];
-    if (cost == nav2_costmap_2d::NO_INFORMATION) {
-      msg.data[i] = -1;
-    } else if (cost >= nav2_costmap_2d::INSCRIBED_INFLATED_OBSTACLE) {
-      msg.data[i] = 100;
-    } else {
-      msg.data[i] = static_cast<int8_t>(cost);
-    }
-  }
-
-  debug_pub_->publish(msg);
-}
 
 double ContactSensorLayer::sensor_model(double r, double phi, double theta)
 {
@@ -362,9 +323,6 @@ void ContactSensorLayer::updateCosts(
   if (!current_ && was_reset_) {
     was_reset_ = false;
     current_ = true;
-  }
-  if (debug_publisher_) {
-    publishDebugCostmap();
   }
 }
 

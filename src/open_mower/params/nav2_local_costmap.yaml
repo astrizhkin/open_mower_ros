@@ -69,6 +69,9 @@ local_costmap:
         # (type="contact_sensor_layer::ContactSensorLayer", no `name=` attribute) — the same
         # rule that makes nav2_navfn_planner::NavfnPlanner the only working name for NavFn.
         topics: ["/mower/bumper"]
-        debug_publisher: false
+        # `debug_publisher` removed (task-226): nav2's host publishes each layer's grid
+        # unconditionally — /local_costmap/contact_layer and its _raw/_updates siblings
+        # are on the graph whether or not this key is set, which is how the removal was
+        # justified. The layer no longer owns a publisher of its own.
         obstacle_radius: 0.25
         obstacle_forward_offset: 0.1

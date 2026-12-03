@@ -105,14 +105,22 @@ TARGETS = [
 # `transform_tolerance` nav2's own layers read). Re-pin by hand from the ported sources,
 # not from the tool's output.
 EXPECTED = {
-    "src/lib/navigation_layers/range_sensor_layer/src/range_sensor_layer.cpp": 5,
-    "src/lib/navigation_layers/contact_sensor_layer/src/contact_sensor_layer.cpp": 3,
+    "src/lib/navigation_layers/range_sensor_layer/src/range_sensor_layer.cpp": 4,
+    "src/lib/navigation_layers/contact_sensor_layer/src/contact_sensor_layer.cpp": 2,
 }
-EXPECTED_TOTAL = 8
+EXPECTED_TOTAL = 6
 
-# The combined per-layer figure this tool asserts: 17 (.cfg, both layers) + 8 (non-.cfg).
-# It was 27 before task-193; the 2 that left are the two `ns` reads above.
-EXPECTED_COMBINED = 25
+# The combined per-layer figure this tool asserts: 17 (.cfg, both layers) + 6 (non-.cfg).
+# It was 27 before task-193; the 2 that left were the two `ns` reads. It was 25 after
+# task-193, and the 1 that left since is `debug_publisher`, dropped by task-226 in BOTH
+# layers (one name, two reads). Why it is dropped rather than re-pinned: nav2's host
+# publishes every layer's grid unconditionally — measured on the bring-up graph,
+# `/local_costmap/contact_layer` is present although that layer's shipped
+# `debug_publisher` is false — so the knob had nothing left to switch, and the
+# layer-owned copy of the grid was a second way to be wrong (its `static_cast<int8_t>`
+# wrapped costs 128-252 negative, which consumers read as unknown). The name still
+# appears on the .cfg side of the census: the ROS 1 record is unchanged.
+EXPECTED_COMBINED = 23
 
 # The .cfg side for the same two packages is read from fixture.py - the same pin
 # census.py checks - and then verified against the tree, so the combined figure always
