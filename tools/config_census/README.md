@@ -45,6 +45,17 @@ So the pins are now, in [`fixture.py`](fixture.py) — **one source of truth, im
 **Totals are reported output, never assertions.** `census.py` prints the live-surface figure and the record
 figure side by side, and says so on every run.
 
+**Both consumers run the same check (task-167).** `plain_reads.py --expect` calls `census.check()` — the same
+function `census.py --expect` calls — and asserts its result, so the state-vs-discovery invariant has **one
+implementation**, not two that can drift apart the way two copies of the numbers did. Both now use the same exit
+split as the sibling gates: **0 pass · 1 the answer is no · 2 could not ask** (a malformed fixture asserts nothing,
+so it cannot certify the tree). Before this, `plain_reads.py` *printed* the state and never asserted it: the
+realistic port mistake — delete a `generate_dynamic_reconfigure_options()` block, forget to flip the state — took
+`census.py --expect` red and left `plain_reads.py --expect` **exit 0**, while both navigation-layer READMEs pointed
+a human at the one that passed. The drift messages also stopped guessing a cause: they name the observed
+condition and both candidate causes, because "the codegen block was re-added" is false when the state was simply
+flipped ahead of the port, and "a port removed the block" is false when the fixture is run against a pre-port ref.
+
 At `ros2_dev @ b422162` the two figures are **not** the same number, and that is the point:
 
 ```
@@ -255,4 +266,4 @@ declared target, and the trap is named in the code comment.
 | [`census.py`](census.py) | the generator and the two-pin check. `--expect` exits 0 clean, 1 drift, 2 malformed fixture. Totals are printed, never asserted |
 | [`census.json`](census.json) | the generated fixture: `pinned` (state + port + names per file), `totals_reported` (live vs record), and 134 record entries with name, type, default, min/max, level, description, the `.cfg` it came from and which generator added it |
 | [`check_drift.py`](check_drift.py) | live-vs-fixture diff: missing, extra, type drift, value drift, plus default-vs-set provenance. Reads `parameters` / `total_parameters` from `census.json` |
-| [`plain_reads.py`](plain_reads.py) | counts the parameters the layers read **without** a `.cfg`, and asserts 17 + 10 = 27 — with the `.cfg` half read from `fixture.py`, not re-derived from discovery |
+| [`plain_reads.py`](plain_reads.py) | counts the parameters the layers read **without** a `.cfg`, and asserts 17 + 10 = 27 — with the `.cfg` half read from `fixture.py`, not re-derived from discovery. Since task-167 it also runs **the same whole-fixture check `census.py --expect` runs** (`census.check()`), so it refuses a malformed fixture with exit 2 instead of reporting name-set drift as if it were a verdict |

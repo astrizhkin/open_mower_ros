@@ -151,6 +151,12 @@ prints these six with their line numbers, adds the 14 in the `.cfg`, and asserts
 and `contact_sensor_layer`. It also prints the read forms its pattern would miss, and exits 1 if any count moves.
 Note that 27 counts **per-layer slots**: `ns`, `topics`, `debug_publisher` and `transform_tolerance_` are read by
 both layers, so the number of *distinct names* across the two packages is 22, not 27.
+**The check for the migration state of this layer's `.cfg` is `python3 ../../../../tools/config_census/census.py --expect`** —
+it asserts that a file pinned `live-dr` really is named by a `generate_dynamic_reconfigure_options()` block and
+that a file pinned `migrated` really is not, and exits 1 naming the file and the state. Since task-167
+`plain_reads.py --expect` runs that same assertion, so either command goes red on a port that deleted this layer's
+codegen block without flipping the state in `fixture.py`; before it, `plain_reads.py --expect` printed the state and
+exited 0.
 
 | parameter | default | shipped |
 |---|---|---|

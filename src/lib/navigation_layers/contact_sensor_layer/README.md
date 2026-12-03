@@ -100,6 +100,11 @@ changed at runtime, and they do not appear in `rqt_reconfigure`:
 these four with their line numbers, adds the 3 in the `.cfg`, and asserts **17 + 10 = 27** across this layer and
 `range_sensor_layer`. All four — `ns`, `topics`, `debug_publisher`, `transform_tolerance_` — are read by both
 layers, which is why 27 is a count of per-layer slots and 22 is the count of distinct names.
+**The check for the migration state of this layer's `.cfg` is `python3 ../../../../tools/config_census/census.py --expect`** —
+it asserts that a file pinned `migrated` really has no `generate_dynamic_reconfigure_options()` block and that a
+file pinned `live-dr` really has one, and exits 1 naming the file and the state. Since task-167
+`plain_reads.py --expect` runs that same assertion, so either command goes red on a port that deleted the block
+without flipping the state in `fixture.py`; before it, `plain_reads.py --expect` printed the state and passed.
 
 | parameter | default | shipped | notes |
 |---|---|---|---|
