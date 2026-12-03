@@ -79,13 +79,27 @@ planner_server:
     # real path end to end.
     #
     # WHY THE 5.0 IS GONE, WITH THE MEASUREMENT. Same graph, same map, one variable
-    # (task-199, 2026-12-03, artifacts/task-199/raw/planner-ab-*.log): at 5.0 a goal at
-    # (3.00, 3.00) came back SUCCEEDED with **2 poses, both at (0.000, 0.000), path length
-    # 0.000 m**, and the planner printed 14 025 `worldToMap failed` ERROR lines across the
-    # five goals scanned at that value (≈2 800 per goal — the scan box is ±tolerance, so
-    # the count depends on where the goal sits against the costmap edge); at 0.5 the same
-    # goal comes back ABORTED, error_code 208 NO_VALID_PATH, 0 poses, 0 error lines. The
-    # 5.0 was buying a two-pose path that never left the origin.
+    # (task-199, 2026-12-03, artifacts/task-199/raw/planner-ab-*.log and
+    # planner-final-*.log): at 5.0 a goal at (3.00, 3.00) came back SUCCEEDED with
+    # **2 poses, both at (0.000, 0.000), path length 0.000 m**, and the planner printed
+    # 4 800 `worldToMap failed` ERROR lines for that goal alone (14 025 across the five
+    # goals scanned at that value — the scan box is ±tolerance, so the count depends on
+    # where the goal sits against the costmap edge); at 0.5 the same goal comes back
+    # ABORTED, error_code 208 NO_VALID_PATH, 0 poses, 0 error lines. The 5.0 was buying a
+    # two-pose path that never left the origin.
+    #
+    # WHY THAT FIXTURE RETURNS NO_VALID_PATH AT ALL is diagnosed in
+    # artifacts/task-199/m2-diagnosis.md: the fixture parks the robot at the map origin,
+    # i.e. cell (0,0). NavFn::setupNavFn() marks the outer ring of its cost array COST_OBS
+    # on every plan, and the wavefront is seeded from the robot's cell by pushing its four
+    # neighbours — a CORNER cell has no non-ring neighbour, so nothing is ever pushed and
+    # no cell gets a potential. Measured: all four corners of this map return 208 at any
+    # tolerance; edge and interior cells plan normally. Move the robot one cell inside —
+    # (0.15, 0.15) — and the same graph with the same map plans: 79 poses, 4.221 m,
+    # (0.100,0.100) → (3.000,3.000), 0 error lines. With the robot anywhere the wavefront
+    # can seed, tolerance 0.0 and tolerance 0.5 return the identical path, which is the
+    # point: 0.5 is not doing the work here, it is only the margin that lets a plan stop
+    # short of the goal.
     #
     # The type note devops left in task-185 still stands and is why the value is written
     # with a decimal point: NavFn declares tolerance as a DOUBLE, and ROS 2 static typing
