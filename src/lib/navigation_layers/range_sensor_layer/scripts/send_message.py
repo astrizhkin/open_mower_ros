@@ -20,7 +20,10 @@ def main():
     msg.field_of_view = 25 * 3.141592653589793 / 180.0
     msg.min_range = 0.05
     msg.max_range = 100.0
-    msg.radiation_type = Range.ULTRASONIC
+    # sensor_msgs/msg/Range on Jazzy names this ULTRASOUND (=0); INFRARED is 1. The ROS 1
+    # original spelled it ULTRASONIC, which is why the port kept that spelling — and it is
+    # an AttributeError at runtime, not a compile error, because this is Python.
+    msg.radiation_type = Range.ULTRASOUND
     msg.range = 1.0
 
     while rclpy.ok():
