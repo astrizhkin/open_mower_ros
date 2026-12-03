@@ -1,0 +1,18 @@
+# ROS 2 parameter form of the DEPLOYED localization.yaml (the file OM_EXT_* points at
+# under PARAMS_PATH, i.e. the machine's ~/mower_params/). Value-preserving wrap:
+# keys, values and comments are byte-for-byte the deployed file's, indented under
+# `/**:` -> `ros__parameters:`; only the wrapper is new. Source sha256: 625ca87e222808be83fbd54204bd01aa61bb1ed15e66cc1511eb229a5bdb8c55
+# Deploying this form is a change to data on machines in the field - see README.md.
+
+/**:
+  ros__parameters:
+    #export OM_ANTENNA_OFFSET_X=-0.15
+    #export OM_ANTENNA_OFFSET_Y=-0.10
+    #export OM_ANTENNA_OFFSET_Z=0.0
+
+    #antenna_offset_x: -0.13
+    #antenna_offset_y: 0.4
+    #antenna_offset_z: 0.0
+    accel_bias_x: 0.047
+    accel_bias_y: -0.097
+    accel_bias_z: -0.134
