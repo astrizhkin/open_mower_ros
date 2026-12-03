@@ -1,281 +1,228 @@
 # ftc_local_planner
 
-**TIER: contract.** This package decides how the robot actually moves along a path, and it is the one
-package in the tree whose **entire reason for existing is a plugin interface that has no ROS 2 target**.
-Read it as the migration surface, not as an algorithm description.
+**TIER: contract.** This package decides how the robot actually moves along a path. **Read this line first:
+the page describes the nav2 form as implemented on `task/37-ftc-nav2-controller` @ `f945467`** — every code
+claim below was read at that commit (worktree `striga/wt-m41`). **On `ros2_dev` — the base this doc branch
+cuts from — the package is still ROS 1 sources, excluded from the build; the nav2 form is not there yet.**
+This page lands with, or after, the merge of task-37 into `ros2_dev`; until then, on `ros2_dev` the ROS 1
+form (`mbf_costmap_core::CostmapController`) is what the tree holds. The re-parenting is the route the
+owner chose (plan §11.5, option A); a dual-compat conditional is a merge blocker on the ROS 2 line
+(epic §1), and `mbf_costmap_core` is released for no ROS 2 distro.
 
-Upstream `ftc_local_planner` 1.0.1 (BSD, Clemens Elflein — `package.xml:3-7`), flattened into this repository
-at `fbc1b1f`; everything after that is ours, and `git log --oneline -- src/lib/ftc_local_planner` is short
-enough to read in one sitting. Two of those commits explain behaviour a rewrite will otherwise "fix" by
-accident: `62c4486` *switch to base_footprint, separate 2d/3d odom* (the hard-coded frames at
-[`ftc_planner.cpp:417`](src/ftc_planner.cpp#L417)) and `3079c1c` *keep moving on goal approach* (the
-`WAITING_FOR_GOAL_APPROACH` state).
+Upstream `ftc_local_planner` 1.0.1 (BSD, Clemens Elflein — `package.xml`), flattened into this repository at
+`fbc1b1f`; everything after that is ours. Two history commits still explain behaviour a rewrite will
+otherwise "fix" by accident: `62c4486` *switch to base_footprint, separate 2d/3d odom* and `3079c1c` *keep
+moving on goal approach* (the `WAITING_FOR_GOAL_APPROACH` state). The port commits are `194fa9a` (the
+re-parent) and `f945467` (harness, config, tests).
 
-## Why this package is the hard one
+## The two plugins, and the link between them
 
-`FTCPlanner` is a **`mbf_costmap_core::CostmapController` plugin**
-([`ftc_planner.h:29`](include/ftc_local_planner/ftc_planner.h#L29)), registered two ways that must agree:
-`<export><mbf_costmap_core plugin="${prefix}/mbf_plugin.xml"/></export>`
-([`package.xml:43`](package.xml#L43)) and
-`PLUGINLIB_EXPORT_CLASS(ftc_local_planner::FTCPlanner, mbf_costmap_core::CostmapController)`
-([`ftc_planner.cpp:7`](src/ftc_planner.cpp#L7)). The XML names the base class explicitly
-([`mbf_plugin.xml:2`](mbf_plugin.xml#L2)).
+`ftc_plugins.xml` registers both classes against one library, `ftc_nav2_plugins`; `package.xml` exports it
+with `<nav2_core plugin="${prefix}/ftc_plugins.xml"/>`, and CMakeLists.txt registers it with
+`pluginlib_export_plugin_description_file(nav2_core ftc_plugins.xml)`. The old `mbf_plugin.xml` and the
+`blp_plugin.xml` install defect (old hazard, board `task-55`) are closed by the port.
 
-`mbf_costmap_core` and `mbf_costmap_nav` are **released for no ROS 2 distro**. The ROS 2 `move_base_flex`
-port (`naturerobots/move_base_flex`, branch `ros2`, release `1.2.1-1`) ships only the abstract and simple
-variants — not the costmap ones. So there is no "keep FTC, port it" path: the class has to become a
-**`nav2_core::Controller` plugin**, and every method below has to be re-expressed against a different
-interface. Neither `mbf_costmap_core` nor `move_base_flex` is vendored here — `git ls-files | grep -i mbf`
-returns only our own `mbf_plugin.xml` and a debug launch, so the base class is a system dependency we do not
-control.
+- **`FTCPlanner`** implements the `nav2_core::Controller` lifecycle: `configure(parent, name, tf,
+  costmap_ros)` / `cleanup` / `activate` / `deactivate`, `setPlan(nav_msgs::msg::Path)`,
+  `computeVelocityCommands(pose, velocity, goal_checker) → TwistStamped`, `cancel()`, and
+  `setSpeedLimit(double, bool)` — a pure virtual with **no ROS 1 counterpart**; here `0` means no limit and
+  a percentage is relative to this plugin's own `max_cmd_vel_speed`. The export macro sits at the top of
+  `src/ftc_planner.cpp` (`PLUGINLIB_EXPORT_CLASS(..., nav2_core::Controller)`).
+- **`FTCGoalChecker`** implements `nav2_core::GoalChecker`. Completion is **`state == FINISHED &&
+  !crashed`** — verbatim the ROS 1 `isGoalReached`, whose tolerance arguments were already ignored (plan
+  §11.1). `getTolerances` returns the lowest double and `false`: nothing geometric is measured, and
+  pretending otherwise would be a lie the host could act on.
 
-### The five methods that are the whole migration surface
+**Why a registry and not a topic.** nav2 hands the goal checker only the node and the costmap — never the
+controller — so the two plugins need a same-process route. `CompletionRegistry`
+(`include/ftc_local_planner/completion_state.h`) is a process-local map keyed by the controller's plugin
+name: the controller `acquire`s its state in `configure` and `release`s it in `cleanup`; the checker
+resolves it from its `controller_name` parameter (unset is allowed only when exactly one FTC controller is
+live, and says so in the log). It is deliberately **not a topic**: the checker is consulted synchronously in
+the control loop and must not race a DDS delivery. It is **fail-closed**: a checker that cannot see the
+controller reports *not reached* — guessing "reached" would end a mowing pass early.
 
-| method | our signature | line | what Nav2 changes |
-|---|---|---|---|
-| `initialize` | `(std::string name, tf2_ros::Buffer*, costmap_2d::Costmap2DROS*)` | [`:161`](include/ftc_local_planner/ftc_planner.h#L161) | Nav2 hands a `Node*`, a costmap layer and a lifecycle — the `dynamic_reconfigure` server built inside it has **no ROS 2 equivalent** |
-| `setPlan` | `(const std::vector<PoseStamped>&) -> bool` | [`:159`](include/ftc_local_planner/ftc_planner.h#L159) | same idea, `nav_msgs::msg::Path` |
-| `computeVelocityCommands` | `(pose, velocity, cmd_vel, std::string& message) -> uint32_t` | [`:165-167`](include/ftc_local_planner/ftc_planner.h#L165) | **the biggest break.** The `uint32_t` is an MBF result code and `message` is an MBF out-param; Nav2's `computeControl` returns a `Twist` and reports failure differently |
-| `isGoalReached` | `(double dist_tolerance, double angle_tolerance) -> bool` | [`:169`](include/ftc_local_planner/ftc_planner.h#L169) | Nav2 has no such hook; goal acceptance moves to the navigator |
-| `cancel` | `() -> bool` | [`:171`](include/ftc_local_planner/ftc_planner.h#L171) | Nav2 uses lifecycle / action preemption |
+**Two hazards that come with the registry:**
+1. **Both classes must stay in one library.** pluginlib dlopens the same path to the same handle; split
+   them into two libraries and each gets its own copy of the statics — the checker silently never sees the
+   controller. `test/test_plugin_load.cpp` asserts both ids resolve through pluginlib **and** come from one
+   library, precisely so this cannot regress quietly.
+2. **One-cycle lag, inherent to nav2.** `controller_server` (1.3.14) asks the goal checker **before** the
+   controller runs, once per cycle, so the checker sees the state left by the *previous* cycle. MBF's
+   `reachedGoalCheck()` had the same ordering; it is not a defect, but a reader comparing loop traces
+   should expect it. (Read from the 1.3.14 source in the task-37 census,
+   `team/epic/epic-1-ros2/artifacts/m41/census-2026-12-02.md` §5.)
 
-The result codes are ours to translate: `RET_SUCCESS 0`, `RET_COLLISION 104`, `RET_BLOCKED 109`
-([`:9-11`](src/ftc_planner.cpp#L9)). `RET_BLOCKED` is returned when the obstacle check trips
-([`:182-188`](src/ftc_planner.cpp#L182)); `RET_COLLISION` when the planner has already latched `is_crashed`
-([`:156-161`](src/ftc_planner.cpp#L156), [`:193-198`](src/ftc_planner.cpp#L193)). MBF turns those into the
-ExePath action result, and `mower_logic` reads that state — see the `mower_logic` page rather than
-re-deriving it here.
+## Failure signalling: outcome codes became exceptions
 
-## One class, two live instances
+ROS 1 returned `RET_SUCCESS / RET_COLLISION / RET_BLOCKED` to `mbf_costmap_nav`. nav2 1.3.14 has no outcome
+code: `controller_server` catches `nav2_core` exceptions and maps them to `FollowPath` result codes. The
+mapping chosen (written at the top of `src/ftc_planner.cpp`, and exercised by the harness):
 
-`params/move_base_flex.yaml` loads the **same class twice**
-([`:5-9`](../../open_mower/params/move_base_flex.yaml#L5)):
+| FTC condition | thrown | FollowPath `error_code` |
+|---|---|---|
+| collision in lookahead / footprint at pose (`is_crashed` latched) | `nav2_core::NoValidControl` | `NO_VALID_CONTROL` 106 |
+| robot deviated past `max_follow_distance` | `nav2_core::FailedToMakeProgress` | `FAILED_TO_MAKE_PROGRESS` 105 |
 
-```yaml
-controllers:
-  - name: FTCPlanner          # mowing / navigation
-    type: ftc_local_planner/FTCPlanner
-  - name: DockingFTCPlanner   # dock approach and leave
-    type: ftc_local_planner/FTCPlanner
-```
+Both **terminate the action**, which is what the latched `is_crashed` requires: FTC never un-latches within
+a goal, so returning zero velocity instead of throwing would leave the action spinning.
 
-Each instance gets its own private node handle `~/<name>`
-([`ftc_planner.cpp:22`](src/ftc_planner.cpp#L22)), so each has **its own** `dynamic_reconfigure` server, its
-own `planner_get_progress` service and its own topic set under `/move_base_flex/<name>/`. They are tuned
-differently and deliberately: docking drives backwards (`forward_only: false`,
-[`docking_ftc_local_planner.yaml:6`](../../open_mower/params/docking_ftc_local_planner.yaml#L6)) at
-`0.6 m/s` to a `0.1 m` goal, mowing is forward-only at `1.0 m/s` to `0.2 m`
-([`mower_ftc_local_planner.yaml:5,42,45`](../../open_mower/params/mower_ftc_local_planner.yaml#L5)).
+## Parameters — 35 in the record, 34 declared
 
-Note the asymmetry that is easy to miss: the docking file sets `oscillation_recovery: false`
-([`docking_ftc_local_planner.yaml:4`](../../open_mower/params/docking_ftc_local_planner.yaml#L4)) and the
-mowing file **omits the key**, so mowing keeps the `.cfg` default `True`
-([`cfg/FTCPlanner.cfg:45-47`](cfg/FTCPlanner.cfg#L45)). Two instances of one class, different recovery
-behaviour, and the difference is an omission rather than a statement.
+`cfg/FTCPlanner.cfg` is **no longer a build input** in the nav2 form (`dynamic_reconfigure` does not exist on
+Jazzy); its header says so. It stays because it is the **parameter record** the config census counts, and
+because `declare_parameters()` in `src/ftc_planner.cpp` transcribes its names, defaults and bounds (plan
+§4b). Measured at `f945467` by the rule `\.add(` excluding `add_group` (the census rule): **35 named
+parameters in 5 groups** — ControlPoint 6, PID 12, Robot 6, recovery 4, obstacles 4 — plus 3 ungrouped
+(`forward_only`, `restore_defaults`, `debug_pid`). **34 are declared as ROS 2 parameters;
+`restore_defaults` is dropped** (plan §11.4; a `dynamic_reconfigure` idiom with no parameter equivalent —
+if a reset affordance is ever wanted, that is a separate decision, not a transcription).
 
-`mower_logic` calls the controller **by name** in every path action: `FTCPlanner`
-([`MowingBehavior.cpp:417,532`](../../mower_logic/src/mower_logic/behaviors/MowingBehavior.cpp#L417),
-[`DockingBehavior.cpp:101,126`](../../mower_logic/src/mower_logic/behaviors/DockingBehavior.cpp#L101),
-[`DebugBehavior.cpp:182`](../../mower_logic/src/mower_logic/behaviors/DebugBehavior.cpp#L182)) and
-`DockingFTCPlanner` ([`DockingBehavior.cpp:162`](../../mower_logic/src/mower_logic/behaviors/DockingBehavior.cpp#L162),
-[`UndockingBehavior.cpp:103`](../../mower_logic/src/mower_logic/behaviors/UndockingBehavior.cpp#L103)).
-Those strings are a contract: renaming an instance silently falls back to the default controller.
+Mechanics, all in `declare_parameters` / `read_parameters` / `configure`:
+- **Names unchanged, prefixed by the plugin instance**: every parameter is declared on the host node as
+  `<plugin_name>.<param>` (e.g. `FTCPlanner.kp_lon`), so two FTC instances in one controller server still
+  have one parameter set each.
+- **Bounds transcribed** from the `.cfg` via `ParameterDescriptor` ranges; booleans declared without.
+- **Declaration is idempotent** (`has_parameter` guard) because `configure` can run again after
+  `cleanup`.
+- **Runtime writes stay supported** via `add_post_set_parameters_callback`, which re-reads the declared
+  parameters into the in-memory config struct — post-set is where swapping a struct is safe (plan §4b).
+
+The census consequence — the fixture pinned 35 discovered for this file and the file is now *not
+discovered* because discovery follows `generate_dynamic_reconfigure_options()` in CMakeLists — is ruled on
+in plan §11.7; the re-pin is a board task, not a silent edit.
+
+**Which parameter files are live.** The product launch transcription
+(`src/open_mower/launch/ros2/include/_move_base.launch.py`) still names `mbf_costmap_nav` — a package that
+does not exist on this distro — and its own docstring says it reports the missing executables rather than
+quietly launching a different robot. It loads `mower_ftc_local_planner.yaml` and
+`docking_ftc_local_planner.yaml`; **`params/ftc_local_planner.yaml` and `params/sim_ftc_local_planner.yaml`
+are still loaded by nothing** — upstream leftovers, and editing them changes nothing. The live mowing file
+carries a commented-out `#Claude` PID block: inert, undated, possibly the only record of a tuning attempt —
+do not "clean it up" as a drive-by. Both production files set `check_obstacles: false` while the `.cfg`
+default is `True`: the obstacle path is **dead as shipped**, and a rewrite that "restores" the check is a
+behaviour change.
+
+## One class, two instances — still the design
+
+The product registers the class twice (`FTCPlanner` for mowing, `DockingFTCPlanner` for dock approach), and
+under nav2 the per-behaviour distinction that `tolerance_from_action` carried has exactly one native
+carrier: the `FollowPath` goal's **`goal_checker_id`** (and `controller_id`). Docking drives backwards
+(`forward_only: false`) at different tuning; the docking yaml sets `oscillation_recovery: false` and the
+mowing yaml **omits the key**, so mowing keeps the `.cfg` default `True` — an omission, not a statement.
+`mower_logic` names the instances in every path action; those strings are a contract, and renaming an
+instance silently falls back to the default controller.
 
 ## ROS surface
 
-The plugin **subscribes to nothing**. It is called by `mbf_costmap_nav`
-([`_move_base.launch:12`](../../open_mower/launch/include/_move_base.launch#L12), which remaps its
-`cmd_vel` to `/nav_vel` at [`:13`](../../open_mower/launch/include/_move_base.launch#L13)); pose and
-velocity arrive as arguments, and the costmap and tf buffer are handed in at `initialize`
-([`ftc_planner.cpp:31-33`](src/ftc_planner.cpp#L31)).
+The plugin subscribes to nothing; pose and velocity arrive as arguments to `computeVelocityCommands`, the
+costmap and TF buffer are handed in at `configure`. Everything it publishes is on the **host node**,
+prefixed by the plugin instance name:
 
-| published | type | line | note |
-|---|---|---|---|
-| `global_point` | `PoseStamped` | [`:27`](src/ftc_planner.cpp#L27) | the control point — what rviz and `ftc_planner_test` watch |
-| `global_plan` | `nav_msgs/Path` | [`:28`](src/ftc_planner.cpp#L28) | **latched** (`advertise(…, 1, true)`) — the ROS analogue of a retained MQTT message; `xbot_monitoring` subscribes to both instances ([`xbot_monitoring` page](../xbot_monitoring/README.md)) |
-| `costmap_marker` | `visualization_msgs/Marker` | [`:29`](src/ftc_planner.cpp#L29) | obstacle debug, only when `debug_obstacle` |
-| `debug_pid` | `ftc_local_planner/PID` | [`:46`](src/ftc_planner.cpp#L46) | **latched**, and advertised only if `debug_pid` is true at `initialize` time ([`:44-47`](src/ftc_planner.cpp#L44)) — both production files set it `true` |
-
-| service | line | caller |
+| name | type | note |
 |---|---|---|
-| `planner_get_progress` (`srv/PlannerGetProgress.srv`, one `uint32 index`) | [`:24-25`](src/ftc_planner.cpp#L24), handler [`:559-563`](src/ftc_planner.cpp#L559) | `mower_logic` — client on **`/move_base_flex/FTCPlanner/planner_get_progress`** ([`mower_logic.cpp:1009`](../../mower_logic/src/mower_logic/mower_logic.cpp#L1009)), used by mowing's checkpoint logic ([`MowingBehavior.cpp:313`](../../mower_logic/src/mower_logic/behaviors/MowingBehavior.cpp#L313)); the digest/checkpoint semantics are on the `mower_logic` page |
+| `<name>/global_point` | `geometry_msgs/PoseStamped` | the control point |
+| `<name>/global_plan` | `nav_msgs/Path` | `transient_local` — the ROS 2 analogue of the old latched publish; carries the **original** poses, not the duplicated-last copy the planner follows |
+| `<name>/costmap_marker` | `visualization_msgs/Marker` | only when `debug_obstacle` |
+| `<name>/ftc_state` | `std_msgs/String` | **new in the port**: `state=… crashed=… index=… plan_size=…` after every decision point — what the harness and any external watcher read |
+| `<name>/debug_pid` | `ftc_local_planner/PID` | advertised only if `debug_pid` at configure time; `msg/PID.msg` now uses `builtin_interfaces/Time` (the ROS 1 `time` primitive does not exist in rosidl); field names unchanged (plan §2g) |
 
-The service name is hard-coded to the **mowing** instance. `DockingFTCPlanner` has one too, and nothing calls
-it.
+| service | note |
+|---|---|
+| `<name>/planner_get_progress` (`srv/PlannerGetProgress.srv`, one `uint32 index`) | `mower_logic`'s progress read. **Index semantics unchanged: index into the path last handed to `setPlan`.** The plugin-name prefix is kept so each instance has its own service; the full ROS name now hangs off the controller-server node and is remappable. The checkpoint/digest logic is `mower_logic`'s own — see its page. |
 
-## The parameter surface — 35 parameters, not 3
+## The geometric model — the algorithm did not change
 
-`cfg/FTCPlanner.cfg` defines **35 parameters: five named groups plus three ungrouped ones at the top level**
-([`:7-13`](cfg/FTCPlanner.cfg#L7) ControlPoint 6, [`:15-27`](cfg/FTCPlanner.cfg#L15) PID 12,
-[`:29-35`](cfg/FTCPlanner.cfg#L29) Robot 6, [`:44-50`](cfg/FTCPlanner.cfg#L44) recovery 4,
-[`:53-57`](cfg/FTCPlanner.cfg#L53) obstacles 4, and the ungrouped `forward_only` / `restore_defaults` /
-`debug_pid` at [`:39-41`](cfg/FTCPlanner.cfg#L39)). It is the second-largest `dynamic_reconfigure` surface in
-the tree after `MowerLogic.cfg` (61). **This is the count that moved the migration baseline:** the figure in
-`team/research/ros2-migration.md` was "102 parameters across 7 `.cfg` files", which counted this file as 3.
-The correct total is **134**, and 35 of them are here — so the `M0.2` config fixture targets 134 names and
-defaults, not 102.
+The port re-parented the ABI; the PID / state-machine body is untouched. FTC slides a **control point**
+along the global path at bounded speed and feeds the offset to that point into three PID controllers:
 
-**Which file is actually live.** `_move_base.launch` loads
-`mower_ftc_local_planner.yaml` and `docking_ftc_local_planner.yaml`
-([`:19-20`](../../open_mower/launch/include/_move_base.launch#L19)). **`params/ftc_local_planner.yaml` and
-`params/sim_ftc_local_planner.yaml` are loaded by nothing** — they are upstream leftovers with different
-tuning (`kp_lon 4.0`, `speed_fast 0.4`, `goal_timeout 20.0` vs the live `1.0`, `0.6`, `20.0`). Editing them
-changes nothing, and the sim uses the same live files as the robot. This is the single most likely way to
-waste an afternoon on this package.
+1. `setPlan` resets to `PRE_ROTATE`, appends a duplicate of the last pose and copies the previous pose's
+   orientation onto the second-to-last, so the final rotation is driven by position. A plan with fewer than
+   3 poses sets `FINISHED` and warns — which means a **2-pose path reports success without the robot
+   moving** (the harness reports this as a finding, `short_path`; it is pre-existing ROS 1 behaviour,
+   preserved deliberately, not fixed).
+2. The state machine `PRE_ROTATE → FOLLOWING → WAITING_FOR_GOAL_APPROACH → POST_ROTATE → FINISHED` is
+   parameter-gated exactly as before: `PRE_ROTATE` gives up after `goal_timeout` and latches a crash;
+   `FOLLOWING` declares a crash past `max_follow_distance` (the "the mower stopped and sulked" mechanism —
+   now surfaced as `FailedToMakeProgress`); `WAITING_FOR_GOAL_APPROACH` tries the final rotation anyway
+   after `goal_timeout`.
+3. The control point advances by `dt × current_movement_speed`, ramped by `acceleration`; `speed_fast`
+   needs a straight run per `speed_fast_threshold` / `speed_fast_threshold_angle`; angular advance is capped
+   by `speed_angular` in **degrees per second**.
+4. The control point is transformed into the robot frame — **the frames are no longer hard-coded**:
+   `update_control_point` reads `costmap_->getBaseFrameID()` / `getGlobalFrameID()` instead of the ROS 1
+   `base_footprint` / `map` literals. A wrong costmap frame config now fails as a TF lookup timeout
+   instead of a frame-name mismatch.
+5. Three PIDs with anti-windup clamps produce the command, clamped to `max_cmd_vel_speed` /
+   `max_cmd_vel_ang` and additionally to the nav2 speed limit from `setSpeedLimit`. Oscillation detection
+   (`FailureDetector`, `recovery_behaviors`) is unchanged and now declares `boost` in the manifest — the
+   ROS 1 manifest got boost transitively from `roscpp` and never said so.
 
-The live mowing file also carries a **commented-out alternative PID tuning block** labelled `#Claude`
-([`mower_ftc_local_planner.yaml:26-38`](../../open_mower/params/mower_ftc_local_planner.yaml#L26)). It is
-inert, but it sits in a production parameter file with no date, no reason and no record of whether it was
-tried. The live values are the uncommented ones at [`:11-24`](../../open_mower/params/mower_ftc_local_planner.yaml#L11).
-Nobody should "clean that up" as a drive-by: the commented numbers may be the only record of a tuning
-attempt.
+**`dt` is wall-clock between calls, and the control frequency is now a host parameter.** The ROS 1 product
+ran the controller at `controller_frequency: 1.0` (`params/move_base_flex.yaml`); the task-37 harness runs
+the nav2 `controller_server` at 20 Hz. Every `kd_*` value means "difference over one cycle", so the product
+frequency is an open decision for the launch task, and transcribing 1.0 or 20.0 changes the meaning of the
+shipped PID values.
 
-Two production values change the contract, not just the feel:
+## Goal acceptance — the tolerances you think are in force still are not
 
-- **`check_obstacles: false` in both production instances**
-  ([`mower_ftc_local_planner.yaml:3`](../../open_mower/params/mower_ftc_local_planner.yaml#L3),
-  [`docking_ftc_local_planner.yaml:3`](../../open_mower/params/docking_ftc_local_planner.yaml#L3)) — while the
-  `.cfg` **default is `True`** ([`cfg/FTCPlanner.cfg:54`](cfg/FTCPlanner.cfg#L54)). Production turns it off
-  deliberately, in both files. So the whole obstacle path — footprint check, lookahead check, `RET_BLOCKED` —
-  is **dead as shipped** ([`ftc_planner.cpp:573-576`](src/ftc_planner.cpp#L573)). A reader who looks only at
-  the parameter generator will assume the collision path is live; it is not. Obstacle avoidance lives in the
-  costmap layers, not here, and a rewrite that "restores" the obstacle check is a behaviour change.
-- **`forward_only: true` for mowing** ([`:5`](../../open_mower/params/mower_ftc_local_planner.yaml#L5)):
-  a negative longitudinal command is clamped to zero
-  ([`ftc_planner.cpp:479-480`](src/ftc_planner.cpp#L479)), and when reversing *is* allowed the lateral error
-  is **sign-flipped** ([`:489-491`](src/ftc_planner.cpp#L489)) — a coupling between the two files that is
-  nowhere commented.
+`MowingBehavior` asks for 5° / 0.2 m with `tolerance_from_action = true`; those numbers were already
+discarded by the ROS 1 plugin, and the port keeps them discarded — completion is the state machine plus the
+latched crash, expressed through `FTCGoalChecker`. What actually gates arrival is `max_goal_distance_error`
+/ `max_goal_angle_error` / `goal_timeout` — production values 20° / 0.2 m mowing, 20° / 0.1 m docking. The
+board question whether the 5° / 0.2 m are *meant* to bind (`task-54`) is a product decision and untouched
+by the port. The harness proved the custom checker is load-bearing: with nav2's `SimpleGoalChecker` the
+same goal ends at **index 0 of 28 while FTC is still rotating**
+(`team/epic/epic-1-ros2/artifacts/m41/evidence-f945467-2026-12-03.md` §4).
 
-`restore_defaults: true` on the reconfigure server replaces the whole config with the `.cfg` defaults
-([`ftc_planner.cpp:57-61`](src/ftc_planner.cpp#L57)) — a live "reset the tuning" button reachable from
-`rqt_reconfigure`, with no confirmation.
+## What is proven at `f945467`, and what is not
 
-## The geometric model, in the terms a rewrite must match
+Proven by the controller-level harness (`test/run_harness.sh`, logs in the epic's `artifacts/m41/`): the
+plugin loads through pluginlib and is **selected by nav2's released `controller_server`**; a 27-pose follow
+succeeds with a measured cross-track curve held against FTC's own thresholds; the controller **refuses** on
+a lethal wall (`NO_VALID_CONTROL`) and on a 1.5 m lateral teleport past `max_follow_distance`
+(`FAILED_TO_MAKE_PROGRESS`); the stock goal checker is shown insufficient. `colcon test`: 11 tests, 0
+failures.
 
-FTC is **not** a trajectory optimiser. It slides a *control point* along the global path at a bounded speed
-and feeds the **offset between that point and the robot** into three PID controllers.
-
-1. `setPlan` resets state to `PRE_ROTATE`, **appends a duplicate of the last pose**
-   ([`:96`](src/ftc_planner.cpp#L96)) and copies the previous pose's orientation onto the second-to-last
-   ([`:98`](src/ftc_planner.cpp#L98)) so the final rotation is driven by position, not by a path orientation.
-   A plan with fewer than 3 poses is rejected by setting `FINISHED` and warning
-   ([`:104-107`](src/ftc_planner.cpp#L104)). Note the published `global_plan` carries the **original** poses
-   (`path.poses = plan`, [`:100`](src/ftc_planner.cpp#L100)), so what the app draws is not exactly what the
-   planner follows.
-2. A state machine ([`:218-293`](src/ftc_planner.cpp#L218), enum at
-   [`ftc_planner.h:32-39`](include/ftc_local_planner/ftc_planner.h#L32)) walks
-   `PRE_ROTATE → FOLLOWING → WAITING_FOR_GOAL_APPROACH → POST_ROTATE → FINISHED`. Each transition and its
-   failure path is a parameter: `PRE_ROTATE` gives up after `goal_timeout` and latches a crash
-   ([`:224-229`](src/ftc_planner.cpp#L224)); `FOLLOWING` declares a crash if the robot drifts further than
-   `max_follow_distance` from the path ([`:239-246`](src/ftc_planner.cpp#L239)) — this is the "the mower
-   stopped and sulked" mechanism; `WAITING_FOR_GOAL_APPROACH` tries the final rotation anyway after
-   `goal_timeout` ([`:259-263`](src/ftc_planner.cpp#L259)).
-3. The control point advances by `dt × current_movement_speed`, ramped toward `speed_fast` or `speed_slow`
-   by `acceleration` ([`:306-333`](src/ftc_planner.cpp#L306)); `speed_fast` needs a straight run of
-   `speed_fast_threshold` measured with a `speed_fast_threshold_angle` straightness test
-   ([`distanceLookahead`, `:124-145`](src/ftc_planner.cpp#L124)). Angular advance is capped by
-   `speed_angular` — in **degrees per second** ([`:333`](src/ftc_planner.cpp#L333)). Duplicate path points
-   are skipped with a warning ([`:349-354`](src/ftc_planner.cpp#L349)).
-4. The control point is transformed into the robot frame with a hard-coded `base_footprint` ← `map` lookup
-   ([`:417`](src/ftc_planner.cpp#L417), frame names not parameters — see
-   `git log --oneline -- src/lib/ftc_local_planner` commit `62c4486` "switch to base_footprint"); its
-   `x`, `y`, `yaw` become the longitudinal, lateral and angle errors
-   ([`:431-433`](src/ftc_planner.cpp#L431)).
-5. Three PIDs (lon, lat+ang combined while following, ang-only while rotating) with anti-windup clamps
-   `ki_*_max` ([`:449-465`](src/ftc_planner.cpp#L449)) produce `cmd_vel`, clamped to `max_cmd_vel_speed` /
-   `max_cmd_vel_ang` ([`:482-487`](src/ftc_planner.cpp#L482),
-   [`:502-506`](src/ftc_planner.cpp#L502)). While rotating, oscillation detection can force a full-speed
-   turn in the current direction as the only recovery behaviour ([`:519-524`](src/ftc_planner.cpp#L519),
-   [`checkOscillation`, `:637-682`](src/ftc_planner.cpp#L637), `FailureDetector` in
-   [`recovery_behaviors.h:60-98`](include/ftc_local_planner/recovery_behaviors.h#L60)).
-
-**`dt` is wall-clock difference between calls**
-([`:152-154`](src/ftc_planner.cpp#L152)) and `move_base_flex` is configured with
-`controller_frequency: 1.0` ([`move_base_flex.yaml:12`](../../open_mower/params/move_base_flex.yaml#L12)).
-So this controller runs at **1 Hz** and its derivative terms are differences over ~1 s. Any rewrite that
-raises the controller frequency changes the meaning of every `kd_*` value.
-
-## Goal acceptance — the tolerances you think are in force are not
-
-`MowingBehavior` asks for 5° and 0.2 m, `tolerance_from_action = true`, controller `FTCPlanner`
-([`MowingBehavior.cpp:529-532`](../../mower_logic/src/mower_logic/behaviors/MowingBehavior.cpp#L529)).
-Those numbers reach our plugin as arguments of `isGoalReached` — and **the implementation ignores both**:
-
-```cpp
-bool FTCPlanner::isGoalReached(double dist_tolerance, double angle_tolerance)
-{
-    return current_state == FINISHED && !is_crashed;
-}
-```
-([`:205-208`](src/ftc_planner.cpp#L205)).
-
-What actually decides arrival is the state machine, using the **config** values
-`max_goal_distance_error` and `max_goal_angle_error`
-([`:264-268`](src/ftc_planner.cpp#L264), [`:278-282`](src/ftc_planner.cpp#L278)) — which in production are
-**20° / 0.2 m** for mowing ([`mower_ftc_local_planner.yaml:44-45`](../../open_mower/params/mower_ftc_local_planner.yaml#L44))
-and **20° / 0.1 m** for docking
-([`docking_ftc_local_planner.yaml:23-24`](../../open_mower/params/docking_ftc_local_planner.yaml#L23)).
-The 0.2 m coincidence makes the bug invisible. A Nav2 rewrite that faithfully honours the action's 5° will
-be **stricter than the mower is today** and will time out on goals it currently completes. If the intent is
-5°, the fix is the parameter, not the plugin — and that is an owner decision, not a migration detail.
+Not proven here: any **mowing pass** (`mower_logic` is not ported at `f945467` — no behaviour tree, no
+`ExePath` client, nothing calls `planner_get_progress`); the **NavFn pick** in
+`test/config/ftc_planner_server.yaml` is configured with its three reasons written down but **not
+exercised** — the harness feeds `FollowPath` a path directly. The image gap (nav2 is not installed in the
+ROS 2 dev image; the task-37 run apt-installed 39 debs inside the container, gone with it) belongs to the
+image task.
 
 ## Change hazards
 
-1. **`CMakeLists.txt:83` installs `blp_plugin.xml`, and that file does not exist** — the package ships
-   `mbf_plugin.xml` ([`CMakeLists.txt:83`](CMakeLists.txt#L83) vs
-   [`package.xml:43`](package.xml#L43)). The name is a leftover from the upstream `nav_core` era. The plugin
-   XML is therefore covered by no install rule; whether the plugin resolves depends on the build layout, and
-   it is exactly the kind of thing that fails at runtime rather than at compile time. **Not verified as a
-   runtime failure** — it needs a build, and the build lock is not mine. Fix it while doing the Nav2 port, do
-   not "improve" it blind here.
-2. **`nav_core` is declared and included but unused.** `package.xml:14,33` and
-   [`CMakeLists.txt:8`](CMakeLists.txt#L8) depend on it, and
-   [`ftc_planner.h:16`](include/ftc_local_planner/ftc_planner.h#L16) includes the header, but the class
-   derives only from `mbf_costmap_core::CostmapController`. Drop it during the port; do not assume some
-   hidden `nav_core` path is live.
-3. **A `dynamic_reconfigure` server lives inside the plugin** — created at
-   [`:36`](src/ftc_planner.cpp#L36), callback wired at [`:37-39`](src/ftc_planner.cpp#L37), deleted in the
-   destructor ([`:115-122`](src/ftc_planner.cpp#L115)) — and `move_base_flex` loads **two instances of the
-   class into one node** ([`move_base_flex.yaml:6-9`](../../open_mower/params/move_base_flex.yaml#L6)). So one
-   process hosts two servers, 70 parameters, and two `~/<name>` namespaces. That is 35 parameters with no ROS
-   2 equivalent, owned by a library whose lifetime is not the node's. **This is the hardest part of the
-   134-parameter surface, and it is design work rather than a mechanical conversion:** Nav2 has no
-   `dynamic_reconfigure`, so the port has to decide what replaces per-instance tuning — declared parameters
-   plus a change callback, or a config the navigator owns and hands down — before anyone writes the plugin.
-4. **Out-of-bounds read in the obstacle lookahead.** The index is clamped to `global_plan.size()` and then
-   used as a subscript ([`:604-612`](src/ftc_planner.cpp#L604)); valid indices stop at `size()-1`. It is
-   unreachable today only because `check_obstacles` is `false`. Anyone who enables it, or rewrites the check
-   and copies the structure, inherits undefined behaviour.
-5. **Frame names are hard-coded** (`base_footprint`, `map`, [`:417`](src/ftc_planner.cpp#L417)). A URDF or
-   positioning change breaks this package with a tf exception, not a parameter.
-6. **`progress > 1.0` warns and deliberately does not clamp**
-   ([`:376-380`](src/ftc_planner.cpp#L376)) — the clamp is commented out in the source. Progress is reported
-   to `mower_logic` through `planner_get_progress` as an index, so the overshoot shows up as checkpoint
-   drift rather than a crash.
-7. **The only test-like artifact is a manual tool.** `mower_utils`'s `ftc_planner_test`
-   ([`mower_utils/CMakeLists.txt:178`](../../mower_utils/CMakeLists.txt#L178)) subscribes
-   `/move_base_flex/FTCPlanner/global_point`, `/tf` and `/xbot_positioning/odom_3d_out`, recomputes the
-   control-point error independently and publishes it as `test_error`
-   ([`ftc_planner_test.cpp:94-98`](../../mower_utils/src/ftc_planner_test.cpp#L94)). It asserts nothing and
-   is not launched anywhere — it is a second implementation of the error computation used for eyeballing, so
-   it can drift out of sync with the plugin without anything noticing. The package's three executables, and
-   which of them any launch file actually starts, are on
-   [the `mower_utils` page](../../mower_utils/README.md).
+1. **One library, one process.** The controller↔checker link is process-local statics; splitting the
+   plugins across libraries or hosting the checker in a different process breaks completion **silently**
+   (the checker fails closed, so the symptom is an action that never finishes, not a crash).
+2. **The product parameter tree is still ROS 1-shaped.** `params/move_base_flex.yaml` registers
+   `global_planner/GlobalPlanner` — absent from the Jazzy index (plan §11.0) — and has no
+   `ros__parameters` wrapper; the ROS 2 launch transcription passes it to a node that does not exist. The
+   defect is filed on the board, not fixed here; the port's planner pick (NavFn) lives in the test config
+   until the launch task decides the product tree.
+3. **Frequency is a host decision** (see the `dt` note above): raising or lowering `controller_frequency`
+   re-scales the meaning of every `kd_*`.
+4. **`progress > 1.0` still warns and deliberately does not clamp** — the clamp is commented out in the
+   source; progress reaches `mower_logic` as an index, so overshoot shows up as checkpoint drift, not a
+   crash.
+5. **The 2-pose path reports success without moving** (pre-existing, preserved). Anyone who "fixes" it
+   changes behaviour `mower_logic` may depend on; it is recorded in the harness as `short_path`, REPORTED.
+6. **`pcl_conversions` was declared and unused in the ROS 1 manifest** — removed by the port; the old
+   `nav_core` dependency (declared, included, never derived from) is gone too. Do not re-add either.
+7. **The out-of-bounds read in the obstacle lookahead is fixed by the port** (the ROS 1 clamp was one
+   past the end; the port clamps to the last valid index, behaviour unchanged for in-range indices). The
+   obstacle path itself remains dead as shipped (`check_obstacles: false` in both production files).
 
 ## Open questions
 
-Two of these are already on the board as backlog records — they are named here so the page and the board
-agree, not to re-argue them:
-
-- **Are the 5° / 0.2 m action tolerances meant to bind?** Board **`task-54`**. If they are, then
-  `max_goal_angle_error: 20.0` is wrong and the plugin discarding its arguments is hiding it. This is a
-  product decision, not a porting detail: today's mower accepts 20°, so a Nav2 rewrite that faithfully honours
-  5° is a behaviour change and will time out on goals it currently completes.
-- **Is `blp_plugin.xml` a latent install failure, or does the current build layout mask it?** Board
-  **`task-55`**, which also covers the two parameter files loaded by nothing. Needs a build to answer; the
-  mechanism is described above and has **not** been verified at runtime.
-- Should the mowing instance keep oscillation recovery on while docking has it off, or is the omission an
-  accident?
-- Does anything still use the `move_base_legacy_relay` path that names `FTCPlanner` as
-  `base_local_planner` ([`_move_base.launch:24-27`](../../open_mower/launch/include/_move_base.launch#L24)),
-  or is that compatibility shim dead weight for the Nav2 move?
+- **Are the 5° / 0.2 m action tolerances meant to bind?** Board `task-54`; unchanged by the port.
+- **What frequency does the product controller server run at?** The ROS 1 value (1 Hz) and the harness
+  value (20 Hz) are both defensible; the PID values were tuned at 1 Hz. Belongs to the launch/product-tree
+  task alongside the `move_base_flex.yaml` defect.
+- **Does the product keep two FTC instances + two goal checkers in one controller server** (the shape the
+  test config proves), or one server per behaviour? The per-instance parameter prefix and the registry key
+  support either; `mower_logic`'s port decides.
+- `mower_utils`'s `ftc_planner_test` (a manual eyeball tool, not a test, not launched) still speaks the
+  ROS 1 topic names; it is superseded in function by the package's real test suite but has not been
+  removed or ported.
