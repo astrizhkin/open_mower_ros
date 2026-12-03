@@ -7,6 +7,10 @@
 #   docker build --platform linux/arm64 --build-arg ROS2_DISTRO=jazzy   -t striga-ros2-dev:jazzy   docker/dev/ros2
 #   docker build --platform linux/arm64 --build-arg ROS2_DISTRO=lyrical -t striga-ros2-dev:lyrical docker/dev/ros2
 #
+# Day-to-day work on the x86_64 host builds the amd64 variant (TEAM.md §4.5: native, never
+# QEMU): same file, `--platform linux/amd64`, tag `striga-ros2-dev:jazzy-amd64`. Pin by image
+# id when the evidence must name the image — a floating tag has resolved to arm64 here before.
+#
 # The build context is this directory: the image copies nothing in, and the tree
 # carries ~200 MB of catkin build output with no .dockerignore to exclude it.
 #
@@ -41,6 +45,26 @@ ENV DEBIAN_FRONTEND=noninteractive
 # `boost/regex` include on the ROS 1 side. websocketpp is what actually pulls in
 # boost system/thread at build and link time. regex is installed because it is what
 # the ROS 1 build has always had, not because anything in the ROS 2 path needs it.
+#
+# nav2 (task-153, 2026-12-03): derived from the ported packages' own manifests, not a guess-list.
+# The only nav2 consumer on this branch is ftc_local_planner (M4.1, branch
+# task/37-ftc-nav2-controller); its package.xml declares exactly:
+#   <depend>nav2_core</depend>                  -> ros-${ROS2_DISTRO}-nav2-core
+#        the nav2_core::Controller base class FTCPlanner re-parents onto (plan §11.5, owner chose A)
+#   <depend>nav2_costmap_2d</depend>            -> ros-${ROS2_DISTRO}-nav2-costmap-2d
+#        the costmap the controller reads
+#   <depend>nav2_msgs</depend>                  -> ros-${ROS2_DISTRO}-nav2-msgs
+#        FollowPath + error codes: the plugin's failure signalling contract
+#   <exec_depend>nav2_controller</exec_depend>  -> ros-${ROS2_DISTRO}-nav2-controller
+#        the controller-level harness execs /opt/ros/<distro>/lib/nav2_controller/controller_server
+#        (test/run_harness.sh) — the host that dlopens the plugin is a runtime dep of the harness
+# apt resolves the rest: installing exactly these four on the amd64 index adds 36 packages
+# (8 ros-jazzy-nav2-* + 28 support libs), nav2 1.3.14 — measured 2026-12-03 with
+# `apt-get install -s` inside striga-ros2-dev:jazzy-amd64 (image id dca90752754e, 206 ros-jazzy
+# packages, 0 nav2). Before this change the M4.1 developer had to apt-install the closure by
+# hand inside the running container, and the installs died with it.
+# Already in the base, verified by dpkg -l, deliberately NOT added: ament_cmake_gtest
+# (ftc test_depend), tf2_eigen, visualization_msgs, eigen3 headers, boost headers.
 RUN apt-get update && apt-get install --no-install-recommends --yes \
         git \
         libboost-regex-dev \
@@ -48,6 +72,10 @@ RUN apt-get update && apt-get install --no-install-recommends --yes \
         libboost-thread-dev \
         libwebsocketpp-dev \
         python3-colcon-common-extensions \
+        ros-${ROS2_DISTRO}-nav2-core \
+        ros-${ROS2_DISTRO}-nav2-costmap-2d \
+        ros-${ROS2_DISTRO}-nav2-msgs \
+        ros-${ROS2_DISTRO}-nav2-controller \
         ros-${ROS2_DISTRO}-ros2doctor \
         ros-${ROS2_DISTRO}-rmw-cyclonedds-cpp \
     && rm -rf /var/lib/apt/lists/*
