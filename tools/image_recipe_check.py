@@ -35,8 +35,19 @@ WHAT IT ASSERTS, AND WHAT IT ONLY REPORTS — the judgement, stated because it i
        of confirming this one (task-185 named that risk).
     3. **Task branches build their own images.** During integration an image ahead of the merged
        recipe is the expected state, not a fault; asserting it would go red on correct work.
-  So the reverse direction is a loud, countable report — the same printout that made the 0-vs-8
-  defect visible to a human — and the assertable direction is the one that can end the run.
+   So the reverse direction is a loud, countable report, and the assertable direction is the one
+   that can end the run. TASK-188 CORRECTION, measured: the earlier claim that this printout is
+   what made the 0-vs-8 defect visible to a human was false. What made it visible was a hand-run
+   side-by-side count (task-185); this file's list derived families from **declared** names only,
+   so in the 0-vs-8 shape (recipe silent about nav2, image carrying it) the list named nothing at
+   all (measured by task-187). The silent-family section in the report is what now carries that
+   signal: families come from declared ∪ installed, so a family the recipe never mentions is
+   still named and counted.
+
+SCOPE — exactly one recipe is compared: `docker/dev/ros2/Dockerfile`, the default and what
+`docker/branch-check.sh` passes. The production recipe `docker/Dockerfile.proxy` — the one the
+release ships — is compared by nothing in this tree (rule 16: devops owns it, and the release
+image is not built on this host). A green run here is not coverage of the shipped image.
 
 EXIT SPLIT (TEAM.md §3 — "couldn't ask" is never a pass)
   0  green: every declared package found, **and both sides examined more than zero**.
@@ -44,7 +55,10 @@ EXIT SPLIT (TEAM.md §3 — "couldn't ask" is never a pass)
   2  could not ask: no image to inspect, the container could not be started, the installed list
      is empty, the recipe yielded **zero** packages, or a recipe placeholder has no value to
      resolve to. A check that examined nothing has not checked anything.
-Both examined counts are printed on every path, including the green one.
+Every side that was measured prints its examined count; a side that was not measured is printed
+as `not measured` instead, so a missing count is never silence. (task-188: this sentence used to
+claim both counts print on every path — measured false on the early-exit paths: zero-package
+recipe, unresolvable --image, unresolved ${ARG}.)
 
 WHICH IMAGE — no image id is hard-coded here or in the runner (TEAM.md §1.3: ids change on every
 rebuild, and a stale id in a contract is worse than no id). The image is an argument. Two ways to
@@ -54,7 +68,11 @@ get it, and the tool prints which one it used and why:
     read from a throwaway container (`docker run --rm --entrypoint cat <ref> /var/lib/dpkg/status`,
     labelled and `--rm`; `docker exec` is denied by the guard and `docker history` is denied too,
     so the image's own build `RUN` line stays unreadable — agreement here is recipe-vs-installed,
-    never recipe-vs-history).
+    never recipe-vs-history). The probe container is started with an explicit `--platform`: by
+    default the architecture `docker image inspect` just reported, so the probe never runs an
+    architecture other than the one printed (TEAM.md §4.3: a floating tag resolved to arm64 on
+    this host); `--platform <value>` overrides, and a platform the image does not have fails the
+    run — exit 2, never a silent wrong-arch inspection.)
   * **self mode** — what `docker/branch-check.sh` uses, because the runner executes *inside* the
     image: `/var/lib/dpkg/status` of the environment the check is running in. The image under
     inspection is then the one the build is about to happen in, so the check cannot inspect some
@@ -195,8 +213,16 @@ def _run(argv):
     return proc.returncode, proc.stdout, proc.stderr
 
 
-def installed_from_image(ref, container, labels):
-    """Read /var/lib/dpkg/status out of a throwaway container started from `ref`."""
+def installed_from_image(ref, container, labels, platform=""):
+    """Read /var/lib/dpkg/status out of a throwaway container started from `ref`.
+
+    The probe container always carries an explicit `--platform` (TEAM.md §4.3): the caller's
+    `platform` if given, else the architecture `docker image inspect` just reported, so the run
+    can never execute an architecture other than the one the tool prints. A requested platform
+    the image does not have makes the run fail — CannotAsk, exit 2, never a silent wrong-arch
+    inspection. (task-188, review finding 2: without this, `alpine:latest` resolved to arm64 on
+    this host and the "no dpkg database" probe failed for the wrong reason.)
+    """
     if shutil.which("docker") is None:
         raise CannotAsk("no docker on PATH and not running inside an image — there is no image to inspect")
 
@@ -209,7 +235,10 @@ def installed_from_image(ref, container, labels):
     image_id = fields[0]
     arch = fields[1] if len(fields) > 1 else "?"
 
+    requested = platform or ("linux/" + arch if arch not in ("", "?") else "")
     argv = ["docker", "run", "--rm", "--name", container, "--entrypoint", "cat"]
+    if requested:
+        argv += ["--platform", requested]
     for label in labels:
         argv += ["--label", label]
     argv += [ref, DPKG_STATUS]
@@ -217,7 +246,7 @@ def installed_from_image(ref, container, labels):
     if rc != 0:
         raise CannotAsk("could not read %s from %s (%s): %s"
                         % (DPKG_STATUS, ref, image_id[:19], err.strip() or "container exited %d" % rc))
-    return out, image_id, arch
+    return out, image_id, arch, requested or "(none: inspect reported no architecture)"
 
 
 def installed_from_self():
@@ -232,28 +261,32 @@ def installed_from_self():
 
 # -------------------------------------------------------------------- reporting
 
-def family_prefixes(declared):
-    """Prefixes shared by >= 2 declared package names, on '-' segment boundaries.
+def family_prefixes(names):
+    """Prefixes shared by >= 2 of the given package names, on '-' segment boundaries.
 
     `ros-jazzy-nav2-core` and friends yield `ros-jazzy-nav2`, which is the family whose
     undeclared members are the interesting provenance signal; a name that groups nothing
-    (`libboost-regex`) yields nothing.
+    (`libboost-regex`) yields nothing. The report calls this twice: on the declared names
+    (the per-family detail lines) and on the union of declared and installed (the
+    silent-family section below). The second call is task-188: with the first call alone,
+    a family the recipe is silent about can never be named — measured false in exactly
+    the 0-vs-8 shape that raised this instrument (review task-187, finding 1).
     """
     candidates = []
-    for name in declared:
+    for name in names:
         segments = name.split("-")
         for keep in range(len(segments) - 1, 0, -1):
             candidates.append("-".join(segments[:keep]))
     families = set()
     for prefix in candidates:
-        members = [n for n in declared if n == prefix or n.startswith(prefix + "-")]
+        members = [n for n in names if n == prefix or n.startswith(prefix + "-")]
         if len(members) >= 2:
             families.add(prefix)
 
     def members_of(prefix):
-        return frozenset(n for n in declared if n == prefix or n.startswith(prefix + "-"))
+        return frozenset(n for n in names if n == prefix or n.startswith(prefix + "-"))
 
-    # Drop a prefix that groups exactly the same declared names as a longer one: `ros-` would
+    # Drop a prefix that groups exactly the same names as a longer one: `ros-` would
     # otherwise report the identical 218 undeclared packages a second time after `ros-jazzy-`.
     pruned = set()
     for prefix in families:
@@ -262,6 +295,24 @@ def family_prefixes(declared):
                 pruned.add(prefix)
                 break
     return sorted(families - pruned, key=lambda p: (-len(p), p))
+
+
+def silent_families(declared, installed_set):
+    """Families the installed set carries that no declared name belongs to (task-188).
+
+    Derived from the union of declared and installed names, so a family the recipe is
+    silent about — the exact shape that raised this instrument (0 declared nav2 against
+    an image carrying nav2) — is still named and counted instead of folding into the
+    parent family's "… and N more". Members are counted, not printed: the always-red
+    concern in the header (hundreds of undeclared packages) still binds.
+    """
+    out = []
+    for prefix in family_prefixes(sorted(set(declared) | installed_set)):
+        if any(n == prefix or n.startswith(prefix + "-") for n in declared):
+            continue
+        count = sum(1 for n in installed_set if n == prefix or n.startswith(prefix + "-"))
+        out.append((prefix, count))
+    return sorted(out, key=lambda pc: (-pc[1], pc[0]))
 
 
 def main():
@@ -276,6 +327,11 @@ def main():
     parser.add_argument("--name", default="", help="container name for the throwaway probe container")
     parser.add_argument("--label", action="append", default=[],
                         help="extra --label for the probe container, KEY=VALUE (repeatable)")
+    parser.add_argument("--platform", default="",
+                        help="platform for the throwaway probe container (e.g. linux/amd64). "
+                             "Default: the architecture `docker image inspect` reports for the "
+                             "named ref, so the probe never runs an architecture other than the "
+                             "one printed (TEAM.md §4.3)")
     opts = parser.parse_args()
 
     dockerfile = opts.dockerfile if os.path.isabs(opts.dockerfile) else os.path.join(REPO, opts.dockerfile)
@@ -283,10 +339,15 @@ def main():
     print("== image recipe vs image")
     print("   recipe:  %s" % os.path.relpath(dockerfile, REPO))
 
-    declared, from_line = read_recipe(dockerfile)
+    try:
+        declared, from_line = read_recipe(dockerfile)
+    except CannotAsk as exc:
+        print("   examined — recipe: not measured (the recipe did not parse: %s)" % exc)
+        raise
     print("   recipe FROM: %s" % (from_line or "(no FROM line parsed)"))
     print("   examined — recipe: %d declared apt packages" % len(declared))
     if not declared:
+        print("   examined — image: not measured (the recipe yielded zero packages; the image was never inspected)")
         print("CANNOT ASK: the recipe yielded zero packages — nothing to check. "
               "A checker that examined nothing does not report a pass.")
         return 2
@@ -301,6 +362,7 @@ def main():
                               "from here; the measurement below is of the image this check is running in"
                               % opts.image)
     elif shutil.which("docker") is not None:
+        print("   examined — image: not measured (no image was named, so none was inspected)")
         print("CANNOT ASK: this is a host with docker but no image was named. Pass --image <ref-or-id>; "
               "no image id is hard-coded here on purpose (TEAM.md §1.3).")
         return 2
@@ -309,11 +371,22 @@ def main():
 
     if mode == "docker":
         container = opts.name or "om-recipe-%s-%d" % (re.sub(r"[^a-z0-9]", "", opts.image)[-8:] or "ref", os.getpid())
-        text, image_id, arch = installed_from_image(opts.image, container, ["team.tool=image_recipe_check"] + opts.label)
+        try:
+            text, image_id, arch, probe_platform = installed_from_image(
+                opts.image, container, ["team.tool=image_recipe_check"] + opts.label, opts.platform)
+        except CannotAsk:
+            print("   examined — image: not measured (the installed set of %s could not be read)" % opts.image)
+            raise
         print("   mode:    docker (%s)" % note)
         print("   IMAGE INSPECTED: %s  arch=%s" % (image_id, arch))
+        print("   probe container platform: %s%s"
+              % (probe_platform, " — as requested by --platform" if opts.platform else " — from the inspected image's architecture"))
     else:
-        text = installed_from_self()
+        try:
+            text = installed_from_self()
+        except CannotAsk:
+            print("   examined — image: not measured (this environment has no readable dpkg database)")
+            raise
         print("   mode:    self (%s)" % note)
         if opts.image:
             print("   named image: %s — NOT resolved here; the id a container was started from is not"
@@ -346,7 +419,9 @@ def main():
     print("     Asserting this would be always-red and is not a gate: the base image carries packages")
     print("     the dev recipe never names, apt's closure adds packages it does not name, and task")
     print("     branches build their own images, so an image ahead of the merged recipe is expected")
-    print("     during integration. Read this list; it is how the 0-vs-8 nav2 defect looked.")
+    print("     during integration. The family lines below come from the declared names; the")
+    print("     silent-family section after them comes from declared + installed (task-188), so")
+    print("     a family the recipe never mentions is still named, with its count.")
     for prefix in family_prefixes(declared):
         fam_declared = [n for n in declared if n == prefix or n.startswith(prefix + "-")]
         fam_extra = [n for n in extra if n.startswith(prefix + "-")]
@@ -360,6 +435,20 @@ def main():
             print("         undeclared: %s" % name)
         if len(fam_extra) > FAMILY_DETAIL_CAP:
             print("         … and %d more (apt closure + the base image)" % (len(fam_extra) - FAMILY_DETAIL_CAP))
+
+    # ---- families the recipe is silent about (task-188, review finding 1)
+    # The loop above can only name families the recipe itself mentions, so in the shape
+    # that raised this instrument — declarations deleted, image unchanged — it named
+    # nothing. This section is derived from the union, so such a family is named and
+    # counted. It is a report, not an assertion: the base image legitimately carries
+    # families the dev recipe never names (the always-red reasons above).
+    silent = silent_families(declared, installed_set)
+    print("   installed families with no declared member — the recipe is silent about these;")
+    print("   a family listed here was never declared or stopped being declared:")
+    if not silent:
+        print("     none")
+    for prefix, count in silent:
+        print("     undeclared: %s- (%d installed, 0 declared)" % (prefix, count))
 
     print("   counts — recipe: %d declared | image: %d installed | missing: %d | undeclared: %d"
           % (len(declared), len(installed), len(missing), len(extra)))
