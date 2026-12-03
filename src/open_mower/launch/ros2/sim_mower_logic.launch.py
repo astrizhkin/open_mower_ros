@@ -32,7 +32,7 @@ def generate_launch_description():
     empty = om_env.required("OM_BATTERY_EMPTY_VOLTAGE")
     critical = om_env.optional("OM_BATTERY_CRITICAL_VOLTAGE")
 
-    ld.add_action(Node(package="rviz", executable="rviz", name="rviz",
+    ld.add_action(Node(package="rviz2", executable="rviz2", name="rviz",
                        arguments=["-d", os.path.join(RVIZ_DIR, "sim_mower_logic.rviz")]))
     ld.add_action(Node(package="mower_map", executable="mower_map_service", name="mower_map",
                        output="screen", parameters=[{"map_filename": "map.geojson"}]))

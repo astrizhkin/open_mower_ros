@@ -18,7 +18,7 @@ def generate_launch_description():
     return LaunchDescription([
         _include("_move_base.launch.py"),
         _include("_teleop.launch.py"),
-        Node(package="rviz", executable="rviz", name="rviz",
+        Node(package="rviz2", executable="rviz2", name="rviz",
              arguments=["-d", os.path.join(RVIZ_DIR, "sim_navigation_test.rviz")]),
         Node(package="mower_map", executable="mower_map_service", name="mower_map",
              parameters=[{"map_filename": "map.geojson"}]),
