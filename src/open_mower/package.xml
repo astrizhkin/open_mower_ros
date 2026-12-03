@@ -39,8 +39,11 @@
   <exec_depend>xbot_driver_gps</exec_depend>
   <exec_depend>ntrip_client</exec_depend>
   <exec_depend>e3_lib</exec_depend>
-  <exec_depend>mbf_costmap_nav</exec_depend>
-  <exec_depend>costmap_2d</exec_depend>
+  <!-- navigation hosts, task-181 (plan §12.2). These replace mbf_costmap_nav and the
+       ROS 1 costmap_2d node, both absent from the Jazzy amd64 index (plan §11.0). -->
+  <exec_depend>nav2_controller</exec_depend>
+  <exec_depend>nav2_planner</exec_depend>
+  <exec_depend>nav2_costmap_2d</exec_depend>
   <exec_depend>slic3r_coverage_planner</exec_depend>
   <exec_depend>robot_state_publisher</exec_depend>
   <exec_depend>twist_mux</exec_depend>
@@ -52,7 +55,7 @@
   <exec_depend>mower_msgs</exec_depend>
   <exec_depend>rtcm_msgs</exec_depend>
   <exec_depend>ftc_local_planner</exec_depend>
-  <exec_depend>global_planner</exec_depend>
+  <exec_depend>nav2_navfn_planner</exec_depend>
   <exec_depend>range_sensor_layer</exec_depend>
   <exec_depend>contact_sensor_layer</exec_depend>
   <exec_depend>joint_state_controller</exec_depend>

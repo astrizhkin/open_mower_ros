@@ -49,7 +49,14 @@ import re
 import sys
 
 DEPEND_RE = re.compile(r"<(exec_depend|depend)>([^<]+)</\1>")
-NODE_OPEN_RE = re.compile(r"(?<![A-Za-z0-9_])Node\(")
+# `LifecycleNode(` must be scanned too, not just `Node(`. task-181 put nav2's
+# controller_server / planner_server and the standalone costmap in the graph as
+# launch_ros LifecycleNode actions (they are lifecycle nodes: started unconfigured, they do
+# nothing until configured and activated). A scan that matched only a bare `Node(` — the
+# negative lookbehind below rejects `LifecycleNode(` — would report those three packages as
+# "declared but never launched", and the only way to silence that would be an allow-list
+# entry claiming the graph does not start them. The graph does start them.
+NODE_OPEN_RE = re.compile(r"(?<![A-Za-z0-9_])(?:Lifecycle)?Node\(")
 PKG_IN_BLOCK_RE = re.compile(r'package="([^"]+)"')
 
 # ---------------------------------------------------------------------------
@@ -64,6 +71,15 @@ ALLOW = {
         "rviz2": "GUI; named by the remote_rviz, sim_mower_logic, sim_navigation and test_playback entry points",
         "rqt_reconfigure": "GUI dev tool; named only by remote_rviz and test_playback",
         "mower_utils": "named only by test_playback (a dev playback entry point)",
+        # task-181 surfaced this one by removing costmap_2d from the manifest: the PRODUCT
+        # graph no longer names it (nav2's own hosts replaced mbf_costmap_nav and the ROS 1
+        # costmap node), so the only remaining reference is a dev replay entry point that
+        # cannot start here anyway — `ros-jazzy-costmap-2d` is absent from the index (plan
+        # §11.0) and the entry point's other node, mower_comms/uss_slowdown_costmap, is
+        # COLCON_IGNORE'd. Naming the asymmetry is honest; declaring the package in the
+        # product manifest would not be. The dev-launch redesign owns that file, and this
+        # entry going stale is how its replacement gets noticed.
+        "costmap_2d": "named only by uss_slowdown_sim (a bag-replay dev entry point, not the product graph); the package is absent from the Jazzy index and the entry point's other node is unported, so that graph cannot start — the product's costmap nodes are nav2_costmap_2d",
         "rosbag2_cli": "named only by debug/sim entry points (debug/positioning, debug/slip, test_playback, uss_slowdown_sim); the product's include/_record.launch.py runs `ros2 bag record` through ExecuteProcess, which the Node scan cannot see — its own docstring names installation an image question",
         # ESC bring-up for the hoverboard / odrive 4x4 bodies. These include files
         # are reachable from NO top-level entry point (grep of the whole launch
@@ -79,10 +95,15 @@ ALLOW = {
         # message packages and pluginlib plugins named in parameter files.
         "mower_msgs": "transitive message dependency: nodes across the graph exchange its messages; nothing launches it as a node",
         "rtcm_msgs": "message dependency of the NTRIP correction path (remapped `rtcm` topic in include/_gps.launch.py, include/_ntrip_client.launch.py)",
-        "ftc_local_planner": "pluginlib controller plugin loaded by mbf_costmap_nav — named in params/move_base_flex.yaml and include/_move_base.launch.py params, not launched as a node",
-        "global_planner": "pluginlib global-planner plugin loaded by mbf_costmap_nav — named in params/move_base_flex.yaml, not launched as a node",
-        "range_sensor_layer": "costmap_2d layer plugin named by params/costmap_common_params.yaml, local/global/uss costmap params",
-        "contact_sensor_layer": "costmap_2d layer plugin named by params local/global costmap params; in-tree, interfaces-only (its own port is a node-port task, not this manifest's)",
+        # Plugin packages: loaded by a host node through pluginlib at runtime, named by a
+        # parameter file, never started as a node. Rewritten by task-181 — the previous
+        # reasons named `mbf_costmap_nav` as the host and `params/move_base_flex.yaml` as
+        # the file, and both stopped existing in the same commit (plan §13.5 F2/F3: the
+        # mechanism half was already false, the file half dies here).
+        "ftc_local_planner": "pluginlib controller + goal-checker plugin loaded by nav2's controller_server; named by params/nav2_controller_server.yaml (controller_plugins, goal_checker_plugins), not launched as a node",
+        "nav2_navfn_planner": "pluginlib global-planner plugin loaded by nav2's planner_server; named by params/nav2_planner_server.yaml (GridBased.plugin), not launched as a node",
+        "range_sensor_layer": "costmap_2d layer plugin for the standalone uss_costmap node; named by params/nav2_uss_costmap.yaml (uss_layer.plugin). In-tree and NOT built on this branch (PACKAGE_STATE: ros1-not-built), so the layer names a plugin the graph cannot load yet — the layer-port task (plan §11.4 flip, §12.8 step 4) is what builds it",
+        "contact_sensor_layer": "costmap_2d layer plugin of the controller server's local costmap; named by params/nav2_local_costmap.yaml (contact_layer.plugin). In-tree and interfaces-only (3 unbuilt source files), so the layer names a plugin the graph cannot load yet — the layer-port task (plan §11.4 flip, §12.8 step 4) is what builds it",
         # ros_control controller names for the hoverboard/odrive ESC bring-up.
         # Referenced by params/hardware_specific/STRIGA/drive4x4.yaml, which only
         # the unreachable ESC includes load. ROS 1 controller names — the params

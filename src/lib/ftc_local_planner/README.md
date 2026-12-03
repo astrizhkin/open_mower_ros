@@ -2,12 +2,14 @@
 
 **TIER: contract.** This package decides how the robot actually moves along a path. **Read this line first:
 the page describes the nav2 form as implemented on `task/37-ftc-nav2-controller` @ `f945467`** — every code
-claim below was read at that commit (worktree `striga/wt-m41`). **On `ros2_dev` — the base this doc branch
-cuts from — the package is still ROS 1 sources, excluded from the build; the nav2 form is not there yet.**
-This page lands with, or after, the merge of task-37 into `ros2_dev`; until then, on `ros2_dev` the ROS 1
-form (`mbf_costmap_core::CostmapController`) is what the tree holds. The re-parenting is the route the
-owner chose (plan §11.5, option A); a dual-compat conditional is a merge blocker on the ROS 2 line
-(epic §1), and `mbf_costmap_core` is released for no ROS 2 distro.
+claim below was read at that commit (worktree `striga/wt-m41`). **That nav2 form is what this tree holds:
+the package is built, not excluded — `tools/PACKAGE_STATE.txt` carries the row
+`ftc_local_planner  ament_cmake  ros2-code`, and the nav2 form landed on `ros2_dev` with task-37
+(`c8334c2`, integrated by task-157), which is an ancestor of this branch.** The ROS 1 form
+(`mbf_costmap_core::CostmapController`) lives on the ROS 1 lines, not here — there is no ROS 1
+compatibility on this branch (TEAM.md §7.1.1) and `mbf_costmap_core` is released for no ROS 2 distro.
+The re-parenting is the route the owner chose (plan §11.5, option A); a dual-compat conditional is a merge
+blocker on the ROS 2 line (epic §1).
 
 Upstream `ftc_local_planner` 1.0.1 (BSD, Clemens Elflein — `package.xml`), flattened into this repository at
 `fbc1b1f`; everything after that is ours. Two history commits still explain behaviour a rewrite will
@@ -92,14 +94,21 @@ The census consequence — the fixture pinned 35 discovered for this file and th
 discovered* because discovery follows `generate_dynamic_reconfigure_options()` in CMakeLists — is ruled on
 in plan §11.7; the re-pin is a board task, not a silent edit.
 
-**Which parameter files are live.** The product launch transcription
-(`src/open_mower/launch/ros2/include/_move_base.launch.py`) still names `mbf_costmap_nav` — a package that
-does not exist on this distro — and its own docstring says it reports the missing executables rather than
-quietly launching a different robot. It loads `mower_ftc_local_planner.yaml` and
-`docking_ftc_local_planner.yaml`; **`params/ftc_local_planner.yaml` and `params/sim_ftc_local_planner.yaml`
-are still loaded by nothing** — upstream leftovers, and editing them changes nothing. The live mowing file
-carries a commented-out `#Claude` PID block: inert, undated, possibly the only record of a tuning attempt —
-do not "clean it up" as a drive-by. Both production files set `check_obstacles: false` while the `.cfg`
+**Which parameter files are live.** The ROS 2 product launch include
+(`src/open_mower/launch/ros2/include/_move_base.launch.py`) **no longer names `mbf_costmap_nav`** — that
+node does not exist on Jazzy. It starts nav2's own hosts: `controller_server`, `planner_server`, and the
+standalone `nav2_costmap_2d` named `uss_costmap`. The two FTC files it hands to `controller_server` are
+`mower_ftc_local_planner.yaml` and `docking_ftc_local_planner.yaml`, re-wrapped under the
+`controller_server:` selector with the `FTCPlanner.` / `DockingFTCPlanner.` plugin prefix. The **ROS 1**
+include (`launch/include/_move_base.launch`) still names `mbf_costmap_nav` and the old un-prefixed blocks;
+that file is unchanged by the bring-up and is not built on this branch (TEAM.md §7.1.1).
+**`params/ftc_local_planner.yaml` and `params/sim_ftc_local_planner.yaml` are still loaded by nothing** —
+upstream leftovers, and editing them changes nothing. **The `#Claude` PID block this page used to warn
+about is gone.** It sat in the ROS 1 form of `mower_ftc_local_planner.yaml`, and the nav2 re-wrap on this
+branch dropped it; `git show d892cd7:src/open_mower/params/mower_ftc_local_planner.yaml` still prints it, so
+the record is recoverable, not lost. Whether it should be carried back into the re-wrapped file is an owner
+call — it is an undated tuning record, not a parameter — and this page no longer describes it as live.
+Both production files set `check_obstacles: false` while the `.cfg`
 default is `True`: the obstacle path is **dead as shipped**, and a rewrite that "restores" the check is a
 behaviour change.
 
@@ -158,11 +167,15 @@ along the global path at bounded speed and feeds the offset to that point into t
    (`FailureDetector`, `recovery_behaviors`) is unchanged and now declares `boost` in the manifest — the
    ROS 1 manifest got boost transitively from `roscpp` and never said so.
 
-**`dt` is wall-clock between calls, and the control frequency is now a host parameter.** The ROS 1 product
-ran the controller at `controller_frequency: 1.0` (`params/move_base_flex.yaml`); the task-37 harness runs
-the nav2 `controller_server` at 20 Hz. Every `kd_*` value means "difference over one cycle", so the product
-frequency is an open decision for the launch task, and transcribing 1.0 or 20.0 changes the meaning of the
-shipped PID values.
+**`dt` is wall-clock between calls, and the control frequency is a host parameter — and it is now decided.**
+The ROS 1 product ran the controller at `controller_frequency: 1.0`; the file that carried it
+(`params/move_base_flex.yaml`) is **deleted on this branch**, and the value now sits in
+`params/nav2_controller_server.yaml` under the `controller_server:` selector, with the owner's ruling written
+in that file's header. Measured on the live node as `Controller frequency set to 1.0000Hz`
+(`team/epic/epic-1-ros2/reviews/task-181-nav2-bringup.md` §1, §12-conformance row). The task-37 harness
+still runs `controller_server` at 20 Hz, so **every FTC number in `artifacts/m41/` is a 20 Hz number while
+the product runs at 1 Hz** — plan §11.5's named gap, and the reason no `kd_*` value may be carried across the
+two rates. Every `kd_*` value means "difference over one cycle".
 
 ## Goal acceptance — the tolerances you think are in force still are not
 
@@ -185,22 +198,35 @@ a lethal wall (`NO_VALID_CONTROL`) and on a 1.5 m lateral teleport past `max_fol
 failures.
 
 Not proven here: any **mowing pass** (`mower_logic` is not ported at `f945467` — no behaviour tree, no
-`ExePath` client, nothing calls `planner_get_progress`); the **NavFn pick** in
-`test/config/ftc_planner_server.yaml` is configured with its three reasons written down but **not
-exercised** — the harness feeds `FollowPath` a path directly. The image gap (nav2 is not installed in the
-ROS 2 dev image; the task-37 run apt-installed 39 debs inside the container, gone with it) belongs to the
-image task.
+`ExePath` client, nothing calls `planner_get_progress`); and the harness never exercised the **NavFn pick** —
+it feeds `FollowPath` a path directly. **That pick has since been exercised, but through the product config,
+not this package's test config:** `planner_server` with `params/nav2_planner_server.yaml` reaches `active`
+and returns measured paths whose geometry — pose count, length, first and last pose — is in
+`team/epic/epic-1-ros2/artifacts/task-199/` (the corner-cell diagnosis). This package's own
+`test/config/ftc_planner_server.yaml` keeps a second copy of the pick, still un-run, and still at
+`GridBased.tolerance: 5.0` — **a test-config value, not the product's**, which is 0.5 with its provenance
+written in `nav2_planner_server.yaml`. **The image gap this page used to name is closed:** the dev image
+carries nav2 — `docker/dev/ros2/Dockerfile` declares six `ros-${ROS2_DISTRO}-nav2-*` packages and the pinned
+image carries ten nav2 debs (task-153 and task-180, integrated on `ros2_dev` at `d892cd7`).
 
 ## Change hazards
 
 1. **One library, one process.** The controller↔checker link is process-local statics; splitting the
    plugins across libraries or hosting the checker in a different process breaks completion **silently**
    (the checker fails closed, so the symptom is an action that never finishes, not a crash).
-2. **The product parameter tree is still ROS 1-shaped.** `params/move_base_flex.yaml` registers
-   `global_planner/GlobalPlanner` — absent from the Jazzy index (plan §11.0) — and has no
-   `ros__parameters` wrapper; the ROS 2 launch transcription passes it to a node that does not exist. The
-   defect is filed on the board, not fixed here; the port's planner pick (NavFn) lives in the test config
-   until the launch task decides the product tree.
+2. **The product parameter tree is nav2-shaped now, by node selector.** `params/move_base_flex.yaml` and
+   `params/global_planner_params.yaml` — the two files that registered `global_planner/GlobalPlanner`,
+   absent from the Jazzy index (plan §11.0) — are **deleted on this branch**. The registrations moved into
+   `params/nav2_controller_server.yaml` (the two controllers and the two goal checkers) and
+   `params/nav2_planner_server.yaml` (the NavFn pick, `GridBased.plugin: "nav2_navfn_planner::NavfnPlanner"`
+   — the `::` form, because the deb's plugin XML declares no `name=` attribute. **The FTC slash form in
+   `nav2_controller_server.yaml` is correct and must not be "fixed" to match**: our own `ftc_plugins.xml`
+   writes `name="ftc_local_planner/FTCPlanner"`, which is the only reason that spelling resolves.)
+   The ROS 1-shaped costmap files (`costmap_common_params.yaml`, `local_costmap_params.yaml`,
+   `global_costmap_params.yaml`, `uss_costmap_params.yaml`) are still in the tree and still loaded by the
+   **ROS 1** include; the ROS 2 graph reads the `nav2_*` replacements. One asymmetry to know rather than
+   rediscover: the ROS 1 include still `<rosparam>`s the two deleted files, so the ROS 1 graph is broken on
+   this branch — expected per TEAM.md §7.1.1, and named in the task-181 review (m3).
 3. **Frequency is a host decision** (see the `dt` note above): raising or lowering `controller_frequency`
    re-scales the meaning of every `kd_*`.
 4. **`progress > 1.0` still warns and deliberately does not clamp** — the clamp is commented out in the
@@ -217,12 +243,19 @@ image task.
 ## Open questions
 
 - **Are the 5° / 0.2 m action tolerances meant to bind?** Board `task-54`; unchanged by the port.
-- **What frequency does the product controller server run at?** The ROS 1 value (1 Hz) and the harness
-  value (20 Hz) are both defensible; the PID values were tuned at 1 Hz. Belongs to the launch/product-tree
-  task alongside the `move_base_flex.yaml` defect.
-- **Does the product keep two FTC instances + two goal checkers in one controller server** (the shape the
-  test config proves), or one server per behaviour? The per-instance parameter prefix and the registry key
-  support either; `mower_logic`'s port decides.
+- **What frequency does the product controller server run at?** — **answered on this branch: 1.0**, the ROS 1
+  value, transcribed into `params/nav2_controller_server.yaml` with the owner's ruling in that file's header
+  and measured live as `Controller frequency set to 1.0000Hz`. What is **not** answered is whether the
+  shipped 1 Hz-tuned PID is right at that rate: every harness number is 20 Hz (plan §11.5's gap, board
+  `task-200`).
+- **Does the product keep two FTC instances + two goal checkers in one controller server?** — **answered for
+  the configuration: yes.** `params/nav2_controller_server.yaml` registers `controller_plugins:
+  ["FTCPlanner", "DockingFTCPlanner"]` and `goal_checker_plugins: ["mower_goal_checker",
+  "docking_goal_checker"]`, each checker bound to its controller by its own `controller_name`, and the
+  bring-up run shows all four created with exactly those ids
+  (`team/epic/epic-1-ros2/reviews/task-181-nav2-bringup.md` §1). What is still open is **which pair a given
+  `FollowPath` goal selects** — that is `mower_logic`'s port, which sends `controller_id` /
+  `goal_checker_id`.
 - `mower_utils`'s `ftc_planner_test` (a manual eyeball tool, not a test, not launched) still speaks the
   ROS 1 topic names; it is superseded in function by the package's real test suite but has not been
   removed or ported.

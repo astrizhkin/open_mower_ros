@@ -1,30 +1,48 @@
-DockingFTCPlanner:
-  acceleration: 1.0
-  check_obstacles: false
-  oscillation_recovery: false
-  debug_pid: true
-  forward_only: false
-  goal_timeout: 20.0
-  kd_ang: 0.0
-  kd_lat: 0.0
-  kd_lon: 0.0
-  ki_ang: 0.0
-  ki_ang_max: 10.0
-  ki_lat: 0.0
-  ki_lat_max: 10.0
-  ki_lon: 0.0
-  ki_lon_max: 10.0
-  kp_ang: 1.0
-  kp_lat: 6.15
-  kp_lon: 2.0
-  max_cmd_vel_ang: 3.1
-  max_cmd_vel_speed: 0.6
-  max_follow_distance: 1.0
-  max_goal_angle_error: 20.0
-  max_goal_distance_error: 0.1
-  restore_defaults: false
-  speed_angular: 40.0
-  speed_fast: 0.1
-  speed_fast_threshold: 5.0
-  speed_fast_threshold_angle: 5.0
-  speed_slow: 0.1
+# FTC controller values for the docking/undocking use — the product's tuned set.
+#
+# WHY THERE ARE TWO FTC BLOCKS IN ONE HOST. The product sends the controller name per goal:
+# DockingBehavior.cpp:146-164 and UndockingBehavior.cpp:52-105 ask for
+# `DockingFTCPlanner`, while the mowing and debug paths ask for `FTCPlanner`. ROS 1
+# registered both names against the same plugin class (move_base_flex.yaml:5-9, deleted by
+# this task); nav2 does the same thing with two entries in `controller_plugins` and one
+# `.plugin` each (params/nav2_controller_server.yaml). The two parameter blocks are the two
+# tunings, and they differ on purpose — docking reverses (`forward_only: false`) and creeps
+# (`speed_fast: 0.1`), mowing does not.
+#
+# Same wrapper change as mower_ftc_local_planner.yaml: the values are transcribed unchanged,
+# the names carry the `DockingFTCPlanner.` prefix, and `restore_defaults` is dropped with the
+# reason recorded there (dynamic_reconfigure idiom, plan §4b).
+
+controller_server:
+  ros__parameters:
+    DockingFTCPlanner.acceleration: 1.0
+    DockingFTCPlanner.check_obstacles: false
+    DockingFTCPlanner.oscillation_recovery: false
+    DockingFTCPlanner.debug_pid: true
+    DockingFTCPlanner.forward_only: false
+    DockingFTCPlanner.goal_timeout: 20.0
+
+    DockingFTCPlanner.kd_ang: 0.0
+    DockingFTCPlanner.kd_lat: 0.0
+    DockingFTCPlanner.kd_lon: 0.0
+    DockingFTCPlanner.ki_ang: 0.0
+    DockingFTCPlanner.ki_ang_max: 10.0
+    DockingFTCPlanner.ki_lat: 0.0
+    DockingFTCPlanner.ki_lat_max: 10.0
+    DockingFTCPlanner.ki_lon: 0.0
+    DockingFTCPlanner.ki_lon_max: 10.0
+    DockingFTCPlanner.kp_ang: 1.0
+    DockingFTCPlanner.kp_lat: 6.15
+    DockingFTCPlanner.kp_lon: 2.0
+
+    DockingFTCPlanner.max_cmd_vel_ang: 3.1
+    DockingFTCPlanner.max_cmd_vel_speed: 0.6
+    DockingFTCPlanner.max_follow_distance: 1.0
+    DockingFTCPlanner.max_goal_angle_error: 20.0
+    DockingFTCPlanner.max_goal_distance_error: 0.1
+
+    DockingFTCPlanner.speed_angular: 40.0
+    DockingFTCPlanner.speed_fast: 0.1
+    DockingFTCPlanner.speed_fast_threshold: 5.0
+    DockingFTCPlanner.speed_fast_threshold_angle: 5.0
+    DockingFTCPlanner.speed_slow: 0.1

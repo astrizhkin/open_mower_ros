@@ -51,7 +51,7 @@ But the costmaps that actually run list other plugins:
 |---|---|---|
 | local | `contact_layer` only — `static_layer`, `obstacle_layer`, `uss_layer`, `inflation_layer` all commented out | [`local_costmap_params.yaml:17-26`](../../../../src/open_mower/params/local_costmap_params.yaml#L17) |
 | global | `static_layer` only — `obstacle_layer`, `uss_layer`, `contact_layer`, `inflation_layer` commented out | [`global_costmap_params.yaml:11-15`](../../../../src/open_mower/params/global_costmap_params.yaml#L11) |
-| uss | `uss_layer` | [`uss_costmap_params.yaml:38`](../../../../src/open_mower/params/uss_costmap_params.yaml#L38) |
+| uss | `uss_layer` | **ROS 1:** [`uss_costmap_params.yaml:38`](../../../../src/open_mower/params/uss_costmap_params.yaml#L38) · **ROS 2 product:** [`nav2_uss_costmap.yaml`](../../../../src/open_mower/params/nav2_uss_costmap.yaml) (`plugins: ["uss_layer"]`) |
 
 **No `ProxemicLayer` or `PassingLayer` entry exists in any of them, commented or otherwise.** That matters more
 than it looks, because in this repo an omitted plugin is sometimes **deliberate and written down**: the local

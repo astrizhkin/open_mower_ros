@@ -14,9 +14,9 @@ xbot_radio	xbot_driver_gps	radio_node	include/_gps.launch.py
 radio_bridge	e3_lib	radio_bridge_node	include/_gps.launch.py	
 xbot_positioning	xbot_positioning	xbot_positioning	include/_localization.launch.py	/xbot_positioning/xb_pose
 rob_st_pub	robot_state_publisher	robot_state_publisher	include/_move_base.launch.py	
-move_base_flex	mbf_costmap_nav	mbf_costmap_nav	include/_move_base.launch.py	/nav_vel
-move_base_legacy_relay	mbf_costmap_nav	move_base_legacy_relay.py	include/_move_base.launch.py	
-uss_costmap	costmap_2d	costmap_2d_node	include/_move_base.launch.py	
+controller_server	nav2_controller	controller_server	include/_move_base.launch.py	/nav_vel
+planner_server	nav2_planner	planner_server	include/_move_base.launch.py	/plan
+uss_costmap	nav2_costmap_2d	nav2_costmap_2d	include/_move_base.launch.py	
 ntrip_client_node	ntrip_client	ntrip_ros.py	include/_ntrip_client.launch.py	
 joy_teleop	teleop_twist_joy	teleop_node	include/_teleop.launch.py	
 joy_teleop	joy_teleop	joy_teleop.py	include/_teleop.launch.py	

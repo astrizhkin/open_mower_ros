@@ -1,0 +1,49 @@
+# nav2 global costmap — the planner server's own costmap (plan §12.2, §12.6).
+#
+# SEPARATE NODE, SEPARATE TOP-LEVEL KEY. planner_server constructs a Costmap2DROS named
+# `global_costmap` (`/global_costmap/global_costmap`). The shipped
+# src/lib/ftc_local_planner/test/config/ftc_planner_server.yaml had this block nested under
+# `planner_server.ros__parameters` at :39-55, so NOTHING READ IT: the costmap came up with
+# nav2's default plugin set (static+obstacle+inflation) and robot_base_frame=base_link, and
+# the run only worked once the block moved to top level (devops, task-185, defect 3). This
+# file is that correction, re-derived from the product's own ROS 1 costmap parameters
+# rather than copied from the artifact.
+#
+# WHAT THIS IS NOT. It is not the local costmap: the contact layer stays out of the global
+# costmap, exactly as ROS 1 had it (global_costmap_params.yaml:14, commented). And it is not
+# an inflated costmap: ROS 1's global costmap had NO inflation layer either
+# (global_costmap_params.yaml:15, commented) — `inflation_radius: 0.3` in
+# costmap_common_params.yaml:6 was inert there because no inflation plugin was registered to
+# read it. Transcribing the plugin set means transcribing the commented lines as commented,
+# not adopting nav2's default set because it is the default.
+
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      global_frame: map
+      robot_base_frame: base_footprint
+
+      update_frequency: 1.0
+      publish_frequency: 1.0
+      rolling_window: false
+      resolution: 0.10
+      transform_tolerance: 0.5
+
+      # costmap_common_params.yaml:5, loaded into the global_costmap namespace by the ROS 1
+      # graph (_move_base.launch:14). nav2 reads it on the costmap node, as a circle when no
+      # `footprint` polygon is given.
+      robot_radius: 0.3
+
+      # ROS 1's `static_map: true` (global_costmap_params.yaml:6) is a mechanism flag with
+      # no nav2 twin: in nav2 the mechanism IS the StaticLayer plugin.
+      plugins: ["static_layer"]
+
+      static_layer.plugin: "nav2_costmap_2d::StaticLayer"
+      static_layer:
+        # Absolute, for the reason recorded in nav2_local_costmap.yaml: this node is
+        # /global_costmap/global_costmap, so a relative map_topic would look for
+        # /global_costmap/map. The product's map topic is mower_map_service/map
+        # (mower_map/README.md:104; global_costmap_params.yaml:9).
+        map_topic: /mower_map_service/map
+        subscribe_to_updates: false
+        track_unknown_space: false

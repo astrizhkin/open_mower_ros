@@ -12,12 +12,22 @@ translation. The page keeps the upstream note on the decay option
 |---|---|---|
 | `local_costmap` | [`local_costmap_params.yaml:24`](../../../open_mower/params/local_costmap_params.yaml#L24) | **commented out**, with the reason written down: *"the ultrasonic range_sensor_layer is NOT a plugin here on purpose — US occupancy runs in the standalone uss_costmap node … so it never reaches the planner's local costmap"* ([`:20-23`](../../../open_mower/params/local_costmap_params.yaml#L20)) |
 | `global_costmap` | [`global_costmap_params.yaml:13`](../../../open_mower/params/global_costmap_params.yaml#L13) | **commented out** |
-| `uss_costmap` (standalone) | [`uss_costmap_params.yaml:38`](../../../open_mower/params/uss_costmap_params.yaml#L38) | **the only live instance** |
+| `uss_costmap` (standalone) | **ROS 1:** [`uss_costmap_params.yaml:38`](../../../open_mower/params/uss_costmap_params.yaml#L38) · **ROS 2 product:** [`nav2_uss_costmap.yaml`](../../../open_mower/params/nav2_uss_costmap.yaml) (`plugins: ["uss_layer"]` + `uss_layer.plugin`) | **the only live instance** — in one file or the other, depending on which graph starts |
 
-The standalone node is a plain `costmap_2d::costmap_2d_node` launched separately
+The standalone node in the **ROS 1** graph is a plain `costmap_2d::costmap_2d_node` launched separately
 ([`_move_base.launch:33-35`](../../../open_mower/launch/include/_move_base.launch#L33)), with the yaml loaded
-under `ns="costmap"`. Its own header comment states the intent: *"It is intentionally NOT part of move_base's
-local/global costmaps, so the (noisy) US occupancy never influences the navigation stack"*
+under `ns="costmap"`. In the **ROS 2 product** graph the same node is nav2's own `nav2_costmap_2d` executable
+named `uss_costmap`, started by `launch/ros2/include/_move_base.launch.py` with a **single-level**
+`uss_costmap: ros__parameters:` block — no `ns="costmap"`, because there the costmap *is* the node rather than
+a sub-node of it. That shortens its topics by one level: `/uss_costmap/costmap` and `/uss_costmap/footprint`
+instead of `/uss_costmap/costmap/costmap` and `/uss_costmap/costmap/footprint` — a topic-contract change
+recorded in that file's own header, to be settled when `uss_slowdown_costmap` (unported) is. The ROS 2 file
+names the layer `uss_layer.plugin: "range_sensor_layer::RangeSensorLayer"` — **the `::` form, and it is
+right**: this package's `costmap_plugins.xml` declares the class with **no `name=` attribute**, so the
+qualified class name is the only lookup name (the slash form works for FTC only because `ftc_plugins.xml`
+writes one — plan §12.6). The **ROS 1** file's own header comment states the intent that both files keep:
+*"It is intentionally NOT part of move_base's local/global costmaps, so the (noisy) US occupancy never
+influences the navigation stack"*
 ([`uss_costmap_params.yaml:5-6`](../../../open_mower/params/uss_costmap_params.yaml#L5)).
 
 The commented-out `uss_layer:` block in
@@ -120,8 +130,10 @@ layer not-current, which makes the whole costmap report not-current
 
 ## The parameter surface — 14 in the `.cfg`, 6 outside it
 
-Server namespace: `"~/" + name_` ([`:34`](src/range_sensor_layer.cpp#L34)) → for the shipped instance,
-`/uss_costmap/costmap/uss_layer/`. **Nothing in this repository spawns or changes these at runtime** — there
+Server namespace: `"~/" + name_` ([`:34`](src/range_sensor_layer.cpp#L34)) → for the shipped **ROS 1**
+instance, `/uss_costmap/costmap/uss_layer/`. In the **ROS 2** product file the same names appear as
+`uss_layer.<name>` keys under the `uss_costmap:` selector — the *mechanism* is what the layer port moves
+(plan §4b), not the set of names. **Nothing in this repository spawns or changes these at runtime** — there
 is no `dynamic_reconfigure` spawner in the launch tree; values arrive only from the yaml at startup.
 
 **Fourteen in [`cfg/RangeSensorLayer.cfg`](cfg/RangeSensorLayer.cfg)** (`.cfg` default → shipped where
@@ -184,9 +196,14 @@ catastrophic**. The note also describes fill+decay as the operating mode
 ([`:63-66`](../../../open_mower/params/uss_costmap_params.yaml#L63)) while `use_decay: false`
 ([`:67`](../../../open_mower/params/uss_costmap_params.yaml#L67)) disables it.
 
-This is a live configuration file, not a comment on dead code: `uss_costmap` runs with it
-([`_move_base.launch:33-35`](../../../open_mower/launch/include/_move_base.launch#L33)), and the grid it
-publishes is what `uss_slowdown_costmap` brakes on. **Whether the robot is actually behaving badly is not
+This is not a comment on dead code — but say **which graph** it is live for. The **ROS 1** include
+([`_move_base.launch:33-35`](../../../open_mower/launch/include/_move_base.launch#L33)) and the dev bench
+`launch/ros2/uss_slowdown_sim.launch.py` (whose `params_file` default still points at this file) load it; the
+**ROS 2 product** graph loads `params/nav2_uss_costmap.yaml`, which transcribes the same values —
+**contradiction included** (`gamma_exp_clear: 3.0`, `use_decay: false`) — so the note below applies to both
+files until the layer-port task resolves the values deliberately (board `task-193`, plan §12.6's ruling that
+the in-tree layer is the one ported). In either graph, the grid this layer publishes is what
+`uss_slowdown_costmap` brakes on. **Whether the robot is actually behaving badly is not
 verifiable from this repository** — the sweep numbers come from bags, and the phantom-wall symptom depends on
 sensor geometry. What is verifiable is that the file argues against the values it sets, so nobody should read
 that block as documentation of the current state.
