@@ -34,10 +34,9 @@ transcript: `raw/07-ftc-harness-e4ece25-dev-204-2026-12-03.log`.
 
 ## The unit tests
 
-The `colcon test` / `colcon test-result` pair is a workspace-level colcon command and is owned by the
-repository root: [../../../AGENTS.md](../../../AGENTS.md). Run it with
-`colcon test --merge-install --packages-select ftc_local_planner`. **The verdict's exit code is
-`colcon test-result`'s, never `colcon test`'s.** At the SHA below that pair reported, verbatim:
+The command and its exit-code trap are owned by the repository root and are **not restated here**:
+[../../../AGENTS.md](../../../AGENTS.md). What belongs on this page is only the package name to select
+(`ftc_local_planner`) and what this package's suite reported, verbatim, at the SHA below:
 
 ```
 Summary: 11 tests, 0 errors, 0 failures, 0 skipped
@@ -66,5 +65,5 @@ every command above was run against: branch `task/204-agents-wave1`, cut from
 `ros2_dev @ e4ece2516ffbb5a8a7c999f1700256947f0d9b0a`, and the diff between the two is markdown
 only, so every instrument above is byte-identical at both. · evidence:
 `team/epic/epic-1-ros2/artifacts/task-204/e846077-developer-agents-verify-2026-12-03.md`
-The `cd /ws` line was added at 1c00501982c0871459d106c60fe6a95d1b8c4b7b on 2026-12-03; the harness and the test pair were **not** re-run there — both need a built workspace and the build lock was held by another task — so their exit codes and proving lines still belong to the first SHA. Evidence for the cwd fix: `team/epic/epic-1-ros2/artifacts/task-212/1c00501-cold-reader-reverify-2026-12-03.md`.
+The `cd /ws` line was added at 1c00501982c0871459d106c60fe6a95d1b8c4b7b on 2026-12-03; the harness and the test pair were **not** re-run there — both need a built workspace and the build lock was held by another task — so their exit codes and proving lines still belong to the first SHA — and **QA's independent pass did not run them either**: its report records the build half as not run. The only independent witness any claim on this page has is QA's cwd measurement. Evidence for the cwd fix: `team/epic/epic-1-ros2/artifacts/task-212/1c00501-cold-reader-reverify-2026-12-03.md`.
 

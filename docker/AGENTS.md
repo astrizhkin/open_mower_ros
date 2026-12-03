@@ -61,9 +61,13 @@ docker rm -f omqa-<task> ; docker network rm omqa-<net>    # the cleanup pair
 
 Three rules this page owns:
 
-- **No image id is written into any document in this tree.** The image is an **argument** to the
-  command. A floating multi-arch tag has resolved to arm64 on this host, so pass `--platform` on every
-  single invocation and say which architecture your evidence describes.
+- **No image id is hard-coded into a command line.** The image is an **argument** to the command, so a
+  page can tell you what to run without freezing a build into it. **The id does appear in this tree —
+  in the `Verified at:` provenance footers of these pages and in the READMEs, including this page's
+  own footer.** That is where it belongs: a footer names the image a measurement was taken against, and
+  it is not something to copy into a command. Do not read a pinned id in a footer as permission to pin
+  one in a script. A floating multi-arch tag has resolved to arm64 on this host, so pass `--platform`
+  on every single invocation and say which architecture your evidence describes.
 - **The image's entrypoint sources `/opt/ros/jazzy/setup.bash` before it runs your command.** Override
   it — `--entrypoint sleep`, the long-lived-container pattern — and every later step must source the
   environment itself. `docker/branch-check.sh` recognises one shape of that failure: when its build
@@ -96,5 +100,5 @@ every command above was run against: branch `task/204-agents-wave1`, cut from
 `ros2_dev @ e4ece2516ffbb5a8a7c999f1700256947f0d9b0a`, and the diff between the two is markdown
 only, so every instrument above is byte-identical at both. · evidence:
 `team/epic/epic-1-ros2/artifacts/task-204/e846077-developer-agents-verify-2026-12-03.md`
-Re-verified cold from the page text alone at 1c00501982c0871459d106c60fe6a95d1b8c4b7b on 2026-12-03: the generator block was extracted and run in a fresh container starting at `/`, with no `cd` added by hand — exit 0, proving line matched byte-for-byte. `--apply` was not re-run (it mutates; proven in a scratch copy at the first SHA). Evidence: `team/epic/epic-1-ros2/artifacts/task-212/1c00501-cold-reader-reverify-2026-12-03.md`.
+Re-verified cold from the page text alone at 1c00501982c0871459d106c60fe6a95d1b8c4b7b on 2026-12-03: the generator block was extracted and run in a fresh container starting at `/`, with no `cd` added by hand — exit 0, proving line matched byte-for-byte. `--apply` was not re-run in **my** pass (it mutates; proven in a scratch copy at the first SHA) — but QA's pass ran it in its own scratch copy and matched the `APPLIED:` line, so that line has an independent witness. **Who ran it: me, this page's author.** The independent pass is QA's — `team/epic/epic-1-ros2/acceptance/task-213/run.md` (session `qa-213`, 2026-12-03) ran the pages' own blocks verbatim at `task/204-agents-wave1 @ e3f4ddb`, in its own scratch copies, and reported 15 non-build command lines all exit 0 and 29 quoted output lines with 0 unmatched. That pass, not mine, is what the non-build claims on these pages rest on: a command verified only by the person who wrote the sentence about it is not verified. Evidence: `team/epic/epic-1-ros2/artifacts/task-212/1c00501-cold-reader-reverify-2026-12-03.md`.
 
