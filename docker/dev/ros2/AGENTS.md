@@ -51,6 +51,9 @@ mode, which is what the runner uses. At the SHA below it reported, verbatim:
    ASSERTED  every declared package is installed in the image: 14 of 14 found, 0 missing
 ```
 
+transcript: `raw/03-gates-e4ece25-dev-204-2026-12-03.log` — the same line is in the runner's own step
+5, `raw/02-branch-check-e4ece25-dev-204-2026-12-03.log`.
+
 That is the only verified statement on this page, and it is a statement about **this** recipe and
 **this** image, not about any other image carrying the same tag.
 

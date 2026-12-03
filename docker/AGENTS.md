@@ -51,8 +51,9 @@ docker run --rm --platform linux/amd64 -v "$WS/wt-<id>":/ws <image-ref> \
 ```bash
 docker rm -f omqa-<task> ; docker network rm omqa-<net>    # the cleanup pair
 # exit 0 each. Each command echoes back the name it removed, so the proving line is the FORM —
-# your own name on that line and nothing else — not my instance:
-# omqa-204-keep        # this run's instance; transcript: raw/08-container-form-….log
+# your own name on that line and nothing else — not my instance. This run's instance, byte-for-byte:
+# omqa-204-keep
+# transcript: raw/08-container-form-e4ece25-dev-204-2026-12-03.log
 # the check that the pair worked is the empty result of:
 #   docker ps -a --filter name=omqa-<task> --format '{{.Names}}'
 #   docker network ls --filter name=omqa-<task> --format '{{.Name}}'
