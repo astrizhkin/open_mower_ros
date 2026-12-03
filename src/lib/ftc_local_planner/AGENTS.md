@@ -66,3 +66,5 @@ every command above was run against: branch `task/204-agents-wave1`, cut from
 `ros2_dev @ e4ece2516ffbb5a8a7c999f1700256947f0d9b0a`, and the diff between the two is markdown
 only, so every instrument above is byte-identical at both. · evidence:
 `team/epic/epic-1-ros2/artifacts/task-204/e846077-developer-agents-verify-2026-12-03.md`
+The `cd /ws` line was added at 1c00501982c0871459d106c60fe6a95d1b8c4b7b on 2026-12-03; the harness and the test pair were **not** re-run there — both need a built workspace and the build lock was held by another task — so their exit codes and proving lines still belong to the first SHA. Evidence for the cwd fix: `team/epic/epic-1-ros2/artifacts/task-212/1c00501-cold-reader-reverify-2026-12-03.md`.
+

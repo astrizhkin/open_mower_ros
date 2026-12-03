@@ -8,11 +8,18 @@ neighbours: [README.md](README.md). The MQTT topic contract: [MQTT.md](MQTT.md).
 
 **The repository root is `/ws` inside the container — and the image's shell starts at `/`, not at
 `/ws`.** Every block below therefore begins with `cd /ws`. Skip it and the relative paths resolve
-against `/`: the shell scripts exit **127** (`No such file or directory`) and the Python instruments
-exit **2** with `can't open file '//tools/…'` — which is the instruments' own *"could not ask"* code,
-so a literal reading of the exit-code convention points at a broken tool when the truth is *you are
-not where you think you are*. That wrong-code coincidence is documented here rather than left to be
-rediscovered.
+against `/`. Measured, verbatim, from `raw/13-wrong-cwd-failure-codes-e4ece25-dev-204-2026-12-03.log`:
+
+```
+bash: line 1: ./docker/gen-colcon-ignore.sh: No such file or directory
+python3: can't open file '//tools/check_manifests.py': [Errno 2] No such file or directory
+```
+
+The first exits **127**, the second **2**.
+
+**2 is the dangerous one**: it is the instruments' own *"could not ask"* code, so a literal reading of
+the exit-code convention points at a broken tool when the truth is *you are not where you think you
+are*. That wrong-code coincidence is documented here rather than left to be rediscovered.
 
 The one line that does **not** need the `cd` is the runner: `docker/branch-check.sh` cds to its own
 repository root itself (`docker/branch-check.sh:68`), which is exactly why that line works from
@@ -111,3 +118,5 @@ every command above was run against: branch `task/204-agents-wave1`, cut from
 `ros2_dev @ e4ece2516ffbb5a8a7c999f1700256947f0d9b0a`, and the diff between the two is markdown
 only, so every instrument above is byte-identical at both. · evidence:
 `team/epic/epic-1-ros2/artifacts/task-204/e846077-developer-agents-verify-2026-12-03.md`
+Re-verified cold from the page text alone at 1c00501982c0871459d106c60fe6a95d1b8c4b7b on 2026-12-03: every ```bash block was extracted from this page and run in a fresh container starting at `/`, with no `cd` added by hand — 15 commands, all exit 0, every proving line matched byte-for-byte. The two build-dependent lines above (`colcon build`, the test pair) were not re-run cold; their transcripts are at the first SHA. Evidence: `team/epic/epic-1-ros2/artifacts/task-212/1c00501-cold-reader-reverify-2026-12-03.md`.
+
