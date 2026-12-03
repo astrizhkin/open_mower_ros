@@ -344,6 +344,103 @@ def print_table(rows, totals):
           "and the per-file name set.")
 
 
+def build_fixture(parsed, totals):
+    """The generated artifact's content, built once so `--json` and the staleness
+    check in `--expect` cannot drift from each other (task-227).
+    """
+    params = [p for f in sorted(parsed) for p in parsed[f]]
+    fixture_out = {
+        "kind": "dynamic_reconfigure parameter census (two pins: name sets + state)",
+        "tier": "contract",
+        "ruling": "team/epic/epic-1-ros2/plan.md §11.7 (architect, 2026-12-03)",
+        "method": r"count `\.add(` excluding `add_group`; a `gen.add` grep gives 102 and is wrong",
+        "discovery": "the LIVE half is the generate_dynamic_reconfigure_options() "
+                     "blocks in CMakeLists.txt; a `cfg/` directory glob silently drops "
+                     "src/lib/hoverboard-driver/config/Hoverboard.cfg (7 parameters). "
+                     "The RECORD half is fixture.py's own file list, so a migrated "
+                     ".cfg stays censused with no codegen block.",
+        "totals_are_reported_not_asserted": True,
+        "totals_reported": totals,
+        "pinned": {
+            f: {
+                "state": fixture.state(f),
+                "port": fixture.port(f),
+                "names": sorted(fixture.names(f)),
+            }
+            for f in fixture.files()
+        },
+        "total_parameters": totals["record_parameters"],
+        "per_file": {f: len(fixture.names(f)) for f in fixture.files()},
+        "method_evidence": {
+            "gen_add_only": sum(1 for p in params if p["generator"] == "gen"),
+            "from_group_generators": sum(1 for p in params if p["generator"] != "gen"),
+            "note": "A `gen.add` grep reports the first number and misses the second. "
+                    "That is the whole reason the census was wrong at 102.",
+            "types": {t: sum(1 for p in params if p["type"] == t) for t in TYPES},
+            "cross_file_name_reuse": sorted(
+                n for n in {p["name"] for p in params}
+                if len({p["cfg"] for p in params if p["name"] == n}) > 1),
+        },
+        "floor_caveat": {
+            "statement": "This is a FLOOR, not a count of the configuration surface. "
+                         "It pins the dynamic_reconfigure surface only, and it pins "
+                         "it as name sets + state, not as a total.",
+            "undercounted": "packages that mix a reconfigure server with plain nh.param "
+                            "reads are undercounted. For the two navigation layers this is "
+                            "MEASURED, not asserted: 17 (.cfg) + 10 (plain nh.param reads) "
+                            "= 27 per-layer parameter slots, produced by "
+                            "`python3 tools/config_census/plain_reads.py --expect`. See "
+                            "plain_reads.py for what that pattern would miss.",
+            "invisible": "packages with no .cfg at all are not represented here",
+            "invisible_packages": NO_CFG_PACKAGES,
+            "no_spawner": "no dynamic_reconfigure spawner exists anywhere in the launch "
+                          "tree (grep for dynamic_reconfigure across .launch and .py "
+                          "returns nothing). THAT PART IS CONFIRMED. The inference that "
+                          "every value therefore arrives from yaml at startup is FALSE: "
+                          "the grep was scoped to .launch and .py and the programmatic "
+                          "writers are .cpp. There are five programmatic clients of "
+                          "/mower_logic, two of which WRITE - "
+                          "xbot_monitoring.cpp:322 (the app path) and mower_comms.cpp:976 "
+                          "(if (dirty) setConfiguration) - and three that only read "
+                          "(monitoring.cpp:309, uss_slowdown.cpp:308, "
+                          "uss_slowdown_costmap.cpp:434). A drift capture is therefore "
+                          "TIME-DEPENDENT: the same build reports different "
+                          "set_at_startup counts depending on whether mower_comms has "
+                          "pushed. Record the capture time and connection state. "
+                          "The only runtime path is the rqt_reconfigure GUI, in three "
+                          "places: open_mower/launch/remote_rviz.launch:3 (ungated), "
+                          "open_mower/launch/test_playback.launch:38 (arg, default False) "
+                          "and open_mower/launch/uss_slowdown_sim.launch:106 (arg, default "
+                          "False); a fourth is commented out at "
+                          "mower_simulation/launch/_mower_simulation.launch:12.",
+        },
+        "plain_reads_measured": {
+            "navigation_layers_per_layer_slots": 27,
+            "cfg_half": 17,
+            "plain_read_half": 10,
+            "unique_plain_read_names": 6,
+            "command": "python3 tools/config_census/plain_reads.py --expect",
+            "provenance": "MEASURED, not asserted. Pinned by hand-reading both "
+                          "onInitialize() bodies end to end, then machine-checked. "
+                          "27 counts PER-LAYER SLOTS, not unique names: ns, topics, "
+                          "debug_publisher and transform_tolerance_ are read by both "
+                          "layers, so the unique-name figure across the two packages is "
+                          "22, not 27. Quoting 27 as a count of distinct parameters "
+                          "would be wrong. The .cfg half is read from fixture.py, the "
+                          "same pin census.py checks - it is not a second copy.",
+            "added_by": "task-105, 2026-12-02; re-pointed at fixture.py by task-155",
+        },
+        "classification_column": {
+            "writer_reader_both": None,
+            "note": "LEFT EMPTY ON PURPOSE. This column is filled by task-35 when the "
+                    "owner decides config arbitration. Do not fill it in casually: an "
+                    "unowned parameter is a finding, not a blank.",
+        },
+        "parameters": params,
+    }
+    return fixture_out
+
+
 def main():
     root = repo_root()
     ap = argparse.ArgumentParser()
@@ -385,99 +482,50 @@ def main():
               % (totals["pinned_live_dr_files"], totals["pinned_migrated_files"],
                  totals["pinned_absent_files"], totals["record_parameters"],
                  totals["live_parameters"]))
+        # task-227. `census.json` is a GENERATED copy of what this tool just computed, and
+        # a generated artifact nobody regenerates is a second, quieter statement of the
+        # same facts - the one a reader trusts because it looks machine-made. So the check
+        # compares the committed artifact against what this tool would write right now,
+        # and exits 1 naming the file. Without this line the fixture and the artifact can
+        # disagree forever and no gate sees it: that is exactly how `RangeSensorLayer.cfg`
+        # sat at `live-dr` in the artifact after task-193 moved it to `migrated` in
+        # fixture.py (commit 773ce71 changed the fixture and never regenerated the file).
+        artifact = os.path.join(HERE, "census.json")
+        if not os.path.exists(artifact):
+            print("\nSTALE ARTIFACT: %s is missing. Regenerate it:\n"
+                  "  python3 tools/config_census/census.py --json "
+                  "tools/config_census/census.json" % artifact)
+            return 1
+        try:
+            with open(artifact) as fh:
+                committed = json.load(fh)
+        except ValueError as exc:
+            print("\nSTALE ARTIFACT: %s is not valid JSON (%s)" % (artifact, exc))
+            return 2
+        generated = build_fixture(parsed, totals)
+        if committed != generated:
+            moved = sorted(k for k in set(list(committed) + list(generated))
+                           if committed.get(k) != generated.get(k))
+            print("\nSTALE ARTIFACT: %s does not match what census.py generates now."
+                  % artifact)
+            for k in moved:
+                if isinstance(committed.get(k), dict) and isinstance(generated.get(k), dict):
+                    sub = sorted(kk for kk in set(list(committed[k]) + list(generated[k]))
+                                 if committed[k].get(kk) != generated[k].get(kk))
+                    print("  %s -> differs at: %s" % (k, sub or "the dict itself"))
+                else:
+                    print("  %s -> differs (present in only one, or not a dict)" % k)
+            print("\n  remedy: python3 tools/config_census/census.py --json "
+                  "tools/config_census/census.json")
+            print("  exit 1: the artifact and the instrument disagree, so the artifact is "
+                  "not evidence. Fix the instrument or regenerate - do not edit the JSON.")
+            return 1
+        print("generated artifact %s matches what this tool generates now (regenerated, "
+              "not restated)" % os.path.relpath(artifact, repo_root()))
         return 0
 
     if args.json:
-        params = [p for f in sorted(parsed) for p in parsed[f]]
-        fixture_out = {
-            "kind": "dynamic_reconfigure parameter census (two pins: name sets + state)",
-            "tier": "contract",
-            "ruling": "team/epic/epic-1-ros2/plan.md §11.7 (architect, 2026-12-03)",
-            "method": r"count `\.add(` excluding `add_group`; a `gen.add` grep gives 102 and is wrong",
-            "discovery": "the LIVE half is the generate_dynamic_reconfigure_options() "
-                         "blocks in CMakeLists.txt; a `cfg/` directory glob silently drops "
-                         "src/lib/hoverboard-driver/config/Hoverboard.cfg (7 parameters). "
-                         "The RECORD half is fixture.py's own file list, so a migrated "
-                         ".cfg stays censused with no codegen block.",
-            "totals_are_reported_not_asserted": True,
-            "totals_reported": totals,
-            "pinned": {
-                f: {
-                    "state": fixture.state(f),
-                    "port": fixture.port(f),
-                    "names": sorted(fixture.names(f)),
-                }
-                for f in fixture.files()
-            },
-            "total_parameters": totals["record_parameters"],
-            "per_file": {f: len(fixture.names(f)) for f in fixture.files()},
-            "method_evidence": {
-                "gen_add_only": sum(1 for p in params if p["generator"] == "gen"),
-                "from_group_generators": sum(1 for p in params if p["generator"] != "gen"),
-                "note": "A `gen.add` grep reports the first number and misses the second. "
-                        "That is the whole reason the census was wrong at 102.",
-                "types": {t: sum(1 for p in params if p["type"] == t) for t in TYPES},
-                "cross_file_name_reuse": sorted(
-                    n for n in {p["name"] for p in params}
-                    if len({p["cfg"] for p in params if p["name"] == n}) > 1),
-            },
-            "floor_caveat": {
-                "statement": "This is a FLOOR, not a count of the configuration surface. "
-                             "It pins the dynamic_reconfigure surface only, and it pins "
-                             "it as name sets + state, not as a total.",
-                "undercounted": "packages that mix a reconfigure server with plain nh.param "
-                                "reads are undercounted. For the two navigation layers this is "
-                                "MEASURED, not asserted: 17 (.cfg) + 10 (plain nh.param reads) "
-                                "= 27 per-layer parameter slots, produced by "
-                                "`python3 tools/config_census/plain_reads.py --expect`. See "
-                                "plain_reads.py for what that pattern would miss.",
-                "invisible": "packages with no .cfg at all are not represented here",
-                "invisible_packages": NO_CFG_PACKAGES,
-                "no_spawner": "no dynamic_reconfigure spawner exists anywhere in the launch "
-                              "tree (grep for dynamic_reconfigure across .launch and .py "
-                              "returns nothing). THAT PART IS CONFIRMED. The inference that "
-                              "every value therefore arrives from yaml at startup is FALSE: "
-                              "the grep was scoped to .launch and .py and the programmatic "
-                              "writers are .cpp. There are five programmatic clients of "
-                              "/mower_logic, two of which WRITE - "
-                              "xbot_monitoring.cpp:322 (the app path) and mower_comms.cpp:976 "
-                              "(if (dirty) setConfiguration) - and three that only read "
-                              "(monitoring.cpp:309, uss_slowdown.cpp:308, "
-                              "uss_slowdown_costmap.cpp:434). A drift capture is therefore "
-                              "TIME-DEPENDENT: the same build reports different "
-                              "set_at_startup counts depending on whether mower_comms has "
-                              "pushed. Record the capture time and connection state. "
-                              "The only runtime path is the rqt_reconfigure GUI, in three "
-                              "places: open_mower/launch/remote_rviz.launch:3 (ungated), "
-                              "open_mower/launch/test_playback.launch:38 (arg, default False) "
-                              "and open_mower/launch/uss_slowdown_sim.launch:106 (arg, default "
-                              "False); a fourth is commented out at "
-                              "mower_simulation/launch/_mower_simulation.launch:12.",
-            },
-            "plain_reads_measured": {
-                "navigation_layers_per_layer_slots": 27,
-                "cfg_half": 17,
-                "plain_read_half": 10,
-                "unique_plain_read_names": 6,
-                "command": "python3 tools/config_census/plain_reads.py --expect",
-                "provenance": "MEASURED, not asserted. Pinned by hand-reading both "
-                              "onInitialize() bodies end to end, then machine-checked. "
-                              "27 counts PER-LAYER SLOTS, not unique names: ns, topics, "
-                              "debug_publisher and transform_tolerance_ are read by both "
-                              "layers, so the unique-name figure across the two packages is "
-                              "22, not 27. Quoting 27 as a count of distinct parameters "
-                              "would be wrong. The .cfg half is read from fixture.py, the "
-                              "same pin census.py checks - it is not a second copy.",
-                "added_by": "task-105, 2026-12-02; re-pointed at fixture.py by task-155",
-            },
-            "classification_column": {
-                "writer_reader_both": None,
-                "note": "LEFT EMPTY ON PURPOSE. This column is filled by task-35 when the "
-                        "owner decides config arbitration. Do not fill it in casually: an "
-                        "unowned parameter is a finding, not a blank.",
-            },
-            "parameters": params,
-        }
+        fixture_out = build_fixture(parsed, totals)
         with open(args.json, "w") as fh:
             json.dump(fixture_out, fh, indent=2, sort_keys=True)
             fh.write("\n")
