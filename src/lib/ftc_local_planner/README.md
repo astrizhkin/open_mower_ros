@@ -6,10 +6,11 @@ claim below was read at that commit (worktree `striga/wt-m41`). **That nav2 form
 the package is built, not excluded — `tools/PACKAGE_STATE.txt` carries the row
 `ftc_local_planner  ament_cmake  ros2-code`, and the nav2 form landed on `ros2_dev` with task-37
 (`c8334c2`, integrated by task-157), which is an ancestor of this branch.** The ROS 1 form
-(`mbf_costmap_core::CostmapController`) lives on the ROS 1 lines, not here — there is no ROS 1
-compatibility on this branch (TEAM.md §7.1.1) and `mbf_costmap_core` is released for no ROS 2 distro.
-The re-parenting is the route the owner chose (plan §11.5, option A); a dual-compat conditional is a merge
-blocker on the ROS 2 line (epic §1).
+(`mbf_costmap_core::CostmapController`) lives on the **ROS 1 lines** (`HW_0.1.X`, `HW_0.1.X_FLAT`), not here —
+there is no ROS 1 compatibility on this branch (TEAM.md §7.1.1) and `mbf_costmap_core` is released for no
+ROS 2 distro. Build, test and harness commands for this package, each with the exit code it was seen to
+return, are in [AGENTS.md](AGENTS.md). The re-parenting is the route the owner chose (plan §11.5, option A);
+a dual-compat conditional is a merge blocker on the ROS 2 line (epic §1).
 
 Upstream `ftc_local_planner` 1.0.1 (BSD, Clemens Elflein — `package.xml`), flattened into this repository at
 `fbc1b1f`; everything after that is ours. Two history commits still explain behaviour a rewrite will

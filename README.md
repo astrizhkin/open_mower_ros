@@ -1,7 +1,13 @@
 # open_mower_ros
 
-The ROS 1 (Noetic) workspace for the Striga mower: the behaviour machine, the low-level board drivers,
-the localisation and planning stack, and the MQTT bridge the phone app talks to. This is a fork of
+The workspace for the Striga mower: the behaviour machine, the low-level board drivers, the localisation
+and planning stack, and the MQTT bridge the phone app talks to. **On this branch (`ros2_dev`, and the
+`HW_0.1.X_ROS2` line it feeds) it is a ROS 2 ament/colcon workspace** — most packages are still ROS 1
+sources held in the tree as a porting reference and excluded from the build on purpose. The ROS 1
+(Noetic) form of this repository lives on the `HW_0.1.X` / `HW_0.1.X_FLAT` lines and is described by the
+baseline epic, not here. Build, test and check commands for this branch are in [AGENTS.md](AGENTS.md).
+
+This is a fork of
 [ClemensElflein/open_mower_ros](https://github.com/ClemensElflein/open_mower_ros); the license at the
 bottom is upstream's and still applies.
 
@@ -31,7 +37,7 @@ below and [MQTT.md](MQTT.md).
 
 | Repo | Forge | Seam with this repo | Enforced by |
 |---|---|---|---|
-| `open_mower_ros` (here) | GitHub | — | catkin at build time; nothing at runtime |
+| `open_mower_ros` (here) | GitHub | — | ament/colcon at build time on this branch (catkin on the ROS 1 lines); nothing at runtime |
 | `OpenMowerApp` | GitHub | **MQTT**, both directions: it subscribes to `actions/bson`, `map/bson`, `map_overlay/bson`, `robot_state/bson`, `sensor_infos/bson`, `parameterState/bson`, `sensors/+/bson` (`OpenMowerApp/lib/io/mqtt_connection.dart:306-312`) and publishes `action` / `actionJson` (`OpenMowerApp/lib/controllers/remote_controller.dart:130,:139`). Live joystick is a websocket to `xbot_remote` on 9002 (`remote_controller.dart:103` → `src/lib/xbot_remote/src/xbot_remote.cpp:69-70`) | **nothing** — see [MQTT.md](MQTT.md) |
 | `striga_cli` | Gitea | Out-of-band against the **electronics**, not against ROS: `ros/ ublox/ ebyte-e22/ odrive/ vesc/ sensorboard/`, each with its own `requirements.txt`. `botctrl` (the acceptance harness) is destined to be redistributed here; until then it drives this repo over MQTT and `roslaunch` | nothing |
 | `container_image` | Gitea | Builds this repo into the runtime image: a Gitea Action on an arm64 runner checks out a named GitHub ref of this repo and builds `docker/Dockerfile.proxy` | a human pressing `workflow_dispatch` — there is no CI on push |

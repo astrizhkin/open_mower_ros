@@ -1,0 +1,133 @@
+# src/open_mower/launch/ — agent guide
+
+The launch tree: the product-form start, its two variants, and the gates that read the launch tree and
+the live ROS graph. Every switch, every variable, and what each one costs: [README.md](README.md).
+
+**Start the product through the package, never by file path.** `ros2 launch open_mower
+open_mower.launch.py` proves the package resolves; a path start proves only that one file parses. The
+workspace overlay must be sourced first — the image entrypoint sources `/opt/ros/jazzy` only, and a
+start that cannot resolve `open_mower` is a harness fault, not a tree fact. The build that produces the
+overlay is owned by the repository root: [../../../AGENTS.md](../../../AGENTS.md). The container form is
+owned by [../../../docker/AGENTS.md](../../../docker/AGENTS.md).
+
+## The product-form start — red on this branch, and that is the point
+
+```bash
+cd /ws                                     # the image's shell starts at /, not at the mount
+source install/setup.bash
+OM_HW_SIMULATION=True ros2 launch open_mower open_mower.launch.py
+# exit 1. the marker — the package the launch dies naming — copied from the transcript:
+#    [ERROR] [launch]: Caught exception in launch (see debug for traceback): "package 'mbf_costmap_nav' not found, searching: ['/ws/install', '/opt/ros/jazzy']"
+# transcript: raw/05-product-start-e4ece25-dev-204-2026-12-03.log
+
+ros2 launch open_mower open_mower.launch.py        # hardware variant: OM_HW_SIMULATION unset, as striga.env ships it
+# exit 1. marker:
+#    [ERROR] [launch]: Caught exception in launch (see debug for traceback): "package 'mower_comms' not found, searching: ['/ws/install', '/opt/ros/jazzy']"
+# transcript: raw/05-product-start-e4ece25-dev-204-2026-12-03.log
+```
+
+**`cd /ws` is not decoration here.** The image's shell starts at `/`; `source install/setup.bash`
+from `/` fails, and a start that cannot resolve `open_mower` is a harness fault, not a tree fact —
+it would look exactly like the red below and name a different package.
+
+**`ros2 launch`'s exit code is never the verdict.** The start is red at the SHA on the last line of this
+file, and the marker is a property of **that commit**, not of the epic: on a different branch the same
+command names a different package. Record the commit with the marker every time you quote it.
+
+The variant switches this tree reads: `OM_HW_SIMULATION` (simulation vs hardware), `OM_TELEOP_ENABLED`,
+and `OM_DRIVE_ESC_TYPE` ∈ {`hoverboard4x4`, `odrive_can4x4`} — the last one selects an include file by
+name, so a typo is a hard error, not a default. `launch/README.md` owns the full env matrix; it is not
+repeated here, and a second copy of that table in this repository is a known twice-seen failure mode.
+
+## The launch-side gates
+
+These four live in `launch/tools/`, so they are owned **here**, not by
+[../../../tools/AGENTS.md](../../../tools/AGENTS.md). Run them from the **repository root inside the
+container, `/ws`** — the image's shell starts at `/`, and from there `python3` cannot open the file
+and exits **2**, the instruments' own *"could not ask"* code, for a non-defect.
+
+```bash
+cd /ws                                     # the image's shell starts at /
+python3 -B src/open_mower/launch/tools/dep_crosscheck.py
+# exit 0. proving line:
+# VERDICT: PASS — every difference between the three statements is explained
+# transcript: raw/03-gates-e4ece25-dev-204-2026-12-03.log
+# A stale allow-list entry is a failure, not a comment: an entry that explains nothing is a
+# statement about the tree that has stopped being true.
+
+python3 -B src/open_mower/launch/tools/expected_nodes.py --evaluate \
+    src/open_mower/launch/ros2 open_mower.launch.py --variant simulation
+# exit 0. proving line:
+# # distinct node names: 15 ; rows: 15 ; duplicated names: none
+# transcript: raw/03-gates-e4ece25-dev-204-2026-12-03.log
+# --variant hardware is the other gate input (`# distinct node names: 19 ; rows: 19 ; duplicated
+# names: none`). Both lists are DERIVED artifacts: a hand-edited list stops being a check. Any
+# change under launch/ros2/** is not done until this has run and the lists have been regenerated.
+
+python3 -B src/open_mower/launch/tools/env_parity.py check \
+    src/open_mower/launch src/open_mower/launch/ros2
+# exit 0. proving line:
+# VERDICT: PASS — same name set, 0 renamed, 0 dropped. 14 kind-set difference(s) listed; 0 of them change whether a name is hard-required, and those are the ones to read.
+# transcript: raw/03-gates-e4ece25-dev-204-2026-12-03.log
+
+python3 src/open_mower/launch/tools/stub_node.py \
+    --from-manifest src/open_mower/launch/tools/EXPECTED_NODES.simulation.txt &
+sleep 20                                   # the stubs need a moment to register on the graph
+python3 -B src/open_mower/launch/tools/ready_gate.py \
+    --manifest src/open_mower/launch/tools/EXPECTED_NODES.simulation.txt --stubs
+# exit 0 — but only because the stub nodes above were started from the SAME manifest the gate
+# reads. The "AGAINST STUBS" clause is part of the line, not a footnote:
+# VERDICT: PASS — 15 of 15 nodes present, 7 publisher expectations met (AGAINST STUBS — test instruments, not product nodes)
+# transcript: raw/06c-ready-gate-simulation-pass-e4ece25-dev-204-2026-12-03.log
+```
+
+**The gate refuses the committed union manifest, and that is the instrument working:**
+
+```
+MANIFEST ERROR: these node names appear in more than one row: joy_teleop, mower_comms
+```
+
+exit **2** — a manifest error, not a verdict. `EXPECTED_NODES.txt` names `mower_comms` and
+`joy_teleop` twice (one row per mutually exclusive branch), so one live node would satisfy two
+rows and the count would rise without the graph changing. It is a review aid, not a gate input.
+And it is **not a superset** of the variant lists at this commit: it omits `joy`, which the
+simulation variant starts, so pairing `stub_graph.launch.py` — which always builds from the union
+file — with a variant manifest reports a truthful FAIL:
+
+```
+VERDICT: FAIL — 14 of 15 nodes present, 7 publisher expectations met (AGAINST STUBS — test instruments, not product nodes)
+```
+
+exit **1**. That FAIL is a stale derived artifact, not a product failure: regenerate the union list
+or stop reading it, but do not "fix" the gate.
+
+The gate needs a graph in the same container (no host networking under the guard), so the stub
+process and the gate share one `docker run`. `--stubs` is not decoration — it is what makes the
+verdict say it was measured against test instruments.
+
+## What this page does not cover
+
+- **The start is red, and nothing here makes it green.** A red gate on a known-red tree is honest; a
+  page that quietly omits the red is how the next agent mistakes someone else's known failure for their
+  own.
+- **The gate's green is a green against stubs.** It proves the gate works and the expected-node list is
+  real. It proves nothing about the product graph, which does not come up yet.
+- **`stub_graph.launch.py` always builds its nodes from `EXPECTED_NODES.txt`** — the union list. The
+  per-variant lists are the product gate inputs and cannot be satisfied until the product nodes exist;
+  pairing a variant manifest with the stub graph tests a graph the stubs do not start.
+- **`dep_crosscheck.py` cross-checks three statements of the package graph** — the launch tree, the
+  manifests' `exec_depend`s, and the pinned node lists. It says nothing about the container image, the
+  recipe, or whether a node actually runs.
+- **`env_parity.py` compares name sets and kinds between the two launch trees.** It does not check that
+  any name has a *value*, and it does not run anything.
+- **`expected_nodes.py` derives its list by executing the launch definition**, not by observing a live
+  graph; the `publishes=` column is read from source, not observed.
+
+Verified at e84607731405f71ff57a713f0ee109cc851ac06e on 2026-12-03 · linux/amd64 · image
+`sha256:14ec69b28c4ef3efb9af320af97da0d1dffc7ae7d2c9f19f4971d064dd5c88bc` — that SHA is the tree
+every command above was run against: branch `task/204-agents-wave1`, cut from
+`ros2_dev @ e4ece2516ffbb5a8a7c999f1700256947f0d9b0a`, and the diff between the two is markdown
+only, so every instrument above is byte-identical at both. · evidence:
+`team/epic/epic-1-ros2/artifacts/task-204/e846077-developer-agents-verify-2026-12-03.md`
+Re-verified cold from the page text alone at 1c00501982c0871459d106c60fe6a95d1b8c4b7b on 2026-12-03: the gates block — the four gates plus the stub start and its `sleep` — was extracted from this page and run in a fresh container starting at `/`, with no `cd` added by hand: all exit 0, and the four proving lines those commands print matched byte-for-byte in that one transcript. **Not in that pass, and not covered by that sentence:** the product-form start (it needs the build) and the two recorded reds — the manifest-error refusal and the 14-of-15 FAIL — which come from the separate runs named beside their own quoted lines (`raw/06-ready-gate-stubs-e4ece25-dev-204-2026-12-03.log`, `raw/06b-ready-gate-union-refused-and-simulation-pass-e4ece25-dev-204-2026-12-03.log`). **Who ran it: me, this page's author.** The independent pass is QA's — `team/epic/epic-1-ros2/acceptance/task-213/run.md` (session `qa-213`, 2026-12-03) ran the pages' own blocks verbatim at `task/204-agents-wave1 @ e3f4ddb`, in its own scratch copies, and reported 15 non-build command lines all exit 0 and 29 quoted output lines with 0 unmatched. That pass, not mine, is what the non-build claims on these pages rest on: a command verified only by the person who wrote the sentence about it is not verified. QA reproduced both reds independently, and ran the control the page states — the gate with no stub graph reports `VERDICT: FAIL — 0 of 15 nodes present, 0 publisher expectations met (AGAINST STUBS — test instruments, not product nodes)` (`team/epic/epic-1-ros2/acceptance/task-213/logs/Q08-gate-no-stubs.log`) — so the green here is not free. Evidence: `team/epic/epic-1-ros2/artifacts/task-212/1c00501-cold-reader-reverify-2026-12-03.md`.
+

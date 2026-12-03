@@ -4,6 +4,23 @@ Dev-only. Nothing here is installed on a mower, and nothing here is part of the
 production image path — that is `docker/Dockerfile.proxy`, built by Gitea Actions,
 devops scope. Do not "improve" this file into that path or the reverse.
 
+## Which machine the examples below describe
+
+**The build and run examples in this file are `--platform linux/arm64`, and they describe the Pi, not
+the team's working host.** The host most of this project is developed on is native **amd64**, and the
+image every agent page pins (`sha256:14ec69b28c4e…`) is the **amd64** build of this recipe. The
+floating tag `striga-ros2-dev:jazzy` has resolved to the **arm64** build on that host, so pass
+`--platform` on every single invocation and say which architecture your result describes. arm64 is
+verified by a dispatched Gitea Action run by devops, or on the Pi itself — **never by an emulated
+build on the amd64 host**, which is a different measurement wearing the same clothes.
+
+Two consequences for the run section further down: `run.sh` as written starts
+`--platform linux/arm64` and bind-mounts the shared checkout read-write, so on the guarded host it is
+not runnable as-is (board `task-205` carries the fix); and `docker exec` into a container you did not
+start through the guard is denied there — the agent pages drive this image with `docker run --rm` plus
+a bind mount instead. The agent page for this directory, [AGENTS.md](AGENTS.md), describes what the
+current host actually runs.
+
 ## The distro is a build argument — and the current default is Jazzy
 
 **Decision, 2026-12-01 (owner, from the Pi run): `ROS2_DISTRO=jazzy` is the default.
@@ -34,10 +51,11 @@ different noise floor, and it hints the Lyrical base sits further behind the apt
 index at build time. If a future doctor run on Lyrical shows a new error, count it
 against that background before treating it as a signal.
 
-Both bases publish `linux/arm64/v8` on Docker Hub, and this container is built and
-run on **arm64** on purpose: the Pi runner is the only place the production image
-is built, so a dev container that only worked on amd64 would hide arm64 breakage
-until it was expensive.
+Both bases publish `linux/arm64/v8` on Docker Hub, and **on the Pi** this container is built and
+run on **arm64** on purpose: the Pi runner is the only place the production image is built, so a
+dev container that only worked on amd64 would hide arm64 breakage until it was expensive. On the
+amd64 host the same recipe is built for `linux/amd64` — see "Which machine the examples below
+describe" above.
 
 ## Build
 

@@ -1,0 +1,90 @@
+# tools/ — agent guide
+
+The standing check instruments that are not ROS nodes: stdlib-only Python that reads the tree and says
+whether it agrees with itself. What the directory is, for a human: [README.md](README.md).
+
+Run them from the **repository root inside the container — which is `/ws`, and is not where the
+image's shell starts**: the shell begins at `/`, so every block below opens with `cd /ws`. Run from
+`/` and `python3` cannot open the file and exits **2** (`can't open file '//tools/check_manifests.py'`)
+— the same code the instruments use for *"could not ask"*, so a wrong directory looks like a broken
+tool. Note also that these instruments walk **the directory that contains the script**, not your
+working directory (`check_manifests.py:16`), so they never answer about the wrong tree silently.
+The container form is owned by [docker/AGENTS.md](../AGENTS.md) and is not repeated here.
+
+**The exit convention, shared by everything on this page: 0 green · 1 the answer is no · 2 could not
+ask.** A check that examined nothing exits 2, never 0. Every instrument prints how much it examined
+before it prints a verdict; read that number, because a check that examined zero things is an unrun
+test wearing a green coat.
+
+## The instruments this page owns
+
+```bash
+cd /ws                                     # the image's shell starts at /
+python3 -B tools/check_manifests.py
+# exit 0. proving line:
+# manifests examined: 29, invalid: 0
+# transcript: raw/03-gates-e4ece25-dev-204-2026-12-03.log
+# exit 2 when the examined count is zero. Run in a tree that holds no package.xml it prints, verbatim:
+# CHECK ERROR: no package.xml found under /ws — refusing to report a result
+# transcript: raw/12-check-manifests-empty-tree-e4ece25-dev-204-2026-12-03.log
+
+python3 -B tools/package_state.py check
+# exit 0. proving line:
+# CHECK PASS: package-state list matches the tree (29 packages)
+# transcript: raw/03-gates-e4ece25-dev-204-2026-12-03.log
+# exit 1 on drift, and hard-fails on an EXCLUSION CONFLICT: a package the state list calls built
+# while a COLCON_IGNORE marker excludes it.
+
+python3 -B tools/config_census/census.py --expect
+# exit 0. proving line:
+# no drift: every discovered file is pinned live-dr, every migrated file is undiscovered and still parses to its pinned name set, and no name set moved. (4 live-dr / 3 migrated / 0 absent; 134 names pinned, 88 discovered live)
+# transcript: raw/03-gates-e4ece25-dev-204-2026-12-03.log
+
+python3 -B tools/config_census/plain_reads.py --expect
+# exit 0. proving line:
+# no drift: 17 (.cfg, pinned in fixture.py and re-parsed from the tree) + 10 (plain reads) = 27, as pinned; and the whole-fixture state check (7 files examined) is clean.
+# transcript: raw/03-gates-e4ece25-dev-204-2026-12-03.log
+
+python3 -B tools/image_recipe_check.py --dockerfile docker/dev/ros2/Dockerfile --image <ref-or-id>
+# exit 0. proving line:
+#    ASSERTED  every declared package is installed in the image: 14 of 14 found, 0 missing
+# transcript: raw/03-gates-e4ece25-dev-204-2026-12-03.log
+# exit 2 = CANNOT ASK: the recipe parsed to zero packages, or no image was named on a docker host.
+```
+
+Two things about the census pair, because they are the reason both exist: they assert the **same**
+fixture invariant — per-file parameter **name sets** plus a per-file **migration state** — and a
+malformed fixture is refused with **exit 2** by both, so a broken instrument cannot certify the tree.
+**Totals are reported, never asserted**: a total that can only shrink as ports land is a countdown, not
+a regression test. Quoting the pinned total as "the configuration surface" is wrong — the live surface
+is a different number and both are printed.
+
+## What this page does not cover
+
+- **The launch-side instruments are not here and not runnable from here.** `dep_crosscheck.py`,
+  `expected_nodes.py`, `env_parity.py` and `ready_gate.py` live in
+  [`../src/open_mower/launch/tools/`](../src/open_mower/launch/tools/) and are owned by
+  [../src/open_mower/launch/AGENTS.md](../src/open_mower/launch/AGENTS.md). Ownership follows the
+  directory the file lives in; a page claiming all of them is how the same four commands get four
+  owners and start drifting.
+- **`image_recipe_check.py` compares exactly one recipe.** It reads the `--dockerfile` you hand it, and
+  the branch-verification runner hands it `docker/dev/ros2/Dockerfile`. **The production recipe
+  `docker/Dockerfile.proxy` is checked by nothing.** It also asserts only one direction —
+  *declared ⊆ installed* — and reports the reverse with counts, because the base image alone carries
+  hundreds of undeclared packages.
+- **`check_manifests.py` proves manifests parse, not that they are correct**, and
+  `package_state.py check` proves the state list matches the tree, not that the classification is
+  right.
+- **`tools/mqtt_fixture/` is not exercised here.** It checks the outbound MQTT/BSON contract against a
+  broker; nothing in the branch-verification runner runs it.
+- **The runner's ordering is not here.** Which of these run automatically, and in what order, is the
+  root page's: [../AGENTS.md](../AGENTS.md).
+
+Verified at e84607731405f71ff57a713f0ee109cc851ac06e on 2026-12-03 · linux/amd64 · image
+`sha256:14ec69b28c4ef3efb9af320af97da0d1dffc7ae7d2c9f19f4971d064dd5c88bc` — that SHA is the tree
+every command above was run against: branch `task/204-agents-wave1`, cut from
+`ros2_dev @ e4ece2516ffbb5a8a7c999f1700256947f0d9b0a`, and the diff between the two is markdown
+only, so every instrument above is byte-identical at both. · evidence:
+`team/epic/epic-1-ros2/artifacts/task-204/e846077-developer-agents-verify-2026-12-03.md`
+Re-verified cold from the page text alone at 1c00501982c0871459d106c60fe6a95d1b8c4b7b on 2026-12-03: the **five instrument lines in the block above** were extracted from this page and run in a fresh container starting at `/`, with no `cd` added by hand — all exit 0, and the five proving lines those commands print matched byte-for-byte in that one transcript. **The exit-2 line is not in that transcript**: it comes from a separate run in a tree with no `package.xml` (`raw/12-check-manifests-empty-tree-e4ece25-dev-204-2026-12-03.log`), because the cold pass runs against a real tree. **Who ran it: me, this page's author.** The independent pass is QA's — `team/epic/epic-1-ros2/acceptance/task-213/run.md` (session `qa-213`, 2026-12-03) ran the pages' own blocks verbatim at `task/204-agents-wave1 @ e3f4ddb`, in its own scratch copies, and reported 15 non-build command lines all exit 0 and 29 quoted output lines with 0 unmatched. That pass, not mine, is what the non-build claims on these pages rest on: a command verified only by the person who wrote the sentence about it is not verified. Evidence: `team/epic/epic-1-ros2/artifacts/task-212/1c00501-cold-reader-reverify-2026-12-03.md`.
+
