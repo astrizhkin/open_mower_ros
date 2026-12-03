@@ -65,6 +65,25 @@ ENV DEBIAN_FRONTEND=noninteractive
 # hand inside the running container, and the installs died with it.
 # Already in the base, verified by dpkg -l, deliberately NOT added: ament_cmake_gtest
 # (ftc test_depend), tf2_eigen, visualization_msgs, eigen3 headers, boost headers.
+#
+# nav2 planner (task-180, 2026-12-03): the navigation bring-up design (plan §12, task-160)
+# rules planner_server IN (§12.2) and picks NavFn as its plugin (§12.6:
+# `GridBased.plugin: "nav2_navfn_planner/NavfnPlanner"`, the pick and its lineage rationale
+# already written down in-tree at src/lib/ftc_local_planner/test/config/ftc_planner_server.yaml).
+# The current image (id 2112d5d2ea34, built from the task-153 recipe) carries 8 nav2 packages
+# and neither of these two — verified absent by `ros2 pkg list` in a fresh container from that
+# id. So the bring-up task (plan §12.8 step 3) could not run planner_server at all without a
+# manual apt-install, the task-153 failure mode this file exists to prevent.
+#   planner_server (plan §12.2 YES: the two drive-to-pose hops, MowingBehavior first-point +
+#     DockingBehavior approach) -> ros-${ROS2_DISTRO}-nav2-planner
+#   NavFn plugin (plan §12.6 GridBased pick) -> ros-${ROS2_DISTRO}-nav2-navfn-planner
+# Closure measured 2026-12-03 with `apt-get install -s` inside image 2112d5d2ea34 on the amd64
+# index: exactly these 2 packages, 1.3.14-1noble.20261109.090519, zero additional deps — the
+# task-153 closure already satisfies nav2_core/-costmap-2d/-msgs/-util/-common.
+# Deliberately NOT added, per the same §12.2 rulings: bt_navigator, behavior_server,
+# smoother_server, velocity_smoother, map_server, amcl (all ruled NO), and
+# nav2_lifecycle_manager (§12.2 recommends launch_ros' built-in lifecycle handlers:
+# "no new apt package").
 RUN apt-get update && apt-get install --no-install-recommends --yes \
         git \
         libboost-regex-dev \
@@ -76,6 +95,8 @@ RUN apt-get update && apt-get install --no-install-recommends --yes \
         ros-${ROS2_DISTRO}-nav2-costmap-2d \
         ros-${ROS2_DISTRO}-nav2-msgs \
         ros-${ROS2_DISTRO}-nav2-controller \
+        ros-${ROS2_DISTRO}-nav2-planner \
+        ros-${ROS2_DISTRO}-nav2-navfn-planner \
         ros-${ROS2_DISTRO}-ros2doctor \
         ros-${ROS2_DISTRO}-rmw-cyclonedds-cpp \
     && rm -rf /var/lib/apt/lists/*
