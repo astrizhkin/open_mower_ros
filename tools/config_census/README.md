@@ -64,20 +64,49 @@ record (every .cfg in the tree, discovered or not): 7 files, 134 parameters
 pinned states: 4 live-dr, 3 migrated, 0 absent
 ```
 
+**Every figure in this section belongs to a tree, and the tree has to travel with the figure.** The same
+instrument at the two trees this page has to be true on prints two different sets — both runs are
+`python3 -B tools/config_census/census.py --expect`, both **exit 0**, both run 2026-12-03 in a worktree of this
+page's author's own, natively (Python 3.11.2) and in the pinned ROS 2 dev image (Python 3.12.3, `x86_64`), with
+identical output both ways:
+
+```
+ros2_dev @ 4f61083                       4 live-dr / 3 migrated / 0 absent · 134 names pinned, 88 discovered live
+task/193-costmap-layer-port @ c34fb25    3 live-dr / 4 migrated / 0 absent · 134 names pinned, 74 discovered live
+```
+
+The **record** did not move: 134 names across the same 7 files, every name set identical on both trees, `census.py`
+reporting `no drift` at each. What moved is one file's **state** — `RangeSensorLayer.cfg` is `live-dr` on
+`ros2_dev` and `migrated` on the layer branch — so the live surface is 88 on one tree and 74 on the other.
+Neither number is the "right" one; each is what the instrument prints where it was run.
+
+The table below is the state **as `census.py --expect` prints it at `ros2_dev @ 4f61083`**; the rows that read
+differently on `task/193-costmap-layer-port @ c34fb25` say so inside their own cells.
+
 | file | state | names | why that state |
 |---|---|---|---|
 | `src/mower_logic/cfg/MowerLogic.cfg` | `live-dr` | 61 | |
-| `src/lib/navigation_layers/range_sensor_layer/cfg/RangeSensorLayer.cfg` | `live-dr` | 14 | |
+| `src/lib/navigation_layers/range_sensor_layer/cfg/RangeSensorLayer.cfg` | `live-dr` at `ros2_dev @ 4f61083` · `migrated` at `task/193-costmap-layer-port @ c34fb25` | 14 | the **name set is the same on both trees** — 14 names, `no drift` at each. Only the state differs, and `census.py --expect` prints the state of the tree it is run on. The flip is `773ce71` on `task/193-costmap-layer-port` (not an ancestor of `ros2_dev` as of `4f61083`): the codegen block is gone because `dynamic_reconfigure` has no Jazzy release, and the live declarations are that layer's own `declareBounded()` / `declarePlain()` calls |
 | `src/lib/hoverboard-driver/config/Hoverboard.cfg` | `live-dr` | 7 | |
 | `src/lib/navigation_layers/social_navigation_layers/cfg/ProxemicLayer.cfg` | `live-dr` | 6 | |
 | `src/lib/ftc_local_planner/cfg/FTCPlanner.cfg` | `migrated` | 35 | M4.1 / task-37 — re-parented onto `nav2_core::Controller` (`194fa9a`, merged into `ros2_dev` at `c8334c2`); live declarations are `FTCPlanner::declare_parameters()` |
 | `src/mower_simulation/cfg/MowerSimulation.cfg` | `migrated` | 8 | M2.3 — the simulation comms node is not built on this branch (`876b27b`) |
-| `src/lib/navigation_layers/contact_sensor_layer/cfg/ContactSensorLayer.cfg` | `migrated` | 3 | M2.3 — interfaces-only build (`d8ffe36`); the block was REMOVED, not commented out |
+| `src/lib/navigation_layers/contact_sensor_layer/cfg/ContactSensorLayer.cfg` | `migrated` (same on both trees) | 3 | the **fixture's own `port` reason**, rewritten at `b7bb9c5` (merged at `ros2_dev @ 4f61083`) so every clause names the tree it holds on: the codegen block was REMOVED, not commented out (`d8ffe36`), *when* the package still built its interfaces only — at `ros2_dev @ 1c25110` it is interfaces-only and the layer is not loaded on Jazzy; from `773ce71` (on `task/193-costmap-layer-port`) it is a built `nav2_costmap_2d::Layer` plugin, loaded and initialised in that branch's bring-up; `dynamic_reconfigure` has no Jazzy release either way, so the `.cfg` stays in the tree as the record. **This cell used to paraphrase the pre-rewrite sentence — "interfaces-only build (`d8ffe36`); the block was REMOVED, not commented out" — and that sentence is false on the layer branch, where the layer is built and loaded.** The reason is **not** printed by either instrument: `census.py --expect` and `plain_reads.py --expect` print the `state`, never the `port` text, so this sentence reaches a human from [`fixture.py`](fixture.py) — and from the generated [`census.json`](census.json), which carries a copy of it. **The two trees carry different reasons for this row:** at `c34fb25` the fixture still holds the pre-rewrite sentence, because that branch was cut from `ros2_dev @ 1c25110`, before `b7bb9c5`; `773ce71` never touched this entry, so the merge keeps the rewritten one |
 
-**Quoting "134" as the configuration surface is now wrong by construction** — it is the *record*, the sum of
-every `.cfg` the tree still holds, three of which no longer generate a reconfigure server. The live
-`dynamic_reconfigure` surface at this tip is 88 across 4 files, and it will keep shrinking as ports land.
-Quote the state table, not a total.
+**Quoting "134" as the configuration surface is wrong by construction** — it is the *record*, the sum of
+every `.cfg` the tree still holds, three of which no longer generate a reconfigure server at
+`ros2_dev @ 4f61083` and four at `task/193-costmap-layer-port @ c34fb25`. The live `dynamic_reconfigure` surface
+`census.py --expect` prints is **88 across 4 files** on the first tree and **74 across 3 files** on the second,
+and it will keep shrinking as ports land. Quote the state table — and the tree — not a total.
+
+**What the layer branch's own runs do, and do not, prove about those two `migrated` rows.** On
+`task/193-costmap-layer-port @ c34fb25` both plugins are built, loaded and initialised on that branch's bring-up
+graph. **Only the range layer's grid has ever been sampled** — the developer's probe and the reviewer's own re-run
+both read cells in it. **No published grid of the contact layer has been sampled by anyone**: its *presence* is
+proven, its *content* is not. That limit is inherited from the epic's review of that branch
+(`team/epic/epic-1-ros2/reviews/task-193-costmap-layer-port.md` — the team directory, not this repo); nothing this
+page's author ran touched a live graph. A census row saying a parameter **mechanism** migrated is not evidence
+about what a layer writes into a costmap, and this page does not claim it is.
 
 ### How a port uses this
 
@@ -97,7 +126,10 @@ surface — as name sets and states, not as a total. It does not pin the configu
 sit below the floor:
 
 1. **Packages that mix a reconfigure server with plain `nh.param` reads are undercounted.** The two navigation
-   layers have **27** parameters between them, not the **17** their `.cfg` files declare.
+   layers have **27** parameters between them, not the **17** their `.cfg` files declare — measured at
+   `ros2_dev @ 4f61083`, the tree that sentence was written against. The same instrument at
+   `task/193-costmap-layer-port @ c34fb25` prints **23**, where those reads are ROS 2 `declare_parameter` calls
+   rather than `nh.param`. The undercount is the same shape on both trees; the figure is not.
 2. **Packages with no `.cfg` at all are invisible to it:** `mower_msgs`, `xbot_msgs`, `xbot_positioning`,
    `mower_map`, `odrive_base`, `odrive_msgs`, `odrive_node`, `odrive_ros_control`, `xbot_remote`, `mower_utils`,
    `mower_comms`, `mower_map_service`. `xbot_remote` reads **zero** parameters — it creates a private node handle and never reads from
@@ -217,35 +249,75 @@ finding, not a blank.
   namespace at a time (`--node`, or `--offline` with a captured flat map). Pointing it at a whole-graph capture
   without `--cfg` would compare names across servers that are not the same parameter.
 
-## The 27 navigation-layer parameters — now measured, not asserted
+## The navigation-layer parameters outside a `.cfg` — measured, not asserted, and per-tree
 
-The fixture states that the two navigation layers have **27** parameters between them, not the **17** a `.cfg`
-count implies. Until `task-105` that figure was hand-derived and the tool could not check it. It can now:
+The two navigation layers read parameters their `.cfg` files never declared, so a `.cfg` count alone undercounts
+them. **How many, and what the combined per-layer figure is, depends on the tree the tool runs against** — and the
+tool prints it, so nobody has to remember it. Until `task-105` the figure was hand-derived and the tool could not
+check it. It can now:
 
 ```bash
 python3 tools/config_census/plain_reads.py --expect
 ```
 
+What that command prints, copied from its own output, at each of the two trees this page has to be true on. Both
+runs are this page's author's, 2026-12-03, and both exit **0**; native (Python 3.11.2) and the pinned ROS 2 dev
+image (Python 3.12.3, `x86_64`) print the same:
+
 ```
-range_sensor_layer   : 6 plain nh.param reads   + 14 in the .cfg
-contact_sensor_layer : 4 plain nh.param reads   +  3 in the .cfg
-                     17 (.cfg) + 10 (plain reads) = 27 per-layer slots
+ros2_dev @ 4f61083
+  src/lib/navigation_layers/range_sensor_layer/src/range_sensor_layer.cpp
+    reads=6 expected=6
+  src/lib/navigation_layers/contact_sensor_layer/src/contact_sensor_layer.cpp
+    reads=4 expected=4
+  combined per-layer parameter slots: 17 (.cfg) + 10 (plain reads) = 27
+  so: 27 per-layer SLOTS, but 22 distinct NAMES across the two packages
+
+task/193-costmap-layer-port @ c34fb25
+  src/lib/navigation_layers/range_sensor_layer/src/range_sensor_layer.cpp
+    non-.cfg names=4 expected=4   (parameter sites matched in the source: 18)
+  src/lib/navigation_layers/contact_sensor_layer/src/contact_sensor_layer.cpp
+    non-.cfg names=2 expected=2   (parameter sites matched in the source: 5)
+  combined per-layer parameter slots: 17 (.cfg) + 6 (non-.cfg) = 23
+  so: 23 per-layer SLOTS, but 20 distinct NAMES across the two packages
 ```
+
+**The version of this page before this change printed a hand-formatted table here instead of the instrument's own
+lines** — `6 plain nh.param reads` / `4 plain nh.param reads` / `17 (.cfg) + 10 (plain reads) = 27 per-layer
+slots`. That was one tree's figure, dressed up to look like the tool's output, and the layer branch prints a
+different one. **Quote an instrument by copying it, and name the tree you copied it from.**
+
+The two trees are not merely two numbers: the **pattern changed with the port**. On `ros2_dev @ 4f61083` the layers
+still use the ROS 1 `nh.param` spelling, so the tool sees only the non-`.cfg` half — a `.cfg` parameter is reached
+by generated code, not by a call the pattern can see. On the layer branch the port deleted that spelling, the
+pattern grew to ROS 2 `declare_parameter` / `declareBounded()` / `declarePlain()` and a literal-name
+`get_parameter`, and now sees **both** halves at the same call site. The tool says so in its own output there, and
+the figure it **asserts** stays the non-`.cfg` half either way.
 
 **Where the `.cfg` half comes from (task-155):** from [`fixture.py`](fixture.py) — the same pinned name sets
 `census.py` checks — and then re-parsed from the tree, so a rename in a `.cfg` reddens this tool too. Before
 task-155 it came from census **discovery**, which is why the M2.3 port turned this figure into **24** while both
-layer READMEs still quoted 27. The 27 is still asserted, because it is a per-layer **slot** contract those
-READMEs quote; what changed is that it is now derived from one pin instead of a second, derived copy.
+layer READMEs still quoted 27. The combined figure is still asserted — **27 at `ros2_dev @ 4f61083`, 23 at
+`task/193-costmap-layer-port @ c34fb25`** — because it is a per-layer **slot** contract those READMEs quote; what
+changed is that it is now derived from one pin instead of a second, derived copy.
 
-**27 counts per-layer slots, not distinct names.** `ns`, `topics`, `debug_publisher` and `transform_tolerance_` are
-read by **both** layers, and `enabled` is declared in **both** `.cfg` files, so the number of distinct names across
-the two packages is **22**. Quoting 27 as a count of distinct parameters would be wrong, and the tool prints both
-figures so nobody has to remember which is which.
+**The slot figure is not a count of distinct names, on either tree.** At `ros2_dev @ 4f61083` `ns`, `topics`,
+`debug_publisher` and `transform_tolerance_` are read by **both** layers and `enabled` is declared in **both**
+`.cfg` files, so 27 slots are **22** distinct names. At `task/193-costmap-layer-port @ c34fb25` task-193's port
+dropped the two `ns` reads (27 → 25) and `6393ddf` on that same branch deleted the layer-owned debug publisher,
+removing `debug_publisher` from both layers' read sites (25 → 23), so 23 slots are **20** distinct names — and there the tool's own note says its name list is the
+**whole declared surface** of the two layers, not just the non-`.cfg` half, because the ROS 2 declaration sites
+declare both. Quoting either slot figure as a count of distinct parameters would be wrong; the tool prints both
+numbers on every run. **The feature branch has two of its own figures across its own history:** `17 + 8 = 25` with
+21 names at `8c9082a`, `17 + 6 = 23` with 20 names at `c34fb25` — both measured by this page, both exit 0. A
+sentence about "the feature branch's number" needs a commit in it.
 
-**The checker is observed to fail.** Deleting one `nh.param` line from `contact_sensor_layer.cpp` makes it report
-`got 3 expected 4`, `combined got 26 expected 27`, and exit 1. The source was restored and verified byte-identical
-afterwards — **no code in either layer was changed by that task.**
+**The checker is observed to fail — re-run by this page on both trees.** Deleting one read line from
+`contact_sensor_layer.cpp` in a **scratch copy** of each tree: at `ros2_dev @ 4f61083` it reports
+`got 3 expected 4`, `combined got 26 expected 27`, exit **1**; at `task/193-costmap-layer-port @ c34fb25` it
+reports `got 1 expected 2`, `combined got 22 expected 23`, exit **1**. Both sources were then restored and verified
+byte-identical against `git show <tree>:…` with `cmp` — **no code in either layer was changed, in the real tree or
+in any copy that survived this page.**
 
 **What the pattern would miss, and it says so on every run:** `ros::param::get`, `getParam`, `lookupParam`,
 `param<T>`, and `.param()` with a non-literal name. All five counts print as `none present` today; if one appears,
@@ -258,6 +330,10 @@ Scoping the `.cfg` half with a substring filter — `"navigation_layers" in path
 27 looks like a near miss rather than a scope error. The scope is now derived from the package directory of each
 declared target, and the trap is named in the code comment.
 
+**And a second way to be fooled by the same number:** 23 is also what this tool prints **honestly**, at
+`task/193-costmap-layer-port @ c34fb25`. A scope error and a different tree can print the same figure — which is
+exactly why the tree belongs in the sentence.
+
 ## Files
 
 | file | what it is |
@@ -266,4 +342,4 @@ declared target, and the trap is named in the code comment.
 | [`census.py`](census.py) | the generator and the two-pin check. `--expect` exits 0 clean, 1 drift, 2 malformed fixture. Totals are printed, never asserted |
 | [`census.json`](census.json) | the generated fixture: `pinned` (state + port + names per file), `totals_reported` (live vs record), and 134 record entries with name, type, default, min/max, level, description, the `.cfg` it came from and which generator added it |
 | [`check_drift.py`](check_drift.py) | live-vs-fixture diff: missing, extra, type drift, value drift, plus default-vs-set provenance. Reads `parameters` / `total_parameters` from `census.json` |
-| [`plain_reads.py`](plain_reads.py) | counts the parameters the layers read **without** a `.cfg`, and asserts 17 + 10 = 27 — with the `.cfg` half read from `fixture.py`, not re-derived from discovery. Since task-167 it also runs **the same whole-fixture check `census.py --expect` runs** (`census.check()`), so it refuses a malformed fixture with exit 2 instead of reporting name-set drift as if it were a verdict |
+| [`plain_reads.py`](plain_reads.py) | counts the parameters the layers read **outside** a `.cfg`, and asserts the combined per-layer figure **of the tree it is run on** — `17 + 10 = 27` at `ros2_dev @ 4f61083`, `17 + 6 = 23` at `task/193-costmap-layer-port @ c34fb25` — with the `.cfg` half read from `fixture.py`, not re-derived from discovery. Since task-167 it also runs **the same whole-fixture check `census.py --expect` runs** (`census.check()`), so it refuses a malformed fixture with exit 2 instead of reporting name-set drift as if it were a verdict |
