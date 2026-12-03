@@ -19,31 +19,33 @@ is `mower_logic`'s state machine, the map is `mower_map_service`'s, and localisa
 in the control path.
 
 LIFECYCLE. nav2's servers are lifecycle nodes: started and left `unconfigured [1]`, they do
-nothing. They are configured and activated with launch_ros's own event handlers — no new apt
-package (nav2's `lifecycle_manager` would be a second lifecycle manager beside launch_ros,
-plan §12.2). The transition is emitted when the process starts, and activation is emitted
-when the configure transition lands on `inactive`; a failed configure therefore never
-activates. The verdict is read from the node's state and its log, never from the exit code of
-`ros2 lifecycle set`, which prints `Transitioning failed` and exits 0.
+nothing. Each is started with launch_ros's own `autostart=True`, which runs CONFIGURE then
+ACTIVATE through launch_ros's `LifecycleTransition` action — the built-in sequence, so no
+new apt package (nav2's `lifecycle_manager` would be a second lifecycle manager beside
+launch_ros, plan §12.2). The sequence is stated rather than hand-rolled, and that is a
+measured correction, not a style choice: the first version of this file emitted CONFIGURE on
+process start and ACTIVATE from an `OnStateTransition` handler, and the activate request
+reached the server while its own configure transition was still in flight — rcl_lifecycle
+answered "No transition matching 3 found for current state unconfigured" and the server was
+left at `inactive [2]`, action servers created but not serving. `LifecycleTransition` waits
+for each transition to land before sending the next and stops the sequence when one fails,
+which is what the graph wants: a server whose plugin failed to load stays un-activated and
+the log says which plugin. The verdict is read from the node's state and its log, never from
+the exit code of `ros2 lifecycle set`, which prints `Transitioning failed` and exits 0.
 
 THE `odom` QUESTION, answered by measurement rather than by invention. nav2 1.3.14's costmap
 is configured with `global_frame: map` and `robot_base_frame: base_footprint` — the chain
 `xbot_positioning` owns (plan §2c). No `odom` frame is declared anywhere in this file or in
-the parameter files, and the bring-up run in the task record shows the servers reaching
-`active` without one. If a later nav2 version demands `odom`, that is a finding to report,
-not a frame to invent.
+the parameter files, and the bring-up run in the task record shows `planner_server` and its
+`global_costmap` reaching `active [3]`, and a `ComputePathToPose` goal returning SUCCEEDED,
+with only `map` and `base_footprint` on the TF tree. So nav2 does not demand `odom` here. If
+a later version does, that is a finding to report, not a frame to invent.
 """
 import os
 import sys
 
 from launch import LaunchDescription
-from launch.actions import EmitEvent, RegisterEventHandler
-from launch.event_handlers import OnProcessStart
-from launch.events import matches_action
 from launch_ros.actions import LifecycleNode, Node
-from launch_ros.event_handlers import OnStateTransition
-from launch_ros.events.lifecycle import ChangeState
-import lifecycle_msgs.msg
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
@@ -63,28 +65,6 @@ def _urdf_path():
 
 def _params(*names):
     return [os.path.join(PARAMS_DIR, n) for n in names]
-
-
-def _activate(ld, node):
-    """configure on process start, activate when configure lands on inactive.
-
-    The second handler is what makes a failed configure stay failed: it only fires on the
-    `configuring -> inactive` transition, so a server whose plugin failed to load is never
-    activated, and the log says which plugin.
-    """
-    ld.add_action(RegisterEventHandler(
-        event_handler=OnProcessStart(
-            target_action=node,
-            on_start=[EmitEvent(event=ChangeState(
-                lifecycle_node_matcher=matches_action(node),
-                transition_id=lifecycle_msgs.msg.Transition.TRANSITION_CONFIGURE))])))
-    ld.add_action(RegisterEventHandler(
-        event_handler=OnStateTransition(
-            target_lifecycle_node=node,
-            start_state="configuring", goal_state="inactive",
-            entities=[EmitEvent(event=ChangeState(
-                lifecycle_node_matcher=matches_action(node),
-                transition_id=lifecycle_msgs.msg.Transition.TRANSITION_ACTIVATE))])))
 
 
 def generate_launch_description():
@@ -116,24 +96,22 @@ def generate_launch_description():
     #     edit, not a code edit". Pinning them here is what makes that default true.
     controller_server = LifecycleNode(
         package="nav2_controller", executable="controller_server",
-        name="controller_server", namespace="", output="screen",
+        name="controller_server", namespace="", output="screen", autostart=True,
         remappings=[("cmd_vel", "/nav_vel"), ("follow_path", "/follow_path")],
         parameters=_params("nav2_controller_server.yaml", "nav2_local_costmap.yaml",
                            "mower_ftc_local_planner.yaml", "docking_ftc_local_planner.yaml"),
     )
     ld.add_action(controller_server)
-    _activate(ld, controller_server)
 
     # nav2's global-planner host, registered for the two drive-to-pose uses only (§12.2),
     # with the same root-namespace action name for the same reason (§12.3).
     planner_server = LifecycleNode(
         package="nav2_planner", executable="planner_server",
-        name="planner_server", namespace="", output="screen",
+        name="planner_server", namespace="", output="screen", autostart=True,
         remappings=[("compute_path_to_pose", "/compute_path_to_pose")],
         parameters=_params("nav2_planner_server.yaml", "nav2_global_costmap.yaml"),
     )
     ld.add_action(planner_server)
-    _activate(ld, planner_server)
 
     # Standalone ultrasonic occupancy costmap: visualisation/diagnostics only, and still
     # NOT a plugin of the navigation costmaps — the separation the ROS 1 graph had
@@ -144,10 +122,9 @@ def generate_launch_description():
     # topics. Wrapping derived from the running node — see params/nav2_uss_costmap.yaml.
     uss_costmap = LifecycleNode(
         package="nav2_costmap_2d", executable="nav2_costmap_2d",
-        name="uss_costmap", namespace="", output="screen",
+        name="uss_costmap", namespace="", output="screen", autostart=True,
         parameters=_params("nav2_uss_costmap.yaml"),
     )
     ld.add_action(uss_costmap)
-    _activate(ld, uss_costmap)
 
     return ld
