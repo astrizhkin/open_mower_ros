@@ -109,33 +109,49 @@ ament_export_dependencies(
 )
 ament_export_dependencies(rosidl_default_runtime)
 
-# The controller-level harness: a simulated plant + map + TF + odom + a FollowPath client, which drives
-# the plugin inside nav2's released controller_server. It is scaffolding, not product code, and it is the
-# instrument the task's evidence rests on.
-add_executable(ftc_controller_harness test/ftc_controller_harness_node.cpp)
-ament_target_dependencies(ftc_controller_harness
-  geometry_msgs
-  lifecycle_msgs
-  nav2_msgs
-  nav_msgs
-  rclcpp
-  rclcpp_action
-  std_msgs
-  tf2
-  tf2_geometry_msgs
-  tf2_ros
-)
-
-install(
-  TARGETS ftc_controller_harness
-  DESTINATION lib/${PROJECT_NAME}
-)
-install(
-  DIRECTORY test/config
-  DESTINATION share/${PROJECT_NAME}/test
-)
-
+# Everything below BUILD_TESTING is scaffolding: it is built and installed to prove the
+# plugin works, not to run a mower.
+#
+# WHY THE GATE MOVED HERE (task-199; the condition was named by the task-157 review and
+# re-named by the task-181 review §5, and it was live at every tip since). The harness
+# target and both installs sat OUTSIDE this block, so a plain `colcon build` — the same
+# command a production image build runs — compiled a 10.5 MB test executable and shipped it
+# and both test configs into the install space:
+#   install/lib/ftc_local_planner/ftc_controller_harness
+#   install/share/ftc_local_planner/test/config/{ftc_controller_server.yaml,ftc_planner_server.yaml}
+# TEAM.md §7.3.2: scaffolding does not ride into the product install prefix.
+#
+# What this does NOT break: `colcon build` leaves BUILD_TESTING ON, so the standing harness
+# (test/run_harness.sh, which runs the *installed* binary against the *installed* configs)
+# and the two gtests are unchanged for every dev, review and QA run. Only a build that asks
+# for `-DBUILD_TESTING=OFF` — the production shape — loses them, which is the point.
 if(BUILD_TESTING)
+  # The controller-level harness: a simulated plant + map + TF + odom + a FollowPath client, which drives
+  # the plugin inside nav2's released controller_server. It is scaffolding, not product code, and it is the
+  # instrument the task's evidence rests on.
+  add_executable(ftc_controller_harness test/ftc_controller_harness_node.cpp)
+  ament_target_dependencies(ftc_controller_harness
+    geometry_msgs
+    lifecycle_msgs
+    nav2_msgs
+    nav_msgs
+    rclcpp
+    rclcpp_action
+    std_msgs
+    tf2
+    tf2_geometry_msgs
+    tf2_ros
+  )
+
+  install(
+    TARGETS ftc_controller_harness
+    DESTINATION lib/${PROJECT_NAME}
+  )
+  install(
+    DIRECTORY test/config
+    DESTINATION share/${PROJECT_NAME}/test
+  )
+
   find_package(ament_cmake_gtest REQUIRED)
 
   # The goal checker's semantics, including the case where the stock nav2 checker and the FTC checker
