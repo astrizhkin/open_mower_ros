@@ -30,9 +30,24 @@ WHERE THE .cfg HALF COMES FROM (task-155, plan §11.7)
     authoritative. Now the record half is fixture-driven and the names are checked
     against the pin, so ONE planted rename in a .cfg takes BOTH instruments red.
 
+WHAT THIS INSTRUMENT ASSERTS (task-167, closing the asymmetry QA found in task-163 §3)
+    It used to PRINT the migration state (`state=migrated record only (no codegen block)`)
+    and never assert it. So the realistic port mistake - delete a
+    `generate_dynamic_reconfigure_options()` block and forget to flip the fixture state -
+    took `census.py --expect` red (exit 1) while THIS tool exited 0, and both navigation
+    layer READMEs pointed a human at this tool. That is the pair being weaker in practice
+    than "both instruments go red" reads as.
+    Now `--expect` runs `census.check()` - the SAME function `census.py --expect` runs -
+    and asserts its result: discovered set == the `live-dr` set in both directions, every
+    `live-dr`/`migrated` file still on disk and parsing to its pinned name set, and the
+    fixture well-formed. One implementation over one fixture, deliberately: two copies of
+    "assert the state" drift apart the way two copies of the numbers did.
+    Exit split, identical to census.py and the sibling gates: **0 pass · 1 the answer is
+    no · 2 could not ask** (a malformed fixture asserts nothing, so it cannot certify).
+
 Usage:
     python3 plain_reads.py            # the table
-    python3 plain_reads.py --expect   # exit 1 if the tree moved off the pinned counts
+    python3 plain_reads.py --expect   # exit 0 clean · 1 drift · 2 malformed fixture
     python3 plain_reads.py --json OUT
 """
 
@@ -120,37 +135,28 @@ def cfg_scope():
     return [f for f in fixture.files() if f.split("/")[3] in pkgs]
 
 
-def cfg_record():
-    """The .cfg half: the fixture's pin, verified against the tree.
+def cfg_parsed():
+    """The .cfg half of the combined figure: the fixture's in-scope files, parsed.
 
-    Returns ({relpath: [params]}, [drift strings]). The file is PARSED from the tree -
-    not merely read out of the pin - because that is what lets a rename inside a .cfg
-    take this instrument red as well as census.py. A `migrated` file is censused here
-    exactly like a `live-dr` one: the record does not care whether a codegen block names
-    it. An `absent` file must not be in the tree.
+    Scope is `cfg_scope()` - see the substring-trap note there.
+
+    This function no longer collects drift strings (task-167): the state and name-set
+    assertions belong to `census.check()`, which `main()` runs over the WHOLE fixture,
+    and it reports them with the exact names on each side. Keeping a second, narrower
+    copy here produced the same finding twice in two wordings and gave the next reader
+    two places to change. What stays here is the parse, because the combined figure
+    needs the parameters, not just the verdict.
     """
     root = repo_root()
-    parsed, drift = {}, []
+    parsed = {}
     for rel in cfg_scope():
-        st = fixture.state(rel)
-        if st == fixture.ABSENT:
-            if os.path.isfile(os.path.join(root, rel)):
-                drift.append("%s: pinned absent but the file IS in the tree" % rel)
+        if fixture.state(rel) == fixture.ABSENT:
             continue
         path = os.path.join(root, rel)
         if not os.path.isfile(path):
-            drift.append("%s: pinned %s but the file is not in the tree" % (rel, st))
-            continue
-        ps = census.parse_cfg(path, relpath=rel)
-        parsed[rel] = ps
-        got, exp = {p["name"] for p in ps}, set(fixture.names(rel))
-        if got != exp:
-            drift.append("%s: name set moved (pinned %d, tree %d)" % (rel, len(exp), len(got)))
-            if exp - got:
-                drift.append("  pinned but not in the tree: %s" % ", ".join(sorted(exp - got)))
-            if got - exp:
-                drift.append("  in the tree but not pinned: %s" % ", ".join(sorted(got - exp)))
-    return parsed, drift
+            continue          # the shared check reports the missing file; no figure to add
+        parsed[rel] = census.parse_cfg(path, relpath=rel)
+    return parsed
 
 
 def main():
@@ -159,8 +165,15 @@ def main():
     ap.add_argument("--json", metavar="OUT")
     args = ap.parse_args()
 
+    root = repo_root()
+    # The whole-fixture assertion, run by the SAME function `census.py --expect` runs
+    # (task-167). rows = fixture list UNION discovered files, so a discovered file with
+    # no pin and a pinned file the tree no longer holds both get examined here too.
+    rows, _totals, fixture_drift, fixture_problems, _parsed = census.check(root)
+    discovered = {r["file"] for r in rows if r["discovered"]}
+
     data = scan()
-    cfg, cfg_drift = cfg_record()
+    cfg = cfg_parsed()
     print("plain nh.param() reads in the two navigation layers (no .cfg involved):")
     total = 0
     drift = []
@@ -181,11 +194,17 @@ def main():
     cfg_total = sum(len(ps) for ps in cfg.values())
     print("\n.cfg parameters for the same two packages (pinned in fixture.py, parsed "
           "from the tree, name sets checked): %d" % cfg_total)
-    discovered = set(census.discover_cfg_files(repo_root()))
     for f, ps in sorted(cfg.items()):
         print("  %-70s %d  state=%s  %s"
               % (f, len(ps), fixture.state(f),
                  "discovered" if f in discovered else "record only (no codegen block)"))
+    # Printed AND asserted. Before task-167 this line existed only as a print, which is
+    # how the tool stayed green on a port that deleted a codegen block and left the pin
+    # at live-dr - the mistake the fixture was rebuilt to catch.
+    print("fixture state vs discovery: %d files examined (fixture list + discovered), "
+          "%d drift, fixture well-formed: %s  - the same check census.py --expect runs"
+          % (len(rows), len(fixture_drift),
+             "yes" if not fixture_problems else "NO (it asserts nothing)"))
     print("\ncombined per-layer parameter slots: %d (.cfg) + %d (plain reads) = %d"
           % (cfg_total, total, cfg_total + total))
     unique = sorted({r["name"] for d in data.values() for r in d["reads"]})
@@ -200,17 +219,28 @@ def main():
           % (sorted(cfg_names & {r["name"] for d in data.values() for r in d["reads"]}) or "none"))
 
     if args.expect:
-        if drift or cfg_drift or total != EXPECTED_TOTAL or cfg_total + total != 27:
+        if fixture_problems:
+            print("\n%s" % census.MALFORMED_HEADER)
+            for p in fixture_problems:
+                print("  %s" % p)
+            print("\nexit 2 = could not ask: a pin that asserts nothing cannot certify "
+                  "the tree. Fix the pin before reading any verdict.")
+            return 2
+        if (drift or fixture_drift or total != EXPECTED_TOTAL
+                or cfg_total + total != 27):
             print("\nDRIFT:")
             for t, got, exp in drift:
                 print("  %-70s got %s expected %s" % (t, got, exp))
-            for d in cfg_drift:
+            for d in fixture_drift:
                 print("  %s" % d)
             print("  plain total got %d expected %d; combined got %d expected 27"
                   % (total, EXPECTED_TOTAL, cfg_total + total))
+            print("\n%s" % census.REMEDY)
             return 1
-        print("\nno drift: 17 (.cfg, pinned in fixture.py and re-parsed from the tree) + "
-              "10 (plain reads) = 27, as pinned.")
+        print("\nno drift: %d (.cfg, pinned in fixture.py and re-parsed from the tree) + "
+              "%d (plain reads) = %d, as pinned; and the whole-fixture state check "
+              "(%d files examined) is clean."
+              % (cfg_total, total, cfg_total + total, len(rows)))
         return 0
 
     if args.json:
@@ -218,7 +248,10 @@ def main():
                    "cfg_counts": {f: len(ps) for f, ps in cfg.items()},
                    "cfg_states": {f: fixture.state(f) for f in cfg},
                    "combined_per_layer_slots": cfg_total + total,
-                   "unique_plain_read_names": unique},
+                   "unique_plain_read_names": unique,
+                   "fixture_files_examined": len(rows),
+                   "fixture_state_drift": len(fixture_drift),
+                   "fixture_well_formed": not fixture_problems},
                   open(args.json, "w"), indent=2, sort_keys=True)
         print("\nwrote %s" % args.json)
     return 0

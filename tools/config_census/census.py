@@ -56,6 +56,15 @@ import fixture  # noqa: E402  the single source of truth: name sets + per-file s
 
 TYPES = ("bool_t", "int_t", "double_t", "str_t")
 
+# Shared with plain_reads.py so the two consumers of this fixture say the same thing in
+# the same words (task-167). Two copies of a remedy string drift the way two copies of
+# the numbers did.
+MALFORMED_HEADER = "FIXTURE IS MALFORMED (it cannot certify anything while it is):"
+REMEDY = ("state + name sets are the assertion. If a port removed a codegen block, flip "
+          "that file's state to migrated in fixture.py in the SAME commit and name the "
+          "port. If a parameter name really moved, the name set moves with it - and say "
+          "why.")
+
 # Packages that have no .cfg at all and are therefore INVISIBLE to this census.
 # Recorded here so the fixture states its own floor rather than implying coverage.
 NO_CFG_PACKAGES = [
@@ -249,13 +258,23 @@ def check(root):
                 why.append("pinned %s but the file is not in the tree" % st)
             if st == fixture.ABSENT and on_disk:
                 why.append("pinned absent but the file IS in the tree")
+            # Wording rule (task-167, review minor 2): state the OBSERVED condition and
+            # both candidate causes. The old clauses guessed one cause each, and the
+            # guess was wrong in both directions - a premature state flip is not a
+            # re-added block, and running this fixture against a pre-port ref is not a
+            # removed block. A message that names the wrong cause sends the next role to
+            # fix the wrong file.
             if st == fixture.LIVE_DR and rel not in discovered:
                 why.append("pinned live-dr but no generate_dynamic_reconfigure_options() "
-                           "block names it - a port removed the block without flipping "
-                           "the state in fixture.py")
+                           "block names it - the pin says live, the tree says not "
+                           "discovered. Either a port removed the block without flipping "
+                           "the state in fixture.py, or this fixture is being run against "
+                           "a ref where the block was never there")
             if st != fixture.LIVE_DR and rel in discovered:
                 why.append("pinned %s but a generate_dynamic_reconfigure_options() block "
-                           "names it again - the codegen block was re-added" % st)
+                           "names it - the pin says not live, the tree says discovered. "
+                           "Either the block was re-added, or the state was flipped "
+                           "ahead of the port that removes it" % st)
             if on_disk and st != fixture.ABSENT and got != exp:
                 miss, extra = sorted(exp - got), sorted(got - exp)
                 why.append("name set moved: pinned %d, tree %d" % (len(exp), len(got)))
@@ -347,18 +366,17 @@ def main():
 
     if args.expect:
         if problems:
-            print("\nFIXTURE IS MALFORMED (it cannot certify anything while it is):")
+            print("\n%s" % MALFORMED_HEADER)
             for p in problems:
                 print("  %s" % p)
+            print("\nexit 2 = could not ask: a pin that asserts nothing cannot certify "
+                  "the tree. Fix the pin before reading any verdict.")
             return 2
         if drift:
             print("\nDRIFT (%d):" % len(drift))
             for d in drift:
                 print("  %s" % d)
-            print("\nstate + name sets are the assertion. If a port removed a codegen "
-                  "block, flip that file's state to migrated in fixture.py in the SAME "
-                  "commit and name the port. If a parameter name really moved, the "
-                  "name set moves with it - and say why.")
+            print("\n%s" % REMEDY)
             return 1
         print("\nno drift: every discovered file is pinned live-dr, every migrated file "
               "is undiscovered and still parses to its pinned name set, and no name set "
