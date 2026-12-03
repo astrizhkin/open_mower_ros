@@ -123,9 +123,15 @@ FILES = {
     "src/lib/navigation_layers/contact_sensor_layer/cfg/ContactSensorLayer.cfg": {
         "state": MIGRATED,
         "port": (
-            "M2.3 - contact_sensor_layer builds its interfaces only on this branch "
-            "(d8ffe36). The block was REMOVED, not commented out; the layer is not "
-            "loaded on Jazzy."
+            "M2.3 - the codegen block was REMOVED, not commented out (d8ffe36), "
+            "when contact_sensor_layer still built its interfaces only. Each clause "
+            "names its tree: at ros2_dev @ 1c25110 the package is interfaces-only "
+            "and the layer is not loaded on Jazzy; from 773ce71 (task-193, on "
+            "task/193-costmap-layer-port) it is a built nav2_costmap_2d::Layer "
+            "plugin, loaded and initialised in that branch's bring-up, and the three "
+            "names below are declared by ContactSensorLayer::onInitialize() instead. "
+            "dynamic_reconfigure has no Jazzy release either way, so the .cfg stays "
+            "in the tree as the record."
         ),
         "names": [
             "enabled", "obstacle_forward_offset", "obstacle_radius",
