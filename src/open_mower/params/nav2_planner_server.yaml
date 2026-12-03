@@ -45,11 +45,52 @@ planner_server:
     # explicit name= attribute; that difference is the trap.
     GridBased.plugin: "nav2_navfn_planner::NavfnPlanner"
 
-    # 5.0, not 5. NavFn declares tolerance as a DOUBLE; ROS 2 static typing refuses an
-    # integer where a double is declared ("Invalid parameter type" at configure). The
-    # shipped file wrote `5` — devops measured it in task-185 as defect 2. Value unchanged,
-    # type corrected.
-    GridBased.tolerance: 5.0
+    # TOLERANCE — 0.5. The provenance is nav2's own default, measured on this host; the
+    # 5.0 that stood here had none, and that is how a planner that cannot plan returned a
+    # success (task-181 review, blocker B1).
+    #
+    # WHAT THE PARAMETER ACTUALLY BUYS. In nav2 1.3.14's NavFn plugin, `tolerance` is the
+    # radius inside which the plugin may substitute a DIFFERENT arrival point when the
+    # requested goal cell carries no potential: `NavfnPlanner::makePlan()`
+    # (nav2_navfn_planner/src/navfn_planner.cpp) checks the potential at the goal cell and,
+    # if it is POT_HIGH, scans a square of ±tolerance around the goal one costmap cell at a
+    # time and takes the nearest cell that has one. It is a licence to arrive somewhere
+    # else — which is exactly the thing that turns a failed plan into a passing test.
+    #
+    # WHERE 0.5 COMES FROM — the instrument, not the number. nav2 declares it at configure:
+    #   declare_parameter_if_not_declared(node, name + ".tolerance",
+    #     rclcpp::ParameterValue(0.5));            // navfn_planner.cpp, configure()
+    # Re-measured here rather than inherited from the review, because a number that passes
+    # through several roles is a suspect number: with the line below deleted from the
+    # installed file, `ros2 param get /planner_server GridBased.tolerance` on the running
+    # node answers `Double value is: 0.5` (task-199, 2026-12-03,
+    # artifacts/task-199/raw/planner-final-*.log).
+    #
+    # WHY NOT A PRODUCT-DERIVED NUMBER. There is no ROS 1 ancestor to transcribe — the
+    # string `tolerance` appears in no ROS 1 product parameter file (grep over the deleted
+    # move_base_flex.yaml, global_planner_params.yaml and the costmap params: zero hits),
+    # and the product's own arrival geometry does not own this value: arrival is decided by
+    # FTCGoalChecker, which reports no geometric tolerance at all (it answers "not reached"
+    # until the FTC controller says FINISHED), and the 0.088 m cross-track p95 is a
+    # controller figure, not a planner one. Inventing a product-shaped number here would be
+    # the 5.0 mistake wearing a better hat. 0.5 is nav2's default, ~1.7× the costmap's
+    # robot_radius (0.3, costmap_common_params.yaml:5) and ~6× that p95; the value the
+    # product actually wants is an M4.1 question, because M4.1 is the first run that sees a
+    # real path end to end.
+    #
+    # WHY THE 5.0 IS GONE, WITH THE MEASUREMENT. Same graph, same map, one variable
+    # (task-199, 2026-12-03, artifacts/task-199/raw/planner-ab-*.log): at 5.0 a goal at
+    # (3.00, 3.00) came back SUCCEEDED with **2 poses, both at (0.000, 0.000), path length
+    # 0.000 m**, and the planner printed 14 025 `worldToMap failed` ERROR lines across the
+    # five goals scanned at that value (≈2 800 per goal — the scan box is ±tolerance, so
+    # the count depends on where the goal sits against the costmap edge); at 0.5 the same
+    # goal comes back ABORTED, error_code 208 NO_VALID_PATH, 0 poses, 0 error lines. The
+    # 5.0 was buying a two-pose path that never left the origin.
+    #
+    # The type note devops left in task-185 still stands and is why the value is written
+    # with a decimal point: NavFn declares tolerance as a DOUBLE, and ROS 2 static typing
+    # refuses an integer where a double is declared ("Invalid parameter type" at configure).
+    GridBased.tolerance: 0.5
     GridBased.use_astar: false
     GridBased.allow_unknown: false
 
