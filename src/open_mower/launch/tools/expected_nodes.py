@@ -27,6 +27,14 @@ NS_RE = re.compile(r"namespace=\"([^\"]+)\"")
 # Designated publishers, read from the ROS 1 sources on 2026-12-02 (not observed on a live
 # graph — the ROS 2 nodes do not exist yet). The gate refuses when one of these topics has
 # no publisher, or has one under a different node name.
+#
+# The two nav2 rows are a different kind of evidence and say so: they were OBSERVED on the
+# live ROS 2 graph in task-181's bring-up (`ros2 node info` on the running nodes), not read
+# out of a ROS 1 source. `controller_server` publishes /nav_vel because the launch remaps
+# cmd_vel to it (the product's name, twist_mux owning /cmd_vel); `planner_server` publishes
+# /plan once it is active. `uss_costmap` has no row on purpose: it never reaches active on
+# this branch (its layer plugin is not built), so a publisher expectation for it would be a
+# claim the graph cannot meet — the honest row is the one that says nothing.
 PUBLISHES = {
     "mower_comms": "/mower/measured_vel",
     "xbot_driver_gps": "/xbot_driver_gps/xb_pose",
@@ -35,7 +43,8 @@ PUBLISHES = {
     "mower_logic": "/mower_logic/current_state",
     "xbot_monitoring": "/xbot_monitoring/robot_state",
     "xbot_remote": "/joy_vel",
-    "move_base_flex": "/nav_vel",
+    "controller_server": "/nav_vel",
+    "planner_server": "/plan",
 }
 
 
