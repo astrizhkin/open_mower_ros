@@ -1,10 +1,15 @@
 # task-37 / M4.1 — the global-planner substitution, and the pick.
 #
-# WHY THIS FILE EXISTS. The product's registered global planner is `global_planner/GlobalPlanner`
-# (open_mower/params/move_base_flex.yaml). `ros-jazzy-global-planner` is ABSENT from the Jazzy amd64
-# index — measured in the task's census, and plan §11.0 names it as belonging to the same dead ROS 1
-# navigation closure as mbf_costmap_*. So the global planner has to be substituted, and the substitution
-# is a decision that has to be written down where someone can disagree with it.
+# WHY THIS FILE EXISTS. The product's registered global planner was
+# `global_planner/GlobalPlanner` (open_mower/params/move_base_flex.yaml:2-3). That file is
+# deleted on this branch by task-181 (plan §12.6, folding task-156: the registration named a
+# planner that cannot be loaded here), and the product's own pick now lives in
+# open_mower/params/nav2_planner_server.yaml — same decision, one place. This copy stays as
+# the task-37 harness's own config, so the harness keeps a config it can be run with.
+# `ros-jazzy-global-planner` is ABSENT from the Jazzy amd64 index — measured in the task's
+# census, and plan §11.0 names it as belonging to the same dead ROS 1 navigation closure as
+# mbf_costmap_*. So the global planner has to be substituted, and the substitution is a
+# decision that has to be written down where someone can disagree with it.
 #
 # THE PICK: NavFn (ros-jazzy-nav2-navfn-planner 1.3.14-1noble.20261109.090519).
 #
@@ -26,30 +31,62 @@
 # because the coverage planner (slic3r_coverage_planner) and mower_logic are not ported on this branch.
 # So the NavFn pick is recorded and configured here, but the claim "NavFn produces the paths the product
 # used to get" is NOT proven by task-37 — it belongs to the M4.1 comparison run.
+#
+# THREE CORRECTIONS, task-181 (2026-12-03). This file was shipped broken and devops measured
+# the breakage in task-185 rather than fixing it — product config is not devops scope. The
+# three defects, each re-derived against the tree rather than copied from the artifact:
+#   1. `GridBased.plugin` was `nav2_navfn_planner/NavfnPlanner`. The deb's manifest
+#      (/opt/ros/jazzy/share/nav2_navfn_planner/global_planner_plugin.xml) declares
+#      <class type="nav2_navfn_planner::NavfnPlanner"> with NO name= attribute, so the `::`
+#      form is the only lookup name. The slash form fails at configure and the server stays
+#      unconfigured [1]. The slash form works for FTC only because ftc_plugins.xml writes an
+#      explicit name= — that difference is what made the wrong form look plausible.
+#   2. `GridBased.tolerance: 5` — NavFn declares a double; ROS 2 static typing refuses an
+#      integer where a double is declared. Value unchanged, type corrected.
+#   3. The costmap block was nested under `planner_server.ros__parameters`, so nothing read
+#      it: the costmap came up with nav2's DEFAULT plugin set and robot_base_frame=base_link.
+#      The costmap is a separate lifecycle node (/global_costmap/global_costmap), so its
+#      parameters are a top-level key — the lesson already written in
+#      ftc_controller_server.yaml:98-103, which this file did not follow. Overriding the
+#      plugin list also requires a `.plugin` per entry, and the map topic must be absolute
+#      (ftc_controller_server.yaml:117-127).
 
 planner_server:
   ros__parameters:
     use_sim_time: false
     planner_plugins: ["GridBased"]
-    GridBased.plugin: "nav2_navfn_planner/NavfnPlanner"
-    GridBased.tolerance: 5
+    GridBased.plugin: "nav2_navfn_planner::NavfnPlanner"
+    GridBased.tolerance: 5.0
     GridBased.use_astar: false
     GridBased.allow_unknown: false
 
-    global_costmap:
-      global_costmap:
-        ros__parameters:
-          global_frame: map
-          robot_base_frame: base_footprint
-          rolling_window: false
-          width: 8
-          height: 8
-          resolution: 0.1
-          update_frequency: 1.0
-          publish_frequency: 0.5
-          transform_tolerance: 0.5
-          plugins: ["static_layer", "inflation_layer"]
-          static_layer:
-            map_topic: map
-          inflation_layer:
-            inflation_radius: 0.3
+# Top-level key, NOT nested under planner_server: the costmap is a separate lifecycle node
+# (/global_costmap/global_costmap), constructed by planner_server as
+# Costmap2DROS(name, "/", name). Nested under the server it is simply not read.
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      global_frame: map
+      robot_base_frame: base_footprint
+      rolling_window: false
+      width: 8
+      height: 8
+      resolution: 0.1
+      update_frequency: 1.0
+      publish_frequency: 0.5
+      transform_tolerance: 0.5
+      plugins: ["static_layer", "inflation_layer"]
+      # nav2 only fills in the default plugin type when `plugins` still equals its own
+      # default list. Once the list is overridden, every entry needs its own `.plugin`, or
+      # Costmap2DROS dies with "Can not get 'plugin' param value for static_layer".
+      static_layer.plugin: "nav2_costmap_2d::StaticLayer"
+      static_layer:
+        # Absolute: this node is /global_costmap/global_costmap, so a relative `map` would
+        # resolve to /global_costmap/map — and the symptom is a static layer that never
+        # becomes current, not a subscription error.
+        map_topic: /map
+        subscribe_to_updates: false
+        track_unknown_space: false
+      inflation_layer.plugin: "nav2_costmap_2d::InflationLayer"
+      inflation_layer:
+        inflation_radius: 0.3
