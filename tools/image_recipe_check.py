@@ -350,8 +350,12 @@ def main():
     for prefix in family_prefixes(declared):
         fam_declared = [n for n in declared if n == prefix or n.startswith(prefix + "-")]
         fam_extra = [n for n in extra if n.startswith(prefix + "-")]
+        # Count what is actually installed in the family, not what the recipe claims: a
+        # declared-but-missing package is not installed, and adding it here reported the
+        # planted run as "installed 11" when the image holds 10.
+        fam_installed = len([n for n in fam_declared if n in installed_set]) + len(fam_extra)
         print("     family %s-: declared %d, installed %d, undeclared %d"
-              % (prefix, len(fam_declared), len(fam_declared) + len(fam_extra), len(fam_extra)))
+              % (prefix, len(fam_declared), fam_installed, len(fam_extra)))
         for name in fam_extra[:FAMILY_DETAIL_CAP]:
             print("         undeclared: %s" % name)
         if len(fam_extra) > FAMILY_DETAIL_CAP:
