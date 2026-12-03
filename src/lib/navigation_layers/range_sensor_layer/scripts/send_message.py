@@ -1,18 +1,34 @@
-import rospy
+#!/usr/bin/env python3
+"""Manual aid: publish one sensor_msgs/msg/Range every 5 s on /sonar.
+
+The ROS 1 original is kept in the branch history; this is the rclpy form, with the
+topic name and the message contents unchanged. It is a poke-the-layer aid, not a
+product node: the product's US readings come from the US driver on /mower/uss.
+"""
+import rclpy
+from rclpy.node import Node
 from sensor_msgs.msg import Range
 
-rospy.init_node('sender')
-r = Range()
 
-r.header.frame_id = '/base_laser_link'
-r.field_of_view = 25*3.14/180
-r.max_range = 100
-r.range = 1
+def main():
+    rclpy.init()
+    node = Node('range_sensor_layer_sender')
+    pub = node.create_publisher(Range, '/sonar', 10)
 
-pub = rospy.Publisher('/sonar', Range)
+    msg = Range()
+    msg.header.frame_id = 'base_link'
+    msg.field_of_view = 25 * 3.141592653589793 / 180.0
+    msg.min_range = 0.05
+    msg.max_range = 100.0
+    msg.radiation_type = Range.ULTRASONIC
+    msg.range = 1.0
 
-while not rospy.is_shutdown():
-    r.header.stamp = rospy.Time.now()
-    pub.publish(r)
+    while rclpy.ok():
+        msg.header.stamp = node.get_clock().now().to_msg()
+        pub.publish(msg)
+        node.get_logger().info('published range %.2f m' % msg.range)
+        rclpy.spin_once(node, timeout_sec=5.0)
 
-    rospy.sleep(5)
+
+if __name__ == '__main__':
+    main()

@@ -1,5 +1,21 @@
-<library path="lib/librange_sensor_layer">
-  <class type="range_sensor_layer::RangeSensorLayer" base_class_type="costmap_2d::Layer">
-    <description>A range-sensor (sonar, IR) based obstacle layer for costmap_2d</description>
-  </class>
-</library>
+<class_libraries>
+  <!--
+    base_class_type is nav2_costmap_2d::Layer, NOT the ROS 1 costmap_2d::Layer the ROS 1
+    manifest declared. That is the trap this line defuses: the package built on the ROS 1
+    line, but a plugin XML naming the ROS 1 base is invisible to nav2's loader, so the
+    costmap activation died with
+    `the class range_sensor_layer::RangeSensorLayer with base class type
+     nav2_costmap_2d::Layer does not exist`
+    (measured at task/181-nav2-bringup @ 6af20c3; plan §11.4's correction).
+
+    path is the bare target name: pluginlib resolves it to librange_sensor_layer.so in
+    this package's lib directory, the same spelling nav2's own `layers` library and
+    ftc_local_planner's `ftc_nav2_plugins` use. The ROS 1 spelling `lib/librange_sensor_layer`
+    is a catkin install-path artifact and is not what ament installs.
+  -->
+  <library path="range_sensor_layer">
+    <class type="range_sensor_layer::RangeSensorLayer" base_class_type="nav2_costmap_2d::Layer">
+      <description>A range-sensor (sonar, IR) based obstacle layer for nav2_costmap_2d — the fork's model: two gamma profiles, thickness floor and band offset, world-lattice decay, and a NO_INFORMATION guard in update_cell.</description>
+    </class>
+  </library>
+</class_libraries>

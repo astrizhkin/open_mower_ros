@@ -1,133 +1,283 @@
 // Copyright 2018 David V. Lu!!
+//
+// ROS 2 / nav2 1.3.14 port of the fork's range sensor layer (task-193, plan §12.6
+// proposal f). The sensor model and every field-incident fix in it are carried over
+// unchanged from the ROS 1 source; what changed is the host it plugs into:
+//
+//   costmap_2d::CostmapLayer            -> nav2_costmap_2d::CostmapLayer
+//   dynamic_reconfigure server + .cfg   -> declareParameter + node->get_parameter (§4b)
+//   ros::NodeHandle / ros::Time         -> the Layer base's node_ / clock_ / logger_
+//   sensor_msgs/Range                   -> sensor_msgs::msg::Range
+//   PLUGINLIB base costmap_2d::Layer    -> nav2_costmap_2d::Layer
+//
+// The last line is the one that made this package unloadable before the port: the
+// in-tree costmap_plugins.xml declared base_class_type="costmap_2d::Layer", so nav2's
+// class loader never saw the class even if the package built (plan §11.4's correction,
+// measured at task/181 @ 6af20c3 as `the class … with base class type
+// nav2_costmap_2d::Layer does not exist`). There is no compatibility shim and no
+// preprocessor conditional here: this branch is ROS 2 only (TEAM.md §7.1.1).
+
 #include <range_sensor_layer/range_sensor_layer.h>
-#include <boost/algorithm/string.hpp>
-#include <geometry_msgs/PointStamped.h>
-#include <pluginlib/class_list_macros.h>
-#include <angles/angles.h>
+
 #include <algorithm>
 #include <cmath>
-#include <list>
 #include <limits>
+#include <list>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
-PLUGINLIB_EXPORT_CLASS(range_sensor_layer::RangeSensorLayer, costmap_2d::Layer)
+#include <angles/angles.h>
+#include <geometry_msgs/msg/point_stamped.hpp>
+#include <pluginlib/class_list_macros.hpp>
 
-using costmap_2d::NO_INFORMATION;
+PLUGINLIB_EXPORT_CLASS(range_sensor_layer::RangeSensorLayer, nav2_costmap_2d::Layer)
+
+using nav2_costmap_2d::NO_INFORMATION;
 
 namespace range_sensor_layer
 {
 
-RangeSensorLayer::RangeSensorLayer() {}
+RangeSensorLayer::RangeSensorLayer() = default;
 
-RangeSensorLayer::~RangeSensorLayer() {
-  if (publisher_ != NULL) {
-    delete publisher_;
-  }
+RangeSensorLayer::~RangeSensorLayer() = default;
 
-  delete dsrv_;
+bool RangeSensorLayer::isClearable()
+{
+  return true;
 }
 
 void RangeSensorLayer::onInitialize()
 {
-  ros::NodeHandle nh("~/" + name_);
+  auto node = node_.lock();
+  if (!node) {
+    throw std::runtime_error{"Failed to lock node"};
+  }
+
   current_ = true;
   was_reset_ = false;
   buffered_readings_ = 0;
-  last_reading_time_ = ros::Time::now();
+  last_reading_time_ = clock_->now();
   default_value_ = to_cost(0.5);
 
   matchSize();
   resetRange();
 
-  // Default topic names list contains a single topic: /sonar
-  // We use the XmlRpcValue constructor that takes a XML string and reading start offset
-  const char* xml = "<value><array><data><value>/sonar</value></data></array></value>";
-  int zero_offset = 0;
-  std::string topics_ns;
-  XmlRpc::XmlRpcValue topic_names(xml, &zero_offset);
+  // Every parameter below is the successor of a ROS 1 parameter with the SAME NAME: the
+  // 14 from cfg/RangeSensorLayer.cfg (which stays in the tree as the record of the
+  // parameter set — dynamic_reconfigure has no Jazzy release, plan §4b) plus the five
+  // the layer used to read with a bare nh.param(). The tuned values recorded in the
+  // .cfg comments travel here as DECLARED DEFAULTS, not as yaml overrides (plan §11.4),
+  // so the 2026-09-05/06 sweep tuning survives the move.
+  declarePlain(node, "enabled", true, "Whether to apply this plugin or not");
+  node->get_parameter(name_ + "." + "enabled", enabled_);
 
-  nh.param("ns", topics_ns, std::string());
-  nh.param("topics", topic_names, topic_names);
+  declareBounded(node, "phi", 1.2, 0.0, 10.0, "Phi value (sensor 50% trust zone), m");
+  node->get_parameter(name_ + "." + "phi", phi_v_);
 
-  InputSensorType input_sensor_type = ALL;
+  declareBounded(
+    node, "gamma_exp", 2.0, 0.1, 10.0,
+    "Gamma exponent for MARKING (obstacle band + ramp): weight = 1-(theta/max_angle)^exp. "
+    "2=stock, center-peaked (trust boresight, less on angles)");
+  node->get_parameter(name_ + "." + "gamma_exp", gamma_exp_);
+
+  declareBounded(
+    node, "gamma_exp_clear", 2.5, 0.1, 10.0,
+    "Gamma exponent for CLEARING (free space ahead of reading): lower = flatter, so "
+    "blind/between-sensors cells at the cone edge are actually cleared instead of "
+    "lingering until pixel_decay. 2.5 = tuned default (2026-09-06 sweep on real US geometry)");
+  node->get_parameter(name_ + "." + "gamma_exp_clear", gamma_exp_clear_);
+
+  declareBounded(
+    node, "delta_slope", 2.0, 0.1, 50.0,
+    "Delta tanh slope: near/far transition sharpness around phi (stock=2)");
+  node->get_parameter(name_ + "." + "delta_slope", delta_slope_);
+
+  declareBounded(
+    node, "inflate_cone", 1.0, 0.0, 1.0,
+    "Inflate the triangular area covered by the sensor (percentage)");
+  node->get_parameter(name_ + "." + "inflate_cone", inflate_cone_);
+
+  // No range descriptor: the .cfg declared a half-open range [0, -) and a single
+  // FloatingPointRange cannot express an open upper bound without inventing one.
+  declarePlain(
+    node, "no_readings_timeout", 0.0,
+    "Warn and stop treating the layer as current after this many seconds with no readings "
+    "(0 = never). .cfg range: [0, -)");
+  node->get_parameter(name_ + "." + "no_readings_timeout", no_readings_timeout_);
+
+  declareBounded(
+    node, "clear_threshold", 0.2, 0.0, 1.0,
+    "Probability below which cells are marked as free");
+  node->get_parameter(name_ + "." + "clear_threshold", clear_threshold_);
+
+  declareBounded(
+    node, "mark_threshold", 0.8, 0.0, 1.0,
+    "Probability above which cells are marked as occupied");
+  node->get_parameter(name_ + "." + "mark_threshold", mark_threshold_);
+
+  declareBounded(
+    node, "min_obstacle_thickness", 0.1, 0.0, 1.0,
+    "Minimum obstacle thickness, m");
+  double min_obstacle_thickness = 0.1;
+  node->get_parameter(name_ + "." + "min_obstacle_thickness", min_obstacle_thickness);
+  // The ROS 1 reconfigureCB floored the thickness at the costmap resolution; the floor
+  // is applied here because there is no reconfigure callback any more.
+  min_obstacle_thickness_ = std::max(min_obstacle_thickness, resolution_);
+
+  declareBounded(
+    node, "obstacle_center_offset", 0.0, -0.5, 0.5,
+    "Obstacle band center offset, as a fraction of the full thickness");
+  node->get_parameter(name_ + "." + "obstacle_center_offset", obstacle_center_offset_);
+
+  declarePlain(
+    node, "clear_on_max_reading", false,
+    "Clear the sensor cone when the reading is at or beyond max_range");
+  node->get_parameter(name_ + "." + "clear_on_max_reading", clear_on_max_reading_);
+
+  declarePlain(
+    node, "use_decay", false,
+    "Free marked cells pixel_decay seconds after the reading recedes");
+  node->get_parameter(name_ + "." + "use_decay", use_decay_);
+
+  declareBounded(node, "pixel_decay", 10.0, 0.0, 256.0, "Pixel decay, sec");
+  node->get_parameter(name_ + "." + "pixel_decay", pixel_decay_);
+
+  // --- the five that were bare nh.param() reads in the ROS 1 layer -----------------
+  // `ns` is GONE, and that is a deliberate removal, not an oversight: it was a ROS 1
+  // topic-namespace prefix hack. ROS 2 composes and remaps names at the node, and the
+  // live configs (params/uss_costmap_params.yaml, params/costmap_common_params.yaml)
+  // already give absolute topic names, so nothing in this tree used `ns`.
+
+  declarePlain(
+    node, "debug_publisher", false,
+    "Publish this layer's own grid on <layer>/costmap for diagnostics");
+  node->get_parameter(name_ + "." + "debug_publisher", debug_publisher_);
+
+  declarePlain(
+    node, "allow_clearing", false,
+    "Let this layer lower master cells (authoritative merge). Required when it is the "
+    "sole layer of its costmap (uss_costmap); keep false in a shared costmap so US clear "
+    "cones cannot erase static/contact obstacles.");
+  node->get_parameter(name_ + "." + "allow_clearing", allow_clearing_);
+
+  // `transform_tolerance_` (with the trailing underscore, under the layer namespace) was
+  // the ROS 1 name. nav2's own layers read the COSTMAP-level `transform_tolerance`,
+  // which Costmap2DROS declares itself; reading the same name is what keeps one knob
+  // one knob. Nothing in this tree set the old name, so nothing breaks. Declared here
+  // only as a fallback for a host that does not declare it.
+  double transform_tolerance_seconds = 0.3;
+  nav2_util::declare_parameter_if_not_declared(
+    node, "transform_tolerance", rclcpp::ParameterValue(0.3));
+  node->get_parameter("transform_tolerance", transform_tolerance_seconds);
+  transform_tolerance_ = tf2::durationFromSec(transform_tolerance_seconds);
+
+  // Default topic name list: one topic, /sonar — the ROS 1 default, kept.
+  std::vector<std::string> topic_names{"/sonar"};
+  declarePlain(
+    node, "topics", topic_names,
+    "sensor_msgs/msg/Range topics to subscribe to");
+  node->get_parameter(name_ + "." + "topics", topic_names);
+
+  InputSensorType input_sensor_type = InputSensorType::ALL;
   std::string sensor_type_name;
-  nh.param("input_sensor_type", sensor_type_name, std::string("ALL"));
+  declarePlain(
+    node, "input_sensor_type", std::string("ALL"),
+    "Which range-sensor form the incoming messages take: VARIABLE, FIXED or ALL");
+  node->get_parameter(name_ + "." + "input_sensor_type", sensor_type_name);
 
-  nh.param("debug_publisher", debug_publisher_, false);
-  nh.param("allow_clearing", allow_clearing_, false);
-  nh.param("transform_tolerance_", transform_tolerance_, 0.3);
+  std::transform(sensor_type_name.begin(), sensor_type_name.end(), sensor_type_name.begin(), ::toupper);
+  RCLCPP_INFO(logger_, "%s: %s as input_sensor_type given", name_.c_str(), sensor_type_name.c_str());
 
-  boost::to_upper(sensor_type_name);
-  ROS_INFO("[range_sensor_layer] %s: %s as input_sensor_type given", name_.c_str(), sensor_type_name.c_str());
-
-  if (sensor_type_name == "VARIABLE")
-    input_sensor_type = VARIABLE;
-  else if (sensor_type_name == "FIXED")
-    input_sensor_type = FIXED;
-  else if (sensor_type_name == "ALL")
-    input_sensor_type = ALL;
-  else
-  {
-    ROS_ERROR("[range_sensor_layer] %s: Invalid input sensor type: %s", name_.c_str(), sensor_type_name.c_str());
+  if (sensor_type_name == "VARIABLE") {
+    input_sensor_type = InputSensorType::VARIABLE;
+  } else if (sensor_type_name == "FIXED") {
+    input_sensor_type = InputSensorType::FIXED;
+  } else if (sensor_type_name == "ALL") {
+    input_sensor_type = InputSensorType::ALL;
+  } else {
+    RCLCPP_ERROR(
+      logger_, "%s: Invalid input sensor type: %s", name_.c_str(), sensor_type_name.c_str());
   }
 
-  // Validate topic names list: it must be a (normally non-empty) list of strings
-  if ((topic_names.valid() == false) || (topic_names.getType() != XmlRpc::XmlRpcValue::TypeArray))
-  {
-    ROS_ERROR("[range_sensor_layer] Invalid topic names list: it must be a non-empty list of strings");
-    return;
-  }
-
-  if (topic_names.size() < 1)
-  {
-    // This could be an error, but I keep it as it can be useful for debug
-    ROS_WARN("[range_sensor_layer] Empty topic names list: range sensor layer will have no effect on costmap");
+  if (topic_names.empty()) {
+    // Kept as a warning rather than fatal, as in the ROS 1 layer: an empty list is a
+    // legal way to park the layer.
+    RCLCPP_WARN(
+      logger_, "Empty topic names list: range sensor layer will have no effect on costmap");
   }
 
   // Traverse the topic names list subscribing to all of them with the same callback method
-  for (int i = 0; i < topic_names.size(); i++)
-  {
-    if (topic_names[i].getType() != XmlRpc::XmlRpcValue::TypeString)
-    {
-      ROS_WARN("[range_sensor_layer] Invalid topic names list: element %d is not a string, so it will be ignored", i);
+  for (auto & topic_name : topic_names) {
+    if (input_sensor_type == InputSensorType::VARIABLE) {
+      processRangeMessageFunc_ = std::bind(
+        &RangeSensorLayer::processVariableRangeMsg, this, std::placeholders::_1);
+    } else if (input_sensor_type == InputSensorType::FIXED) {
+      processRangeMessageFunc_ = std::bind(
+        &RangeSensorLayer::processFixedRangeMsg, this, std::placeholders::_1);
+    } else if (input_sensor_type == InputSensorType::ALL) {
+      processRangeMessageFunc_ = std::bind(
+        &RangeSensorLayer::processRangeMsg, this, std::placeholders::_1);
+    } else {
+      RCLCPP_ERROR(
+        logger_,
+        "%s: Invalid input sensor type: %s. Did you make a new type and forgot to choose "
+        "the subscriber for it?",
+        name_.c_str(), sensor_type_name.c_str());
     }
-    else
-    {
-      std::string topic_name(topics_ns);
-      if ((topic_name.size() > 0) && (topic_name.at(topic_name.size() - 1) != '/'))
-        topic_name += "/";
-      topic_name += static_cast<std::string>(topic_names[i]);
 
-      if (input_sensor_type == VARIABLE)
-        processRangeMessageFunc_ = boost::bind(&RangeSensorLayer::processVariableRangeMsg, this, _1);
-      else if (input_sensor_type == FIXED)
-        processRangeMessageFunc_ = boost::bind(&RangeSensorLayer::processFixedRangeMsg, this, _1);
-      else if (input_sensor_type == ALL)
-        processRangeMessageFunc_ = boost::bind(&RangeSensorLayer::processRangeMsg, this, _1);
-      else
-      {
-        ROS_ERROR(
-          "[range_sensor_layer] %s: Invalid input sensor type: %s. Did you make a new type and forgot to choose the subscriber for it?",
-          name_.c_str(), sensor_type_name.c_str());
-      }
+    range_subs_.push_back(
+      node->create_subscription<sensor_msgs::msg::Range>(
+        topic_name, rclcpp::SensorDataQoS(),
+        std::bind(
+          &RangeSensorLayer::bufferIncomingRangeMsg, this, std::placeholders::_1)));
 
-      range_subs_.push_back(nh.subscribe(topic_name, 100, &RangeSensorLayer::bufferIncomingRangeMsg, this));
-
-      ROS_INFO("[range_sensor_layer] subscribed to topic %s", range_subs_.back().getTopic().c_str());
-    }
+    RCLCPP_INFO(logger_, "subscribed to topic %s", range_subs_.back()->get_topic_name());
   }
 
-  dsrv_ = new dynamic_reconfigure::Server<range_sensor_layer::RangeSensorLayerConfig>(nh);
-  dynamic_reconfigure::Server<range_sensor_layer::RangeSensorLayerConfig>::CallbackType cb =
-    boost::bind(&RangeSensorLayer::reconfigureCB, this, _1, _2);
-  dsrv_->setCallback(cb);
   global_frame_ = layered_costmap_->getGlobalFrameID();
 
   if (debug_publisher_) {
-    publisher_ = new costmap_2d::Costmap2DPublisher(&nh, this, global_frame_, "costmap",true);
+    // Same topic the ROS 1 layer used: its NodeHandle was `~/<name_>` and the topic was
+    // "costmap", i.e. <node>/<name_>/costmap. ROS 2 has no per-layer NodeHandle, so the
+    // layer name is spelled into the topic explicitly to keep the name identical.
+    debug_pub_ = node->create_publisher<nav_msgs::msg::OccupancyGrid>(
+      name_ + "/costmap", rclcpp::SystemDefaultsQoS());
   }
+}
+
+
+void RangeSensorLayer::publishDebugCostmap()
+{
+  if (!debug_pub_) {
+    return;
+  }
+
+  nav_msgs::msg::OccupancyGrid msg;
+  msg.header.frame_id = global_frame_;
+  msg.header.stamp = clock_->now();
+  msg.info.resolution = resolution_;
+  msg.info.width = size_x_;
+  msg.info.height = size_y_;
+  msg.info.origin.position.x = origin_x_;
+  msg.info.origin.position.y = origin_y_;
+  msg.info.origin.orientation.w = 1.0;
+
+  msg.data.resize(static_cast<size_t>(size_x_) * static_cast<size_t>(size_y_));
+  for (unsigned int i = 0; i < size_x_ * size_y_; i++) {
+    const unsigned char cost = costmap_[i];
+    if (cost == nav2_costmap_2d::NO_INFORMATION) {
+      msg.data[i] = -1;
+    } else if (cost >= nav2_costmap_2d::INSCRIBED_INFLATED_OBSTACLE) {
+      msg.data[i] = 100;
+    } else {
+      msg.data[i] = static_cast<int8_t>(cost);
+    }
+  }
+
+  debug_pub_->publish(msg);
 }
 
 
@@ -206,60 +356,28 @@ double RangeSensorLayer::sensor_model(double r, double phi, double theta)
 }
 
 
-void RangeSensorLayer::reconfigureCB(range_sensor_layer::RangeSensorLayerConfig &config, uint32_t level)
+void RangeSensorLayer::bufferIncomingRangeMsg(const sensor_msgs::msg::Range::SharedPtr range_message)
 {
-  phi_v_ = config.phi;
-  gamma_exp_ = config.gamma_exp;
-  gamma_exp_clear_ = config.gamma_exp_clear;
-  delta_slope_ = config.delta_slope;
-  inflate_cone_ = config.inflate_cone;
-  no_readings_timeout_ = config.no_readings_timeout;
-  clear_threshold_ = config.clear_threshold;
-  mark_threshold_ = config.mark_threshold;
-  min_obstacle_thickness_ = std::max(config.min_obstacle_thickness, resolution_);
-  obstacle_center_offset_ = config.obstacle_center_offset;
-  clear_on_max_reading_ = config.clear_on_max_reading;
-  use_decay_ = config.use_decay;
-  pixel_decay_ = config.pixel_decay;
-
-  if (enabled_ != config.enabled)
-  {
-    enabled_ = config.enabled;
-    current_ = false;
-  }
-}
-
-void RangeSensorLayer::bufferIncomingRangeMsg(const sensor_msgs::RangeConstPtr& range_message)
-{
-  range_message_mutex_.lock();
+  std::lock_guard<std::mutex> guard(range_message_mutex_);
   range_msgs_buffer_.push_back(*range_message);
-  range_message_mutex_.unlock();
-}
-
-bool compare_range(const sensor_msgs::Range& first, const sensor_msgs::Range& second)
-{
-  return first.range < second.range;
 }
 
 void RangeSensorLayer::updateCostmap()
 {
-  std::list<sensor_msgs::Range> range_msgs_buffer_copy;
+  std::list<sensor_msgs::msg::Range> range_msgs_buffer_copy;
 
-  range_message_mutex_.lock();
-  range_msgs_buffer_copy = std::list<sensor_msgs::Range>(range_msgs_buffer_);
-  range_msgs_buffer_.clear();
-  range_message_mutex_.unlock();
+  {
+    std::lock_guard<std::mutex> guard(range_message_mutex_);
+    range_msgs_buffer_copy = std::list<sensor_msgs::msg::Range>(range_msgs_buffer_);
+    range_msgs_buffer_.clear();
+  }
 
-  //range_msgs_buffer_copy.sort(compare_range);
-  //if(!range_msgs_buffer_copy.empty()){
-  //  ROS_INFO("[range_sensor_layer] %s processing %d messages with ranges %.2f-%.2f",name_.c_str(),(int)range_msgs_buffer_copy.size(),range_msgs_buffer_copy.front().range,range_msgs_buffer_copy.back().range);
-  //}
   for (auto & range_msgs_it : range_msgs_buffer_copy) {
     processRangeMessageFunc_(range_msgs_it);
   }
 }
 
-void RangeSensorLayer::processRangeMsg(sensor_msgs::Range& range_message)
+void RangeSensorLayer::processRangeMsg(sensor_msgs::msg::Range & range_message)
 {
   if (range_message.min_range == range_message.max_range) {
     processFixedRangeMsg(range_message);
@@ -268,13 +386,14 @@ void RangeSensorLayer::processRangeMsg(sensor_msgs::Range& range_message)
   }
 }
 
-void RangeSensorLayer::processFixedRangeMsg(sensor_msgs::Range& range_message)
+void RangeSensorLayer::processFixedRangeMsg(sensor_msgs::msg::Range & range_message)
 {
   if (!std::isinf(range_message.range)) {
-    ROS_ERROR_THROTTLE(1.0,
-                       "[range_sensor_layer] Fixed distance ranger (min_range == max_range) in frame %s sent invalid value. "
-                       "Only -Inf (== object detected) and Inf (== no object detected) are valid.",
-                       range_message.header.frame_id.c_str());
+    RCLCPP_ERROR_THROTTLE(
+      logger_, *clock_, 1000,
+      "Fixed distance ranger (min_range == max_range) in frame %s sent invalid value. "
+      "Only -Inf (== object detected) and Inf (== no object detected) are valid.",
+      range_message.header.frame_id.c_str());
     return;
   }
 
@@ -292,7 +411,7 @@ void RangeSensorLayer::processFixedRangeMsg(sensor_msgs::Range& range_message)
   updateCostmap(range_message, clear_sensor_cone);
 }
 
-void RangeSensorLayer::processVariableRangeMsg(sensor_msgs::Range& range_message)
+void RangeSensorLayer::processVariableRangeMsg(sensor_msgs::msg::Range & range_message)
 {
   if (range_message.range < range_message.min_range || range_message.range >
     range_message.max_range)
@@ -309,34 +428,35 @@ void RangeSensorLayer::processVariableRangeMsg(sensor_msgs::Range& range_message
   updateCostmap(range_message, clear_sensor_cone);
 }
 
-void RangeSensorLayer::updateCostmap(sensor_msgs::Range& range_message, bool clear_sensor_cone)
+void RangeSensorLayer::updateCostmap(sensor_msgs::msg::Range & range_message, bool clear_sensor_cone)
 {
   max_angle_ = range_message.field_of_view / 2;
 
-  geometry_msgs::PointStamped in, out;
+  geometry_msgs::msg::PointStamped in, out;
   in.header.stamp = range_message.header.stamp;
   in.header.frame_id = range_message.header.frame_id;
 
-  ros::Duration transform_tolerance_duration(transform_tolerance_);
   if (!tf_->canTransform(
       in.header.frame_id, global_frame_,
-      in.header.stamp,
-      transform_tolerance_duration))
+      tf2_ros::fromMsg(in.header.stamp),
+      transform_tolerance_))
   {
-    ros::Time now = ros::Time::now();
-    ROS_ERROR_THROTTLE(1.0, "[range_sensor_layer] can't transform from %s to %s at %f. Age is %fs",
-                       global_frame_.c_str(), in.header.frame_id.c_str(),
-                       in.header.stamp.toSec(),(now-in.header.stamp).toSec());
+    RCLCPP_ERROR_THROTTLE(
+      logger_, *clock_, 1000,
+      "can't transform from %s to %s at %f. Age is %fs",
+      global_frame_.c_str(), in.header.frame_id.c_str(),
+      rclcpp::Time(in.header.stamp).seconds(),
+      (clock_->now() - rclcpp::Time(in.header.stamp)).seconds());
     return;
   }
 
-  tf_->transform(in, out, global_frame_, transform_tolerance_duration);
+  tf_->transform(in, out, global_frame_, transform_tolerance_);
 
   double ox = out.point.x, oy = out.point.y;
 
   in.point.x = range_message.range;
 
-  tf_->transform(in, out, global_frame_, transform_tolerance_duration);
+  tf_->transform(in, out, global_frame_, transform_tolerance_);
 
   double tx = out.point.x, ty = out.point.y;
 
@@ -356,22 +476,11 @@ void RangeSensorLayer::updateCostmap(sensor_msgs::Range& range_message, bool cle
   by1 = by0 = Oy;
   touch(ox, oy, &min_x_, &min_y_, &max_x_, &max_y_);
 
-  // Update Map with Target Point
-  // unsigned int aa, ab;
-  // if (range_message.range < range_message.max_range && worldToMap(tx, ty, aa, ab)) {
-  //   const char targetCost = 233;
-  //   setCost(aa, ab, targetCost);
-  //   touch(tx, ty, &min_x_, &min_y_, &max_x_, &max_y_);
-  //   if(use_decay_ && targetCost > to_cost(mark_threshold_)) {
-  //     marked_point_history_[worldCellKey(aa, ab)] = last_reading_time_.toSec();
-  //   }
-  // }
-
   double mx, my;
 
   // Cone side points must reach the FAR EDGE of the obstacle band, which the
   // sensor model places at r + (obstacle_center_offset + 0.5) * full_thickness.
-  // Sizing from the raw reading (1.2*d, as before) only reaches
+  // Sizing from the raw reading (1.2*d, as nav2's shipped layer still does) only reaches
   // 1.2*d*cos(max_angle) = 1.04*d along the boresight, so whenever the band
   // is pushed out by the min_obstacle_thickness floor / offset the outer
   // part of the band fell outside the update box and was never updated
@@ -404,11 +513,11 @@ void RangeSensorLayer::updateCostmap(sensor_msgs::Range& range_message, bool cle
   // Limit Bounds to Grid
   bx0 = std::max(0, bx0);
   by0 = std::max(0, by0);
-  bx1 = std::max(0,std::min(static_cast<int>(size_x_), bx1));
-  by1 = std::max(0,std::min(static_cast<int>(size_y_), by1));
+  bx1 = std::max(0, std::min(static_cast<int>(size_x_), bx1));
+  by1 = std::max(0, std::min(static_cast<int>(size_y_), by1));
 
-  for (unsigned int x = bx0; x <= (unsigned int)bx1; x++) {
-    for (unsigned int y = by0; y <= (unsigned int)by1; y++) {
+  for (int x = bx0; x <= bx1; x++) {
+    for (int y = by0; y <= by1; y++) {
       bool update_xy_cell = true;
 
       // Unless inflate_cone_ is set to 100 %, we update cells only within the
@@ -437,19 +546,20 @@ void RangeSensorLayer::updateCostmap(sensor_msgs::Range& range_message, bool cle
   }
 
   buffered_readings_++;
-  last_reading_time_ = ros::Time::now();
-  if(use_decay_)
+  last_reading_time_ = clock_->now();
+  if (use_decay_) {
     removeOutdatedReadings();
+  }
 }
 
 void RangeSensorLayer::removeOutdatedReadings()
 {
   std::map<std::pair<int, int>, double>::iterator it_map;
-  double removal_time = last_reading_time_.toSec() - pixel_decay_;
+  double removal_time = last_reading_time_.seconds() - pixel_decay_;
   const int kx = static_cast<int>(std::llround(origin_x_ / resolution_));
   const int ky = static_cast<int>(std::llround(origin_y_ / resolution_));
-  for (it_map = marked_point_history_.begin() ; it_map != marked_point_history_.end() ; ) {
-    if(it_map->second < removal_time) {
+  for (it_map = marked_point_history_.begin(); it_map != marked_point_history_.end(); ) {
+    if (it_map->second < removal_time) {
       // Key is the cell's fixed world-lattice index; subtract the current
       // origin's lattice offset to get the current cell index. If the cell
       // scrolled out of the rolling window it is already gone from the map,
@@ -460,7 +570,7 @@ void RangeSensorLayer::removeOutdatedReadings()
         double wx, wy;
         mapToWorld(static_cast<unsigned int>(x), static_cast<unsigned int>(y), wx, wy);
         touch(wx, wy, &min_x_, &min_y_, &max_x_, &max_y_);
-        setCost(x, y, costmap_2d::FREE_SPACE);
+        setCost(static_cast<unsigned int>(x), static_cast<unsigned int>(y), nav2_costmap_2d::FREE_SPACE);
       }
       it_map = marked_point_history_.erase(it_map);
     } else {
@@ -487,36 +597,40 @@ void RangeSensorLayer::update_cell(
     // Unknown / NO_INFORMATION (255) is not a probability: to_prob(255) =
     // 255/LETHAL_OBSTACLE > 1, a prior that makes a clear *raise* p and a mark
     // stick at p = 1 (the creeping phantom wall). Treat it as the neutral 0.5.
+    // nav2's shipped layer has no such guard — it does `prior = to_prob(getCost(x,y))`
+    // unconditionally — which is one of the two reasons plan §12.6 rules for porting
+    // this file instead of adopting the shipped class, on a costmap whose live config
+    // sets track_unknown_space: true.
     double prior = (old_cost == NO_INFORMATION) ? 0.5 : to_prob(old_cost);
-    if(prior<0.1){
+    if (prior < 0.1) {
       prior = 0.1;
     }
     double prob_occ = sensor * prior;
     double prob_not = (1 - sensor) * (1 - prior);
-    if((prob_occ + prob_not) == 0){
-      ROS_ERROR("[range_sensor_layer] Divide by zero???");
+    if ((prob_occ + prob_not) == 0) {
+      RCLCPP_ERROR(logger_, "Divide by zero???");
     }
     double new_prob = prob_occ / (prob_occ + prob_not);
 
-    ROS_DEBUG("%f %f | %f %f = %f", dx, dy, theta, phi, sensor);
-    ROS_DEBUG("%f | %f %f | %f", prior, prob_occ, prob_not, new_prob);
+    RCLCPP_DEBUG(logger_, "%f %f | %f %f = %f", dx, dy, theta, phi, sensor);
+    RCLCPP_DEBUG(logger_, "%f | %f %f | %f", prior, prob_occ, prob_not, new_prob);
     unsigned char c = to_cost(new_prob);
 
     setCost(x, y, c);
-    if(use_decay_) {
+    if (use_decay_) {
       // Key by the cell's fixed world-lattice index so the history survives
       // the renumbering that a rolling-window origin update performs.
       std::pair<int, int> coordinate_pair = worldCellKey(x, y);
       // If the point has a score high enough to be marked in the costmap, we add it's time to the marked_point_history
-      if(c > to_cost(mark_threshold_)) {
-        marked_point_history_[coordinate_pair] = last_reading_time_.toSec();
+      if (c > to_cost(mark_threshold_)) {
+        marked_point_history_[coordinate_pair] = last_reading_time_.seconds();
       }
       // If the point score is not high enough, we try to find it in the mark history point.
       // In the case we find it in the marked_point_history we clear it from the map so we won't checked already cleared point
-      else if(c < to_cost(clear_threshold_)) {
+      else if (c < to_cost(clear_threshold_)) {
         std::map<std::pair<int, int>, double>::iterator it_clear;
         it_clear = marked_point_history_.find(coordinate_pair);
-        if(it_clear != marked_point_history_.end()) {
+        if (it_clear != marked_point_history_.end()) {
           marked_point_history_.erase(it_clear);
         }
       }
@@ -556,12 +670,12 @@ void RangeSensorLayer::updateBounds(
 
   if (buffered_readings_ == 0) {
     if (no_readings_timeout_ > 0.0 &&
-        (ros::Time::now() - last_reading_time_).toSec() > no_readings_timeout_)
+      (clock_->now() - last_reading_time_).seconds() > no_readings_timeout_)
     {
-      //TODO: we should check for all expected frames
-      ROS_WARN_THROTTLE(2.0, "[range_sensor_layer] No readings received for %.2f seconds, " \
-                        "while expected at least every %.2f seconds.",
-                        (ros::Time::now() - last_reading_time_).toSec(), no_readings_timeout_);
+      RCLCPP_WARN_THROTTLE(
+        logger_, *clock_, 2000,
+        "No readings received for %.2f seconds, while expected at least every %.2f seconds.",
+        (clock_->now() - last_reading_time_).seconds(), no_readings_timeout_);
       current_ = false;
     }
   } else {
@@ -569,7 +683,8 @@ void RangeSensorLayer::updateBounds(
   }
 }
 
-void RangeSensorLayer::updateCosts(costmap_2d::Costmap2D& master_grid, int min_i, int min_j, int max_i, int max_j)
+void RangeSensorLayer::updateCosts(
+  nav2_costmap_2d::Costmap2D & master_grid, int min_i, int min_j, int max_i, int max_j)
 {
   if (!enabled_) {
     return;
@@ -597,16 +712,17 @@ void RangeSensorLayer::updateCosts(costmap_2d::Costmap2D& master_grid, int min_i
     for (int i = min_i; i < max_i; i++) {
       unsigned char prob = costmap_[it];
       unsigned char old_cost = master_array[it];
-      if (prob == costmap_2d::NO_INFORMATION) {
+      if (prob == nav2_costmap_2d::NO_INFORMATION) {
         // layer has no info here: leave the master untouched
       } else if (prob > mark) {
-        if (allow_clearing_ || old_cost == costmap_2d::NO_INFORMATION ||
-            old_cost < costmap_2d::LETHAL_OBSTACLE) {
-          master_array[it] = costmap_2d::LETHAL_OBSTACLE;
+        if (allow_clearing_ || old_cost == nav2_costmap_2d::NO_INFORMATION ||
+          old_cost < nav2_costmap_2d::LETHAL_OBSTACLE)
+        {
+          master_array[it] = nav2_costmap_2d::LETHAL_OBSTACLE;
         }
       } else if (prob < clear) {
-        if (allow_clearing_ || old_cost == costmap_2d::NO_INFORMATION) {
-          master_array[it] = costmap_2d::FREE_SPACE;
+        if (allow_clearing_ || old_cost == nav2_costmap_2d::NO_INFORMATION) {
+          master_array[it] = nav2_costmap_2d::FREE_SPACE;
         }
       }
       // band [clear, mark]: no strong signal, leave the master untouched
@@ -622,13 +738,13 @@ void RangeSensorLayer::updateCosts(costmap_2d::Costmap2D& master_grid, int min_i
     current_ = true;
   }
   if (debug_publisher_) {
-    publisher_->publishCostmap();
+    publishDebugCostmap();
   }
 }
 
 void RangeSensorLayer::reset()
 {
-  ROS_DEBUG("[range_sensor_layer] reseting...");
+  RCLCPP_DEBUG(logger_, "reseting...");
   deactivate();
   resetMaps();
   marked_point_history_.clear();

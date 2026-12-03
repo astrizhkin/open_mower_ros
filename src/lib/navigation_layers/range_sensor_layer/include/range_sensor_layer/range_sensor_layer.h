@@ -35,21 +35,27 @@
 
 #ifndef RANGE_SENSOR_LAYER_RANGE_SENSOR_LAYER_H_
 #define RANGE_SENSOR_LAYER_RANGE_SENSOR_LAYER_H_
+
+#include <functional>
 #include <list>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
-#include <mutex>
-#include <tf2_geometry_msgs/tf2_geometry_msgs.h>
 
-#include <ros/ros.h>
-#include <costmap_2d/costmap_layer.h>
-#include <costmap_2d/layered_costmap.h>
-#include <costmap_2d/costmap_2d_publisher.h>
-#include <sensor_msgs/Range.h>
-#include <range_sensor_layer/RangeSensorLayerConfig.h>
-#include <dynamic_reconfigure/server.h>
+#include "geometry_msgs/msg/point_stamped.hpp"
+#include "nav2_costmap_2d/costmap_layer.hpp"
+#include "nav2_costmap_2d/layered_costmap.hpp"
+#include "nav2_util/node_utils.hpp"
+#include "nav_msgs/msg/occupancy_grid.hpp"
+#include "rcl_interfaces/msg/parameter_descriptor.hpp"
+#include "rclcpp/rclcpp.hpp"
+#include "rclcpp_lifecycle/lifecycle_node.hpp"
+#include "sensor_msgs/msg/range.hpp"
+#include "tf2/time.h"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 namespace range_sensor_layer
 {
@@ -57,11 +63,27 @@ namespace range_sensor_layer
 /**
  * @class RangeSensorLayer
  * @brief Takes in IR/Sonar/similar point measurement sensors and populates in costmap
+ *
+ * This is the FORK's layer, not nav2's shipped `nav2_costmap_2d::RangeSensorLayer`.
+ * The ruling is plan §12.6 (task-195, proposal f): the shipped layer is the stock
+ * upstream model — 9 declared parameters, one hard-coded gamma exponent, no decay, no
+ * `NO_INFORMATION` guard in update_cell, the `1.2·d` update box — while the live
+ * `params/uss_costmap_params.yaml` sets six parameters the shipped layer does not have.
+ * Adopting nav2's class would delete the US tuning and re-import the "creeping phantom
+ * wall" defect the fork fixed, on the costmap `uss_slowdown_costmap` brakes on.
+ *
+ * What the port changed is the HOST, not the model: the base class is
+ * `nav2_costmap_2d::CostmapLayer` (was `costmap_2d::CostmapLayer`), the parameter
+ * mechanism is `declareParameter` + `node->get_parameter(name_ + "." + …)` (was a
+ * `dynamic_reconfigure` server, which has no Jazzy release — plan §4b), and the message
+ * and time types are the rosidl / rclcpp ones. The sensor model, the two gamma
+ * profiles, the thickness floor and band offset, the world-lattice decay keys and the
+ * `NO_INFORMATION` guard are carried over unchanged.
  */
-class RangeSensorLayer : public costmap_2d::CostmapLayer
+class RangeSensorLayer : public nav2_costmap_2d::CostmapLayer
 {
 public:
-  enum InputSensorType
+  enum class InputSensorType
   {
     VARIABLE,
     FIXED,
@@ -72,12 +94,16 @@ public:
    * @brief A constructor
    */
   RangeSensorLayer();
-  ~RangeSensorLayer();
+
+  /**
+   * @brief A destructor
+   */
+  ~RangeSensorLayer() override;
 
   /**
    * @brief Initialization process of layer on startup
    */
-  virtual void onInitialize();
+  void onInitialize() override;
 
   /**
    * @brief Update the bounds of the master costmap by this layer's update dimensions
@@ -89,46 +115,50 @@ public:
    * @param max_x X max map coord of the window to update
    * @param max_y Y max map coord of the window to update
    */
-  virtual void updateBounds(
+  void updateBounds(
     double robot_x, double robot_y, double robot_yaw,
-    double * min_x, double * min_y, double * max_x, double * max_y);
+    double * min_x, double * min_y, double * max_x, double * max_y) override;
 
   /**
    * @brief Update the costs in the master costmap in the window
    * @param master_grid The master costmap grid to update
-   * @param min_x X min map coord of the window to update
-   * @param min_y Y min map coord of the window to update
-   * @param max_x X max map coord of the window to update
-   * @param max_y Y max map coord of the window to update
+   * @param min_i,min_j,max_i,max_j the update window in master-grid cell indices
    */
-  virtual void updateCosts(
-    costmap_2d::Costmap2D& master_grid, int min_i, 
-    int min_j, int max_i, int max_j);
+  void updateCosts(
+    nav2_costmap_2d::Costmap2D & master_grid, int min_i,
+    int min_j, int max_i, int max_j) override;
 
   /**
    * @brief Reset this costmap
    */
-  virtual void reset();
+  void reset() override;
 
   /**
    * @brief Deactivate the layer
    */
-  virtual void deactivate();
+  void deactivate() override;
 
   /**
    * @brief Activate the layer
    */
-  virtual void activate();
+  void activate() override;
+
+  /**
+   * @brief If clearing operations should be processed on this layer or not.
+   *
+   * True, as in nav2's own layer: this layer lowers master cells when
+   * `allow_clearing_` is set (the sole-layer uss_costmap case), and the host costmap
+   * needs to know that before it decides whether unknown space is meaningful.
+   */
+  bool isClearable() override;
 
 private:
   void removeOutdatedReadings();
 
-  void reconfigureCB(range_sensor_layer::RangeSensorLayerConfig &config, uint32_t level);
-
   /**
    * @brief Handle an incoming Range message to populate into costmap
    */
-  void bufferIncomingRangeMsg(const sensor_msgs::RangeConstPtr& range_message);
+  void bufferIncomingRangeMsg(const sensor_msgs::msg::Range::SharedPtr range_message);
 
   /**
    * @brief Processes all sensors into the costmap buffered from callbacks
@@ -138,23 +168,23 @@ private:
   /**
    * @brief Update the actual costmap with the values processed
    */
-  void updateCostmap(sensor_msgs::Range& range_message, bool clear_sensor_cone);
+  void updateCostmap(sensor_msgs::msg::Range & range_message, bool clear_sensor_cone);
 
   /**
    * @brief Process general incoming range sensor data. If min=max ranges,
    * fixed processor callback is used, else uses variable callback
    */
-  void processRangeMsg(sensor_msgs::Range& range_message);
+  void processRangeMsg(sensor_msgs::msg::Range & range_message);
 
   /**
     * @brief Process fixed range incoming range sensor data
     */
-  void processFixedRangeMsg(sensor_msgs::Range& range_message);
+  void processFixedRangeMsg(sensor_msgs::msg::Range & range_message);
 
   /**
     * @brief Process variable range incoming range sensor data
     */
-  void processVariableRangeMsg(sensor_msgs::Range& range_message);
+  void processVariableRangeMsg(sensor_msgs::msg::Range & range_message);
 
   /**
    * @brief Reset the angle min/max x, and min/max y values
@@ -195,7 +225,7 @@ private:
    */
   inline double to_prob(unsigned char c)
   {
-    return static_cast<double>(c) / costmap_2d::LETHAL_OBSTACLE;
+    return static_cast<double>(c) / nav2_costmap_2d::LETHAL_OBSTACLE;
   }
 
   /**
@@ -203,7 +233,61 @@ private:
    */
   inline unsigned char to_cost(double p)
   {
-    return static_cast<unsigned char>(p * costmap_2d::LETHAL_OBSTACLE);
+    return static_cast<unsigned char>(p * nav2_costmap_2d::LETHAL_OBSTACLE);
+  }
+
+  /**
+   * @brief Declare one parameter on the owning node, under this layer's name, with the
+   *        bounds the ROS 1 `.cfg` declared for it.
+   *
+   * `Layer::declareParameter` has no descriptor argument (nav2 1.3.14), so the bounds
+   * are transcribed through `nav2_util::declare_parameter_if_not_declared` — the same
+   * call `Layer::declareParameter` makes internally — and `local_params_` is kept in
+   * step by hand, because that is the base class's own record of what it declared.
+   *
+   * The bounds are a RECORD, not a gate: nav2's costmap nodes are created with
+   * `automatically_declare_parameters_from_overrides(true)`, so a value that arrives
+   * from yaml is declared before any layer runs and carries no descriptor. A value out
+   * of range in yaml is therefore not rejected here. That is why the shipped VALUES in
+   * `uss_costmap_params.yaml` had to be resolved by hand (plan §12.6) and not left to
+   * the range check.
+   */
+  template<typename ParameterT>
+  void declareBounded(
+    const rclcpp_lifecycle::LifecycleNode::SharedPtr & node,
+    const std::string & param_name,
+    const ParameterT & default_value,
+    double min_value, double max_value,
+    const std::string & description)
+  {
+    rcl_interfaces::msg::ParameterDescriptor descriptor;
+    descriptor.name = param_name;
+    descriptor.description = description;
+    rcl_interfaces::msg::FloatingPointRange range;
+    range.from_value = min_value;
+    range.to_value = max_value;
+    descriptor.floating_point_range.push_back(range);
+    nav2_util::declare_parameter_if_not_declared(
+      node, getFullName(param_name), rclcpp::ParameterValue(default_value), descriptor);
+    local_params_.insert(param_name);
+  }
+
+  /**
+   * @brief Declare a parameter with no numeric range (bool / string / string array).
+   */
+  template<typename ParameterT>
+  void declarePlain(
+    const rclcpp_lifecycle::LifecycleNode::SharedPtr & node,
+    const std::string & param_name,
+    const ParameterT & default_value,
+    const std::string & description)
+  {
+    rcl_interfaces::msg::ParameterDescriptor descriptor;
+    descriptor.name = param_name;
+    descriptor.description = description;
+    nav2_util::declare_parameter_if_not_declared(
+      node, getFullName(param_name), rclcpp::ParameterValue(default_value), descriptor);
+    local_params_.insert(param_name);
   }
 
   /**
@@ -227,9 +311,9 @@ private:
                           static_cast<int>(y) + static_cast<int>(std::llround(origin_y_ / resolution_)));
   }
 
-  std::function<void(sensor_msgs::Range & range_message)> processRangeMessageFunc_;
+  std::function<void(sensor_msgs::msg::Range & range_message)> processRangeMessageFunc_;
   std::mutex range_message_mutex_;
-  std::list<sensor_msgs::Range> range_msgs_buffer_;
+  std::list<sensor_msgs::msg::Range> range_msgs_buffer_;
   // Fixed world-lattice index of a marked cell (see worldCellKey) -> time of
   // its last mark. Keyed by world lattice index rather than cell index: in a
   // rolling costmap the origin moves with the robot and renumbers every
@@ -257,11 +341,11 @@ private:
   bool clear_on_max_reading_;
   bool was_reset_;
 
-  double transform_tolerance_;
+  tf2::Duration transform_tolerance_;
   double no_readings_timeout_;
-  ros::Time last_reading_time_;
+  rclcpp::Time last_reading_time_;
   unsigned int buffered_readings_;
-  std::vector<ros::Subscriber> range_subs_;
+  std::vector<rclcpp::Subscription<sensor_msgs::msg::Range>::SharedPtr> range_subs_;
   double min_x_, min_y_, max_x_, max_y_;
 
   bool use_decay_;
@@ -273,9 +357,23 @@ private:
   // merge, required when this layer is the SOLE layer of its costmap so that
   // decay can actually clear cells nothing else rewrites (uss_costmap).
   bool allow_clearing_;
-  
-  dynamic_reconfigure::Server<range_sensor_layer::RangeSensorLayerConfig> *dsrv_;
-  costmap_2d::Costmap2DPublisher* publisher_;
+
+  // The ROS 1 layer published its OWN grid on <layer>/costmap when
+  // `debug_publisher: true` (the live uss_costmap config sets it), through
+  // costmap_2d::Costmap2DPublisher. nav2's Costmap2DPublisher cannot be built from a
+  // layer at 1.3.14: its constructor wants a `nav2_util::LifecycleNode::WeakPtr`, while
+  // `Layer::node_` is the BASE `rclcpp_lifecycle::LifecycleNode::WeakPtr`, and a
+  // weak_ptr to base does not convert to a weak_ptr to derived. So the diagnostic is
+  // published directly, as a plain OccupancyGrid on the same topic. What it does not
+  // carry is the GetCostmap service and the incremental CostmapUpdate stream that
+  // nav2's publisher also offers — stated here so nobody reads this topic as the
+  // costmap node's own grid, which is a different publisher on a different topic.
+  rclcpp::Publisher<nav_msgs::msg::OccupancyGrid>::SharedPtr debug_pub_;
+
+  // Declared here because it is defined in the .cpp and called from updateCosts(): a
+  // member that is called but not declared is a compile error, and the error only shows
+  // up on the commit that introduced the call - which is this one.
+  void publishDebugCostmap();
 
   /**
    * @brief Find the area of 3 points of a triangle
@@ -294,4 +392,4 @@ private:
   }
 };
 }  // namespace range_sensor_layer
-#endif  // RANGE_SENSOR_LAYER_RANGE_SENSOR_LAYER_H
+#endif  // RANGE_SENSOR_LAYER_RANGE_SENSOR_LAYER_H_
