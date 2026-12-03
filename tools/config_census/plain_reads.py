@@ -7,15 +7,35 @@ navigation layers have 27 parameters between them, not the 17 a .cfg count impli
 the census tool could not prove the 10 that make the difference. It can now.
 
 WHAT IS COUNTED
-    A parameter read is a call of the form  nh.param("name", var, default)  - the
-    ros::NodeHandle::param template with a string-literal name. In both layers every
-    such call sits inside onInitialize(), so each is read ONCE at construction and is
-    invisible to rqt_reconfigure.
+    A parameter read is a call that names a parameter as a string literal. There are two
+    spellings in this tree and the tool counts both:
+
+      ROS 1   nh.param("name", var, default)      - the ros::NodeHandle::param template.
+              In both layers every such call sat inside onInitialize(), so each was read
+              ONCE at construction and was invisible to rqt_reconfigure.
+      ROS 2   declareParameter("name", ...) / declareBounded(node, "name", ...) /
+              declarePlain(node, "name", ...)     - the layer declaring its own parameter
+              under `<layer>.name` on the node that owns the costmap (plan §4b: the
+              dynamic_reconfigure server is gone, the parameters are declared once at
+              configure time).
+              get_parameter("name", ...)          - a node-level read with a literal
+              name, e.g. the costmap's `transform_tolerance`. A read written as
+              `get_parameter(name_ + "." + "x", var)` is NOT matched: its name is already
+              carried by the declare call above it, and matching both would double-count.
+
+    The number this tool ASSERTS is the NON-.cfg half: the names found by those patterns
+    that the package's pinned .cfg does NOT already declare. That is the surface the
+    dynamic_reconfigure census cannot see, which is the question the tool exists to
+    answer - and it is the same question under either spelling, so a port that moves the
+    mechanism moves the pattern and does not turn the instrument into a zero.
 
 WHAT THIS PATTERN WOULD MISS, and it is reported rather than assumed absent
     ros::param::get / ros::param::has          - free-function reads
     nh.getParam / nh.param<T> / nh.lookupParam - other NodeHandle forms
     nh.param(name, ...) with a non-literal name - a name built from a variable
+    node->declare_parameter("layer.name", ...) written directly instead of through the
+      layer helper - the literal is there, but it is the FULL dotted name, so it would be
+      counted as one name that matches no .cfg entry.
     A parameter read in a header, or in a package not listed in TARGETS, is not counted.
     The scan prints the count of each missed form it finds. If any is non-zero, the
     totals below are a floor and the output says so.
@@ -72,13 +92,27 @@ TARGETS = [
     "src/lib/navigation_layers/contact_sensor_layer/src/contact_sensor_layer.cpp",
 ]
 
-# Pinned by hand-reading both onInitialize() bodies end to end on 2026-12-02.
+# Pinned by hand-reading both onInitialize() bodies end to end.
 # If the tree disagrees, the TREE is reported - do not edit this to match output.
+#
+# 2026-12-03, task-193 (the costmap layer port): the ROS 1 pin was 6 / 4 = 10. The port
+# replaced the `nh.param()` spelling with declared parameters, so the pattern had to grow
+# the ROS 2 spelling (see WHAT IS COUNTED) - and the figure moved 10 -> 8 for ONE reason
+# in each layer: the `ns` topic-namespace prefix is gone. It was a ROS 1 hack; ROS 2
+# composes and remaps names at the node, and no config in this tree ever set it. The
+# other names survive the port unchanged (`topics`, `input_sensor_type`,
+# `debug_publisher`, `allow_clearing`, and `transform_tolerance_` -> the costmap-level
+# `transform_tolerance` nav2's own layers read). Re-pin by hand from the ported sources,
+# not from the tool's output.
 EXPECTED = {
-    "src/lib/navigation_layers/range_sensor_layer/src/range_sensor_layer.cpp": 6,
-    "src/lib/navigation_layers/contact_sensor_layer/src/contact_sensor_layer.cpp": 4,
+    "src/lib/navigation_layers/range_sensor_layer/src/range_sensor_layer.cpp": 5,
+    "src/lib/navigation_layers/contact_sensor_layer/src/contact_sensor_layer.cpp": 3,
 }
-EXPECTED_TOTAL = 10
+EXPECTED_TOTAL = 8
+
+# The combined per-layer figure this tool asserts: 17 (.cfg, both layers) + 8 (non-.cfg).
+# It was 27 before task-193; the 2 that left are the two `ns` reads above.
+EXPECTED_COMBINED = 25
 
 # The .cfg side for the same two packages is read from fixture.py - the same pin
 # census.py checks - and then verified against the tree, so the combined figure always
@@ -90,11 +124,31 @@ MISSED_FORMS = {
     "lookupParam": r"\.lookupParam\s*\(",
     "param<T>": r"\.param\s*<",
     "non-literal name": r"\.param\s*\(\s*[A-Za-z_][A-Za-z_0-9]*\s*,",
+    "raw declare_parameter(": r"->declare_parameter\s*\(",
+}
+
+# The two spellings of the same surface (see WHAT IS COUNTED). Kept separate so the
+# output can say which half of the tree a name comes from: after task-193 both layer
+# sources are ROS 2, and a ROS 1 hit in them would be a regression worth seeing.
+READ_FORMS = {
+    "ros1 nh.param": r'\.param\s*\(\s*"([A-Za-z_0-9]+)"',
+    "ros2 declare": r'declare(?:Parameter|Bounded|Plain)\s*\([^"]*"([A-Za-z_0-9]+)"',
+    "ros2 get_parameter": r'get_parameter\s*\(\s*"([A-Za-z_0-9]+)"',
 }
 
 
 def repo_root():
     return os.path.dirname(os.path.dirname(HERE))
+
+
+def cfg_names_for(relpath):
+    """The pinned .cfg parameter names of the package that `relpath` belongs to."""
+    pkg = relpath.split("/")[3]           # src/lib/navigation_layers/<pkg>/...
+    names = set()
+    for f in fixture.files():
+        if f.split("/")[3] == pkg and fixture.state(f) != fixture.ABSENT:
+            names |= set(fixture.names(f))
+    return names
 
 
 def scan_file(relpath):
@@ -103,14 +157,21 @@ def scan_file(relpath):
     text = open(path, errors="replace").read()
     lines = text.split("\n")
     reads = []
-    for m in re.finditer(r'\.param\s*\(\s*"([A-Za-z_0-9]+)"', text):
-        ln = text[:m.start()].count("\n")
-        # the default is the third argument; capture the rest of the line for it
-        reads.append({
-            "name": m.group(1),
-            "line": ln + 1,
-            "site": lines[ln].strip(),
-        })
+    seen = set()
+    for form, pattern in READ_FORMS.items():
+        for m in re.finditer(pattern, text):
+            name = m.group(1)
+            ln = text[:m.start()].count("\n")
+            key = (form, name)
+            if key in seen:
+                continue          # one name declared twice is one parameter, not two
+            seen.add(key)
+            reads.append({
+                "name": name,
+                "form": form,
+                "line": ln + 1,
+                "site": lines[ln].strip(),
+            })
     missed = {k: len(re.findall(v, text)) for k, v in MISSED_FORMS.items()}
     return reads, missed
 
@@ -119,7 +180,17 @@ def scan():
     out = {}
     for t in TARGETS:
         reads, missed = scan_file(t)
-        out[t] = {"count": len(reads), "reads": reads, "missed_forms": missed}
+        names = {r["name"] for r in reads}
+        pinned = cfg_names_for(t)
+        non_cfg = names - pinned
+        out[t] = {
+            "count": len(non_cfg),                 # the asserted figure: the non-.cfg half
+            "matched": len(reads),                 # reported: parameter sites in the source
+            "in_cfg": sorted(names & pinned),      # reported: the .cfg half, re-found here
+            "non_cfg": sorted(non_cfg),
+            "reads": reads,
+            "missed_forms": missed,
+        }
     return out
 
 
@@ -174,7 +245,8 @@ def main():
 
     data = scan()
     cfg = cfg_parsed()
-    print("plain nh.param() reads in the two navigation layers (no .cfg involved):")
+    print("parameter reads outside a .cfg in the two navigation layers "
+          "(ROS 1 nh.param / ROS 2 declare* + get_parameter):")
     total = 0
     drift = []
     for t in TARGETS:
@@ -184,9 +256,13 @@ def main():
         if exp != d["count"]:
             drift.append((t, d["count"], exp))
         print("  %s" % t)
-        print("    reads=%d expected=%s" % (d["count"], exp))
+        print("    non-.cfg names=%d expected=%s   (parameter sites matched in the source: %d)"
+              % (d["count"], exp, d["matched"]))
+        print("    the non-.cfg half: %s" % ", ".join(d["non_cfg"]))
+        print("    also found, but already pinned in the .cfg: %s"
+              % (", ".join(d["in_cfg"]) or "none"))
         for r in d["reads"]:
-            print("      :%-4d %s" % (r["line"], r["name"]))
+            print("      :%-4d %-18s %s" % (r["line"], r["form"], r["name"]))
         nz = {k: v for k, v in d["missed_forms"].items() if v}
         print("    forms this pattern would miss: %s"
               % (nz if nz else "none present"))
@@ -205,17 +281,22 @@ def main():
           "%d drift, fixture well-formed: %s  - the same check census.py --expect runs"
           % (len(rows), len(fixture_drift),
              "yes" if not fixture_problems else "NO (it asserts nothing)"))
-    print("\ncombined per-layer parameter slots: %d (.cfg) + %d (plain reads) = %d"
+    print("\ncombined per-layer parameter slots: %d (.cfg) + %d (non-.cfg) = %d"
           % (cfg_total, total, cfg_total + total))
     unique = sorted({r["name"] for d in data.values() for r in d["reads"]})
-    print("unique NAMES among the plain reads: %d (%s) - the rest are read by both layers"
-          % (len(unique), ", ".join(unique)))
+    print("unique NAMES the read patterns find: %d (%s)" % (len(unique), ", ".join(unique)))
+    print("  - under the ROS 1 spelling this list WAS the non-.cfg half, because a .cfg "
+          "parameter was reached by generated code, not by a call this tool can see. Under "
+          "the ROS 2 spelling the same call site declares both halves, so this list is the "
+          "whole declared surface of the two layers. The asserted figure stays the "
+          "non-.cfg half.")
     cfg_names = {p["name"] for ps in cfg.values() for p in ps}
     print("unique NAMES among the .cfg parameters: %d - `enabled` is declared by both layers"
           % len(cfg_names))
     print("so: %d per-layer SLOTS, but %d distinct NAMES across the two packages"
           % (cfg_total + total, len(cfg_names | set(unique))))
-    print("cfg/plain name collisions: %s"
+    print("names the read patterns find that the .cfg ALSO declares (the .cfg half, met at "
+          "its declaration site): %s"
           % (sorted(cfg_names & {r["name"] for d in data.values() for r in d["reads"]}) or "none"))
 
     if args.expect:
@@ -227,14 +308,14 @@ def main():
                   "the tree. Fix the pin before reading any verdict.")
             return 2
         if (drift or fixture_drift or total != EXPECTED_TOTAL
-                or cfg_total + total != 27):
+                or cfg_total + total != EXPECTED_COMBINED):
             print("\nDRIFT:")
             for t, got, exp in drift:
                 print("  %-70s got %s expected %s" % (t, got, exp))
             for d in fixture_drift:
                 print("  %s" % d)
-            print("  plain total got %d expected %d; combined got %d expected 27"
-                  % (total, EXPECTED_TOTAL, cfg_total + total))
+            print("  non-.cfg total got %d expected %d; combined got %d expected %d"
+                  % (total, EXPECTED_TOTAL, cfg_total + total, EXPECTED_COMBINED))
             print("\n%s" % census.REMEDY)
             return 1
         print("\nno drift: %d (.cfg, pinned in fixture.py and re-parsed from the tree) + "

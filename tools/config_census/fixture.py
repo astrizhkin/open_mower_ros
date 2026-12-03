@@ -87,8 +87,16 @@ FILES = {
         ],
     },
     "src/lib/navigation_layers/range_sensor_layer/cfg/RangeSensorLayer.cfg": {
-        "state": LIVE_DR,
-        "port": None,
+        "state": MIGRATED,
+        "port": (
+            "task-193 - range_sensor_layer ported to nav2 1.3.14's "
+            "nav2_costmap_2d::Layer (branch task/193-costmap-layer-port, cut from "
+            "ros2_dev @ e4ece25). The codegen block is gone because dynamic_reconfigure "
+            "has no Jazzy release; the live declarations are "
+            "RangeSensorLayer::onInitialize()'s declareBounded()/declarePlain() calls, "
+            "which carry the same 14 names and the tuned defaults the .cfg comments "
+            "record (plan §4b, §11.4)."
+        ),
         "names": [
             "clear_on_max_reading", "clear_threshold", "delta_slope", "enabled", "gamma_exp",
             "gamma_exp_clear", "inflate_cone", "mark_threshold", "min_obstacle_thickness",
