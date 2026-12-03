@@ -2,10 +2,11 @@
 
 **TIER: contract.** This package decides how the robot actually moves along a path. **Read this line first:
 the page describes the nav2 form as implemented on `task/37-ftc-nav2-controller` @ `f945467`** — every code
-claim below was read at that commit (worktree `striga/wt-m41`). **On `ros2_dev` — the base this doc branch
-cuts from — the package is still ROS 1 sources, excluded from the build; the nav2 form is not there yet.**
-This page lands with, or after, the merge of task-37 into `ros2_dev`; until then, on `ros2_dev` the ROS 1
-form (`mbf_costmap_core::CostmapController`) is what the tree holds. The re-parenting is the route the
+claim below was read at that commit (worktree `striga/wt-m41`). **That nav2 form is what `ros2_dev`
+holds: task-37 was merged there at `c8334c2`, and the package is built and tested on the branch.** The
+ROS 1 form (`mbf_costmap_core::CostmapController`) is what the **ROS 1 lines** hold — `HW_0.1.X` and
+`HW_0.1.X_FLAT` — not this one. Build, test and harness commands for this package, each with the exit
+code it was seen to return, are in [AGENTS.md](AGENTS.md). The re-parenting is the route the
 owner chose (plan §11.5, option A); a dual-compat conditional is a merge blocker on the ROS 2 line
 (epic §1), and `mbf_costmap_core` is released for no ROS 2 distro.
 
