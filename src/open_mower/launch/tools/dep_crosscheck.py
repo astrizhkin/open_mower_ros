@@ -61,7 +61,6 @@ ALLOW = {
     "launched-not-declared": {
         # Dev/sim/GUI entry points, never the product graph entered at
         # open_mower.launch.py. The product image does not carry GUI tools.
-        "rviz": "GUI; named only by sim/dev entry points (sim_mower_logic, sim_navigation, test_playback) — the headless product never launches it",
         "rviz2": "GUI; named only by the remote_rviz entry point",
         "rqt_reconfigure": "GUI dev tool; named only by remote_rviz and test_playback",
         "mower_utils": "named only by test_playback (a dev playback entry point)",
