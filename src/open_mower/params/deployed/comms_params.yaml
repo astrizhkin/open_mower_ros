@@ -1,0 +1,72 @@
+# ROS 2 parameter form of the DEPLOYED comms_params.yaml (the file OM_EXT_* points at
+# under PARAMS_PATH, i.e. the machine's ~/mower_params/). Value-preserving wrap:
+# keys, values and comments are byte-for-byte the deployed file's, indented under
+# `/**:` -> `ros__parameters:`; only the wrapper is new. Source sha256: 82169e8de5a487afbc2dda97741ff0442c68cac3de925934edf6e491c8b4af85
+# Deploying this form is a change to data on machines in the field - see README.md.
+
+/**:
+  ros__parameters:
+    #on rasberry pi os 6.6.47 we have problem with AMA0
+    #repating message "Got empty mesage from Low Level board"
+    #problem raleted to DMA enabled for UART0, seeach for issue
+    #ll_serial_port: "/dev/ttyAMA0"
+
+    cmd_vel_timout: 2.0
+    imu_accel_axes: "+y+x-z"
+    imu_gyro_axes: "+y+x-z"
+
+    ll_serial_port: "/dev/ttyAMA1"
+    #left_xesc:
+    #  xesc_type: "xesc_2040"
+    #  serial_port: "/dev/ttyS3"
+    #  hall_table_0: 255
+    #  hall_table_1: 5
+    #  hall_table_2: 3
+    #  hall_table_3: 4
+    #  hall_table_4: 1
+    #  hall_table_5: 6
+    #  hall_table_6: 2
+    #  hall_table_7: 255
+    #  motor_current_limit: 0.5
+    #  acceleration: 20.0
+    #  has_motor_temp: false
+    #  min_motor_temp: 0
+    #  max_motor_temp: 0
+    #  min_pcb_temp: 0
+    #  max_pcb_temp: 60
+    #right_xesc:
+    #  xesc_type: "xesc_2040"
+    #  serial_port: "/dev/ttyS3"
+    #  hall_table_0: 255
+    #  hall_table_1: 5
+    #  hall_table_2: 3
+    #  hall_table_3: 4
+    #  hall_table_4: 1
+    #  hall_table_5: 6
+    #  hall_table_6: 2
+    #  hall_table_7: 255
+    #  motor_current_limit: 0.5
+    #  acceleration: 20.0
+    #  has_motor_temp: false
+    #  min_motor_temp: 0
+    #  max_motor_temp: 0
+    #  min_pcb_temp: 0
+    #  max_pcb_temp: 60
+    mower_xesc:
+      xesc_type: "xesc_mini"
+      serial_port: "/dev/ttyAMA4"
+    #  hall_table_0: 255
+    #  hall_table_1: 3
+    #  hall_table_2: 1
+    #  hall_table_3: 2
+    #  hall_table_4: 5
+    #  hall_table_5: 4
+    #  hall_table_6: 6
+    #  hall_table_7: 255
+    #  motor_current_limit: 1.0
+    #  acceleration: 5.0
+    #  has_motor_temp: true
+    #  min_motor_temp: 0
+    #  max_motor_temp: 60
+    #  min_pcb_temp: 0
+    #  max_pcb_temp: 60
