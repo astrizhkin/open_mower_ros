@@ -13,7 +13,7 @@ bug.
 ```bash
 ./docker/gen-colcon-ignore.sh                # dry run — writes nothing
 # exit 0. proving line, copied byte-for-byte out of the transcript, padding included:
-# @@P4@@
+# == kept (ament -> built by colcon):    8
 
 ./docker/gen-colcon-ignore.sh --apply        # MUTATES THE TREE: writes COLCON_IGNORE files and
                                              # removes stale ones from ported packages
@@ -31,13 +31,13 @@ export WS=/home/andy/Projects/dsh/dsh-workspace/striga     # the docker-daemon v
 docker run --rm --platform linux/amd64 -v "$WS/wt-<id>":/ws <image-ref> \
   bash -lc 'cd /ws && uname -m'
 # exit 0. proving line:
-# @@P5@@
+# x86_64
 ```
 
 ```bash
 docker rm -f omqa-<task> ; docker network rm omqa-<net>    # the cleanup pair
 # exit 0 each. proving line (the name is echoed back):
-# @@P6@@
+# omqa-204-keep
 ```
 
 Three rules this page owns:
@@ -47,8 +47,9 @@ Three rules this page owns:
   single invocation and say which architecture your evidence describes.
 - **The image's entrypoint sources `/opt/ros/jazzy/setup.bash` before it runs your command.** Override
   it — `--entrypoint sleep`, the long-lived-container pattern — and every later step must source the
-  environment itself, or the build dies with `Could not find ament_cmake`. That is an environment
-  fault, not a code fault; name which it is.
+  environment itself, or colcon is not runnable at all. `docker/branch-check.sh` recognises that case
+  itself: when its build step exits **126 or above** it prints that this is an **environment fault,
+  not a code fault**, and points at the sourcing rule. Name which kind of fault you are reporting.
 - **`--env-file` does not strip quotes.** Re-declare the variable with `-e` after `--env-file`, where
   the last value wins. Never edit the owner's env file to make a run pass.
 
@@ -65,6 +66,9 @@ Three rules this page owns:
   on this page works around it, and `docker exec` into a container you did not start through the guard
   is not available on this host: use `docker run --rm` plus a bind mount.
 
-Verified at e4ece2516ffbb5a8a7c999f1700256947f0d9b0a on 2026-12-03 · linux/amd64 · image
-`sha256:14ec69b28c4ef3efb9af320af97da0d1dffc7ae7d2c9f19f4971d064dd5c88bc` · evidence:
-`team/epic/epic-1-ros2/artifacts/task-204/e4ece25-developer-agents-verify-2026-12-03.md`
+Verified at e84607731405f71ff57a713f0ee109cc851ac06e on 2026-12-03 · linux/amd64 · image
+`sha256:14ec69b28c4ef3efb9af320af97da0d1dffc7ae7d2c9f19f4971d064dd5c88bc` — that SHA is the tree
+every command above was run against: branch `task/204-agents-wave1`, cut from
+`ros2_dev @ e4ece2516ffbb5a8a7c999f1700256947f0d9b0a`, and the diff between the two is markdown
+only, so every instrument above is byte-identical at both. · evidence:
+`team/epic/epic-1-ros2/artifacts/task-204/e846077-developer-agents-verify-2026-12-03.md`

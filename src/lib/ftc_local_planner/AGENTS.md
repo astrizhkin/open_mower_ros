@@ -16,21 +16,28 @@ src/lib/ftc_local_planner/test/run_harness.sh <follow|obstacle|deviation|stock_c
 # WS=/ws and INSTALL=/tmp/wsinstall; pass INSTALL through if you built elsewhere — with
 # `colcon build --merge-install` in /ws that is INSTALL=/ws/install.
 # exit 0 for `follow`. proving line:
-# @@P19@@
+# VERDICT: PASS
 ```
 
 **`obstacle` and `deviation` are expected to end with the controller refusing** — a scenario whose
 expectation is "the harness saw the refusal" also exits 0. A harness that cannot fail is not a control,
-so run at least one of them whenever you run `follow`.
+so run at least one of them whenever you run `follow`. The refusal scenario's own line, verbatim from
+the same transcript as the line above:
+
+```
+REFUSAL: yes — the harness saw the controller refuse
+```
 
 ## The unit tests
 
 The `colcon test` / `colcon test-result` pair is a workspace-level colcon command and is owned by the
 repository root: [../../../AGENTS.md](../../../AGENTS.md). Run it with
-`--packages-select ftc_local_planner`. **The verdict's exit code is `colcon test-result`'s, never
-`colcon test`'s.** At the SHA below that pair reported:
+`colcon test --merge-install --packages-select ftc_local_planner`. **The verdict's exit code is
+`colcon test-result`'s, never `colcon test`'s.** At the SHA below that pair reported, verbatim:
 
-> @@P20@@
+```
+Summary: 11 tests, 0 errors, 0 failures, 0 skipped
+```
 
 ## What this page does not cover
 
@@ -47,6 +54,9 @@ repository root: [../../../AGENTS.md](../../../AGENTS.md). Run it with
   `controller_server` in a test host; the product start is red and owned by
   [../../open_mower/launch/AGENTS.md](../../open_mower/launch/AGENTS.md).
 
-Verified at e4ece2516ffbb5a8a7c999f1700256947f0d9b0a on 2026-12-03 · linux/amd64 · image
-`sha256:14ec69b28c4ef3efb9af320af97da0d1dffc7ae7d2c9f19f4971d064dd5c88bc` · evidence:
-`team/epic/epic-1-ros2/artifacts/task-204/e4ece25-developer-agents-verify-2026-12-03.md`
+Verified at e84607731405f71ff57a713f0ee109cc851ac06e on 2026-12-03 · linux/amd64 · image
+`sha256:14ec69b28c4ef3efb9af320af97da0d1dffc7ae7d2c9f19f4971d064dd5c88bc` — that SHA is the tree
+every command above was run against: branch `task/204-agents-wave1`, cut from
+`ros2_dev @ e4ece2516ffbb5a8a7c999f1700256947f0d9b0a`, and the diff between the two is markdown
+only, so every instrument above is byte-identical at both. · evidence:
+`team/epic/epic-1-ros2/artifacts/task-204/e846077-developer-agents-verify-2026-12-03.md`

@@ -41,9 +41,11 @@ someone else's looks exactly like one that does not.
 
 The recipe in this directory and the image it produced were checked against each other by the
 instrument owned by [../../../tools/AGENTS.md](../../../tools/AGENTS.md) — run in the container's own
-mode, which is what the runner uses. At the SHA below it reported:
+mode, which is what the runner uses. At the SHA below it reported, verbatim:
 
-> @@P7@@
+```
+   ASSERTED  every declared package is installed in the image: 14 of 14 found, 0 missing
+```
 
 That is the only verified statement on this page, and it is a statement about **this** recipe and
 **this** image, not about any other image carrying the same tag.
@@ -58,8 +60,11 @@ That is the only verified statement on this page, and it is a statement about **
 - **It says nothing about arm64 packaging.** The arm64 apt index has never been checked for the nav2
   planner debs; nobody may claim arm64 until it is.
 - **The container form, the entrypoint rule and the cleanup pair are not here** — they are owned by
-  [../AGENTS.md](../AGENTS.md).
+  [../../AGENTS.md](../../AGENTS.md).
 
-Verified at e4ece2516ffbb5a8a7c999f1700256947f0d9b0a on 2026-12-03 · linux/amd64 · image
-`sha256:14ec69b28c4ef3efb9af320af97da0d1dffc7ae7d2c9f19f4971d064dd5c88bc` · evidence:
-`team/epic/epic-1-ros2/artifacts/task-204/e4ece25-developer-agents-verify-2026-12-03.md`
+Verified at e84607731405f71ff57a713f0ee109cc851ac06e on 2026-12-03 · linux/amd64 · image
+`sha256:14ec69b28c4ef3efb9af320af97da0d1dffc7ae7d2c9f19f4971d064dd5c88bc` — that SHA is the tree
+every command above was run against: branch `task/204-agents-wave1`, cut from
+`ros2_dev @ e4ece2516ffbb5a8a7c999f1700256947f0d9b0a`, and the diff between the two is markdown
+only, so every instrument above is byte-identical at both. · evidence:
+`team/epic/epic-1-ros2/artifacts/task-204/e846077-developer-agents-verify-2026-12-03.md`

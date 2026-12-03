@@ -15,7 +15,7 @@ export WS=/home/andy/Projects/dsh/dsh-workspace/striga     # the docker-daemon v
 docker run --rm --platform linux/amd64 -v "$WS/wt-<id>":/ws <image-ref> \
   bash -lc 'cd /ws && ./docker/branch-check.sh --image <the same ref>'
 # exit 0. proving line, copied from the transcript:
-# @@P1@@
+# BRANCH CHECK PASSED: 8 steps, every one exit 0.
 ```
 
 `docker/branch-check.sh` runs 8 steps in order and **the first non-zero step ends the run**, exiting
@@ -27,16 +27,24 @@ with that step's own code — so `1` (the answer is no) stays distinguishable fr
 ```bash
 colcon build --merge-install
 # exit 0. the proving line is colcon's own — quote it, never a hand-timed number:
-# @@P2@@
+# Summary: 8 packages finished [2min 51s]
 
-colcon test --packages-select <pkg>     # NOT the verdict — see the trap below
-colcon test-result --verbose            # the verdict's exit code is THIS one's
+colcon test --merge-install --packages-select <pkg>   # NOT the verdict — see the trap below
+colcon test-result --verbose             # the verdict's exit code is THIS one's
 # exit 0. proving line:
-# @@P3@@
+# Summary: 11 tests, 0 errors, 0 failures, 0 skipped
 ```
 
-**The trap, stated next to the command:** `colcon test` exits **0** while printing
-`1 package had test failures`. A gate that reads `colcon test`'s return code is a false green.
+**The trap, stated next to the command:** `colcon test` exits **0** even when a package reports test
+failures. A gate that reads `colcon test`'s return code is a false green.
+
+**Two more ways this pair lies, both seen while writing this page.** `--merge-install` is not a
+build-only flag: run `colcon test` without it against a merged install space and it dies with
+`The install directory 'install' was created with the layout 'merged'` and exits **1** — an
+environment fault, not a code fault, and it looks like a test failure. And `colcon test-result`
+exits **0** on an empty result set (`Summary: 0 tests, 0 errors, 0 failures, 0 skipped`): a package
+with no tests, or a test step that never ran, is indistinguishable from a passing one. **Read the
+count, not just the code.**
 
 **A duration without its kind of run is not evidence.** The line above is colcon's own summary from a
 **cold** build in a fresh tree, native amd64, at the SHA on the last line of this file. Incremental
@@ -69,6 +77,9 @@ Each owns the commands that live in its own directory; none of them restate the 
 | [src/open_mower/launch/AGENTS.md](src/open_mower/launch/AGENTS.md) | the launch tree and the launch-side gates |
 | [src/lib/ftc_local_planner/AGENTS.md](src/lib/ftc_local_planner/AGENTS.md) | the FTC controller plugin's own harness |
 
-Verified at e4ece2516ffbb5a8a7c999f1700256947f0d9b0a on 2026-12-03 · linux/amd64 · image
-`sha256:14ec69b28c4ef3efb9af320af97da0d1dffc7ae7d2c9f19f4971d064dd5c88bc` · evidence:
-`team/epic/epic-1-ros2/artifacts/task-204/e4ece25-developer-agents-verify-2026-12-03.md`
+Verified at e84607731405f71ff57a713f0ee109cc851ac06e on 2026-12-03 · linux/amd64 · image
+`sha256:14ec69b28c4ef3efb9af320af97da0d1dffc7ae7d2c9f19f4971d064dd5c88bc` — that SHA is the tree
+every command above was run against: branch `task/204-agents-wave1`, cut from
+`ros2_dev @ e4ece2516ffbb5a8a7c999f1700256947f0d9b0a`, and the diff between the two is markdown
+only, so every instrument above is byte-identical at both. · evidence:
+`team/epic/epic-1-ros2/artifacts/task-204/e846077-developer-agents-verify-2026-12-03.md`

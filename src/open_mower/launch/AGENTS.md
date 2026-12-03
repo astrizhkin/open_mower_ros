@@ -16,11 +16,11 @@ owned by [../../../docker/AGENTS.md](../../../docker/AGENTS.md).
 source install/setup.bash
 OM_HW_SIMULATION=True ros2 launch open_mower open_mower.launch.py
 # exit 1. the marker — the package the launch dies naming — copied from the transcript:
-# @@P13@@
+#    [ERROR] [launch]: Caught exception in launch (see debug for traceback): "package 'mbf_costmap_nav' not found, searching: ['/ws/install', '/opt/ros/jazzy']"
 
 ros2 launch open_mower open_mower.launch.py        # hardware variant: OM_HW_SIMULATION unset, as striga.env ships it
 # exit 1. marker:
-# @@P14@@
+#    [ERROR] [launch]: Caught exception in launch (see debug for traceback): "package 'mower_comms' not found, searching: ['/ws/install', '/opt/ros/jazzy']"
 ```
 
 **`ros2 launch`'s exit code is never the verdict.** The start is red at the SHA on the last line of this
@@ -40,14 +40,14 @@ These four live in `launch/tools/`, so they are owned **here**, not by
 ```bash
 python3 -B src/open_mower/launch/tools/dep_crosscheck.py
 # exit 0. proving line:
-# @@P15@@
+# VERDICT: PASS — every difference between the three statements is explained
 # A stale allow-list entry is a failure, not a comment: an entry that explains nothing is a
 # statement about the tree that has stopped being true.
 
 python3 -B src/open_mower/launch/tools/expected_nodes.py --evaluate \
     src/open_mower/launch/ros2 open_mower.launch.py --variant simulation
 # exit 0. proving line:
-# @@P16@@
+# # distinct node names: 15 ; rows: 15 ; duplicated names: none
 # --variant hardware is the other gate input. Both lists are DERIVED artifacts: a hand-edited
 # list stops being a check. Any change under launch/ros2/** is not done until this has run and
 # the lists have been regenerated.
@@ -55,17 +55,39 @@ python3 -B src/open_mower/launch/tools/expected_nodes.py --evaluate \
 python3 -B src/open_mower/launch/tools/env_parity.py check \
     src/open_mower/launch src/open_mower/launch/ros2
 # exit 0. proving line:
-# @@P17@@
+# VERDICT: PASS — same name set, 0 renamed, 0 dropped. 14 kind-set difference(s) listed; 0 of them change whether a name is hard-required, and those are the ones to read.
 
 python3 -B src/open_mower/launch/tools/ready_gate.py \
-    --manifest src/open_mower/launch/tools/EXPECTED_NODES.txt --stubs
-# exit 0. proving line — the "AGAINST STUBS" clause is part of the line, not a footnote:
-# @@P18@@
+    --manifest src/open_mower/launch/tools/EXPECTED_NODES.simulation.txt --stubs
+# exit 0 — but only when the stub nodes are started from the SAME manifest the gate reads
+# (`stub_node.py --from-manifest <that file>`). The "AGAINST STUBS" clause is part of the line,
+# not a footnote:
+# VERDICT: PASS — 15 of 15 nodes present, 7 publisher expectations met (AGAINST STUBS — test instruments, not product nodes)
 ```
 
-The gate run needs a graph in the same container (no host networking under the guard), so it is paired
-with the stub graph: `ros2 launch src/open_mower/launch/tools/stub_graph.launch.py`. `--stubs` is not
-decoration — it is what makes the verdict say it was measured against test instruments.
+**The gate refuses the committed union manifest, and that is the instrument working:**
+
+```
+MANIFEST ERROR: these node names appear in more than one row: joy_teleop, mower_comms
+```
+
+exit **2** — a manifest error, not a verdict. `EXPECTED_NODES.txt` names `mower_comms` and
+`joy_teleop` twice (one row per mutually exclusive branch), so one live node would satisfy two
+rows and the count would rise without the graph changing. It is a review aid, not a gate input.
+And it is **not a superset** of the variant lists at this commit: it omits `joy`, which the
+simulation variant starts, so pairing `stub_graph.launch.py` — which always builds from the union
+file — with a variant manifest reports a truthful FAIL:
+
+```
+VERDICT: FAIL — 14 of 15 nodes present, 7 publisher expectations met (AGAINST STUBS — test instruments, not product nodes)
+```
+
+exit **1**. That FAIL is a stale derived artifact, not a product failure: regenerate the union list
+or stop reading it, but do not "fix" the gate.
+
+The gate needs a graph in the same container (no host networking under the guard), so the stub
+process and the gate share one `docker run`. `--stubs` is not decoration — it is what makes the
+verdict say it was measured against test instruments.
 
 ## What this page does not cover
 
@@ -85,6 +107,9 @@ decoration — it is what makes the verdict say it was measured against test ins
 - **`expected_nodes.py` derives its list by executing the launch definition**, not by observing a live
   graph; the `publishes=` column is read from source, not observed.
 
-Verified at e4ece2516ffbb5a8a7c999f1700256947f0d9b0a on 2026-12-03 · linux/amd64 · image
-`sha256:14ec69b28c4ef3efb9af320af97da0d1dffc7ae7d2c9f19f4971d064dd5c88bc` · evidence:
-`team/epic/epic-1-ros2/artifacts/task-204/e4ece25-developer-agents-verify-2026-12-03.md`
+Verified at e84607731405f71ff57a713f0ee109cc851ac06e on 2026-12-03 · linux/amd64 · image
+`sha256:14ec69b28c4ef3efb9af320af97da0d1dffc7ae7d2c9f19f4971d064dd5c88bc` — that SHA is the tree
+every command above was run against: branch `task/204-agents-wave1`, cut from
+`ros2_dev @ e4ece2516ffbb5a8a7c999f1700256947f0d9b0a`, and the diff between the two is markdown
+only, so every instrument above is byte-identical at both. · evidence:
+`team/epic/epic-1-ros2/artifacts/task-204/e846077-developer-agents-verify-2026-12-03.md`

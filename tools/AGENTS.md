@@ -16,26 +16,26 @@ test wearing a green coat.
 ```bash
 python3 -B tools/check_manifests.py
 # exit 0. proving line:
-# @@P8@@
+# manifests examined: 29, invalid: 0
 # exit 2 when the examined count is zero — "no package.xml found", refusing to report a result.
 
 python3 -B tools/package_state.py check
 # exit 0. proving line:
-# @@P9@@
+# CHECK PASS: package-state list matches the tree (29 packages)
 # exit 1 on drift, and hard-fails on an EXCLUSION CONFLICT: a package the state list calls built
 # while a COLCON_IGNORE marker excludes it.
 
 python3 -B tools/config_census/census.py --expect
 # exit 0. proving line:
-# @@P10@@
+# no drift: every discovered file is pinned live-dr, every migrated file is undiscovered and still parses to its pinned name set, and no name set moved. (4 live-dr / 3 migrated / 0 absent; 134 names pinned, 88 discovered live)
 
 python3 -B tools/config_census/plain_reads.py --expect
 # exit 0. proving line:
-# @@P11@@
+# no drift: 17 (.cfg, pinned in fixture.py and re-parsed from the tree) + 10 (plain reads) = 27, as pinned; and the whole-fixture state check (7 files examined) is clean.
 
 python3 -B tools/image_recipe_check.py --dockerfile docker/dev/ros2/Dockerfile --image <ref-or-id>
 # exit 0. proving line:
-# @@P12@@
+#    ASSERTED  every declared package is installed in the image: 14 of 14 found, 0 missing
 # exit 2 = CANNOT ASK: the recipe parsed to zero packages, or no image was named on a docker host.
 ```
 
@@ -67,6 +67,9 @@ is a different number and both are printed.
 - **The runner's ordering is not here.** Which of these run automatically, and in what order, is the
   root page's: [../AGENTS.md](../AGENTS.md).
 
-Verified at e4ece2516ffbb5a8a7c999f1700256947f0d9b0a on 2026-12-03 · linux/amd64 · image
-`sha256:14ec69b28c4ef3efb9af320af97da0d1dffc7ae7d2c9f19f4971d064dd5c88bc` · evidence:
-`team/epic/epic-1-ros2/artifacts/task-204/e4ece25-developer-agents-verify-2026-12-03.md`
+Verified at e84607731405f71ff57a713f0ee109cc851ac06e on 2026-12-03 · linux/amd64 · image
+`sha256:14ec69b28c4ef3efb9af320af97da0d1dffc7ae7d2c9f19f4971d064dd5c88bc` — that SHA is the tree
+every command above was run against: branch `task/204-agents-wave1`, cut from
+`ros2_dev @ e4ece2516ffbb5a8a7c999f1700256947f0d9b0a`, and the diff between the two is markdown
+only, so every instrument above is byte-identical at both. · evidence:
+`team/epic/epic-1-ros2/artifacts/task-204/e846077-developer-agents-verify-2026-12-03.md`
