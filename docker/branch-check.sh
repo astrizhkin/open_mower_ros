@@ -11,18 +11,26 @@
 # So this is not a refactor of an existing gate: **it is the first runner.** An instrument
 # nobody invokes is not a gate (TEAM.md §3).
 #
-# WHAT IT RUNS, IN THIS ORDER
+# WHAT IT RUNS, IN THIS ORDER — 8 steps
 #   1 tools/check_manifests.py                      pre-build: every package.xml must parse
 #   2 docker/gen-colcon-ignore.sh                   the marker set, derived from the tree
 #   3 tools/config_census/census.py --expect        the config surface: state + name sets
 #   4 tools/config_census/plain_reads.py --expect   the same fixture assertion + the plain reads
-#   5 colcon build --merge-install                  the build itself
-#   6 tools/package_state.py check                  post-build: state list vs tree
-#   7 src/open_mower/launch/tools/dep_crosscheck.py launch tree vs manifest vs pinned lists
+#   5 tools/image_recipe_check.py                   pre-build: the recipe vs the image it runs in
+#   6 colcon build --merge-install                  the build itself
+#   7 tools/package_state.py check                  post-build: state list vs tree
+#   8 src/open_mower/launch/tools/dep_crosscheck.py launch tree vs manifest vs pinned lists
 #
-# Steps 1, 2 and 6 are the ones TEAM.md §2.2 already named, in the same positions: the
+# Steps 1, 2 and 7 are the ones TEAM.md §2.2 already named, in the same positions: the
 # manifest check and the ignore generator BEFORE the build, the package-state check AFTER
-# it. Steps 3, 4 and 7 are the ones nothing used to run.
+# it. Steps 3, 4 and 8 are the ones nothing used to run.
+#
+# Step 5 is task-186's, and its position is the point. At `6b31e04` the recipe in the tree
+# (`docker/dev/ros2/Dockerfile`) declared **0 nav2 packages** while the image every role was
+# building against carried **8** — the image had come from `task/153`, a branch that was never
+# merged — and no gate could see it. A build in an environment that does not match the recipe
+# spends 2.5 minutes producing a result that does not describe the tree, so the environment is
+# checked BEFORE the build, and a red there stops the run before the build is paid for.
 #
 # EXIT RULE — the part that makes it a gate
 # Each step runs **unpiped**, so its output reaches the terminal as it happens and its real
@@ -34,7 +42,7 @@
 #
 # ENVIRONMENT
 # Run it inside the ROS 2 dev image, where the image entrypoint has sourced
-# /opt/ros/jazzy/setup.bash. Override the entrypoint and step 5 dies with 127 /
+# /opt/ros/jazzy/setup.bash. Override the entrypoint and step 6 dies with 127 /
 # "Could not find ament_cmake" — that is an environment fault, not a code fault, and the
 # line below says which. Native amd64 on this host (§4.5); the header prints the arch so
 # the evidence names what it measured.
@@ -42,9 +50,44 @@
 # Usage (from the host, under the guard):
 #   docker run --rm --platform linux/amd64 -v $WS/wt/<tree>:/ws <image> \
 #     bash -lc 'cd /ws && ./docker/branch-check.sh'
+#
+# WHICH IMAGE step 5 compares against — and why no id is written in this file
+# TEAM.md §1.3 carries no image id on purpose: ids change on every rebuild and a stale id in
+# a contract is worse than no id. So the image is an **argument**:
+#   docker run --rm --platform linux/amd64 -v $WS/wt/<tree>:/ws <image> \
+#     bash -lc 'cd /ws && ./docker/branch-check.sh --image <the ref you just ran>'
+# Inside the container there is no docker, so with `--image` named the step says so and
+# inspects **the environment it is running in** — which is the image the build is about to
+# use — printing a fingerprint of the installed-package set instead of an id (an image id is
+# not readable from inside a container). Run the tool itself on the host with `--image <ref>`
+# and it prints the id it inspected; the two measurements carry the same fingerprint.
+# **Omitting `--image` is not a skip:** step 5 still runs, still prints both examined counts,
+# and can still stop the run.
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || { echo "branch-check: cannot reach the repo root"; exit 2; }
+
+IMAGE=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --image)
+      if [ $# -lt 2 ] || [ -z "$2" ]; then
+        echo "branch-check: --image needs a value (a ref or id; no id is hard-coded here)"
+        exit 2
+      fi
+      IMAGE="$2"; shift 2 ;;
+    --image=*)
+      IMAGE="${1#--image=}"; shift ;;
+    -h|--help)
+      echo "usage: ./docker/branch-check.sh [--image <ref-or-id>]"
+      echo "Run it inside the ROS 2 dev image. --image names the image step 5 compares the"
+      echo "recipe against; inside a container the step inspects the container it runs in."
+      exit 0 ;;
+    *)
+      echo "branch-check: unknown argument '$1' (usage: ./docker/branch-check.sh [--image <ref-or-id>])"
+      exit 2 ;;
+  esac
+done
 
 STEPS=0
 FAILED=""
@@ -72,14 +115,21 @@ run_step () {          # run_step <n> <label> <command...>
 printf '== branch-check: %s\n' "$(pwd)"
 printf '== arch=%s  python=%s  colcon=%s\n' \
   "$(uname -m)" "$(python3 -V 2>&1)" "$(command -v colcon || echo 'NOT ON PATH')"
+printf '== step 5 image argument: %s\n' \
+  "${IMAGE:-none — step 5 inspects the image this run is executing in}"
 
 run_step 1 "check_manifests"        python3 -B tools/check_manifests.py
 run_step 2 "gen-colcon-ignore"      ./docker/gen-colcon-ignore.sh
 run_step 3 "census --expect"        python3 -B tools/config_census/census.py --expect
 run_step 4 "plain_reads --expect"   python3 -B tools/config_census/plain_reads.py --expect
-run_step 5 "colcon build --merge-install" colcon build --merge-install
-run_step 6 "package_state check"    python3 -B tools/package_state.py check
-run_step 7 "dep_crosscheck"         python3 -B src/open_mower/launch/tools/dep_crosscheck.py
+
+RECIPE_ARGS=(--dockerfile docker/dev/ros2/Dockerfile)
+if [ -n "$IMAGE" ]; then RECIPE_ARGS+=(--image "$IMAGE"); fi
+run_step 5 "image recipe vs image"  python3 -B tools/image_recipe_check.py "${RECIPE_ARGS[@]}"
+
+run_step 6 "colcon build --merge-install" colcon build --merge-install
+run_step 7 "package_state check"    python3 -B tools/package_state.py check
+run_step 8 "dep_crosscheck"         python3 -B src/open_mower/launch/tools/dep_crosscheck.py
 
 printf '\nBRANCH CHECK PASSED: %d steps, every one exit 0.\n' "$STEPS"
 exit 0
