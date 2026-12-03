@@ -29,7 +29,7 @@ def generate_launch_description():
                        "/xbot_positioning/odom_3d_out:=/null/xbot_positioning/odom_3d_out",
                        "/xbot_positioning/odom_2d_out:=/null/xbot_positioning/odom_2d_out"],
         ),
-        Node(package="rviz", executable="rviz", name="rviz",
+        Node(package="rviz2", executable="rviz2", name="rviz",
              arguments=["-d", os.path.join(RVIZ_DIR, "playback.rviz")]),
         Node(package="mower_utils", executable="xbot_pose_converter", name="converter1",
              parameters=[{"topic": "/xbot_driver_gps/xb_pose", "frame": "map"}]),
