@@ -71,6 +71,15 @@ ALLOW = {
         "rviz2": "GUI; named by the remote_rviz, sim_mower_logic, sim_navigation and test_playback entry points",
         "rqt_reconfigure": "GUI dev tool; named only by remote_rviz and test_playback",
         "mower_utils": "named only by test_playback (a dev playback entry point)",
+        # task-181 surfaced this one by removing costmap_2d from the manifest: the PRODUCT
+        # graph no longer names it (nav2's own hosts replaced mbf_costmap_nav and the ROS 1
+        # costmap node), so the only remaining reference is a dev replay entry point that
+        # cannot start here anyway — `ros-jazzy-costmap-2d` is absent from the index (plan
+        # §11.0) and the entry point's other node, mower_comms/uss_slowdown_costmap, is
+        # COLCON_IGNORE'd. Naming the asymmetry is honest; declaring the package in the
+        # product manifest would not be. The dev-launch redesign owns that file, and this
+        # entry going stale is how its replacement gets noticed.
+        "costmap_2d": "named only by uss_slowdown_sim (a bag-replay dev entry point, not the product graph); the package is absent from the Jazzy index and the entry point's other node is unported, so that graph cannot start — the product's costmap nodes are nav2_costmap_2d",
         "rosbag2_cli": "named only by debug/sim entry points (debug/positioning, debug/slip, test_playback, uss_slowdown_sim); the product's include/_record.launch.py runs `ros2 bag record` through ExecuteProcess, which the Node scan cannot see — its own docstring names installation an image question",
         # ESC bring-up for the hoverboard / odrive 4x4 bodies. These include files
         # are reachable from NO top-level entry point (grep of the whole launch
