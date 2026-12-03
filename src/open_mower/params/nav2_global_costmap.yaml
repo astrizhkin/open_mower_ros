@@ -29,6 +29,11 @@ global_costmap:
       resolution: 0.10
       transform_tolerance: 0.5
 
+      # costmap_common_params.yaml:5, loaded into the global_costmap namespace by the ROS 1
+      # graph (_move_base.launch:14). nav2 reads it on the costmap node, as a circle when no
+      # `footprint` polygon is given.
+      robot_radius: 0.3
+
       # ROS 1's `static_map: true` (global_costmap_params.yaml:6) is a mechanism flag with
       # no nav2 twin: in nav2 the mechanism IS the StaticLayer plugin.
       plugins: ["static_layer"]

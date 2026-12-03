@@ -106,23 +106,30 @@ def generate_launch_description():
         remappings=[("joint_states", "different_joint_states")],
     ))
 
-    # nav2's controller host. The cmd_vel remap is the product's: the ROS 1 node had
-    # remap cmd_vel→/nav_vel (_move_base.launch:13) because twist_mux owns /cmd_vel, and
-    # nav2 publishes on `cmd_vel` by default, so the remap carries over unchanged.
+    # nav2's controller host. Two remaps, both deliberate:
+    #   cmd_vel → /nav_vel — the product's, carried from _move_base.launch:13 because
+    #     twist_mux owns /cmd_vel and nav2 publishes on `cmd_vel` by default.
+    #   follow_path → /follow_path — nav2 builds its action server name relative to the node,
+    #     so the default would be /controller_server/follow_path. plan §12.3 names the
+    #     product's action names at the root (`/follow_path`, `/compute_path_to_pose`) and
+    #     says the mower_logic port should default to them "so a namespace change is a launch
+    #     edit, not a code edit". Pinning them here is what makes that default true.
     controller_server = LifecycleNode(
         package="nav2_controller", executable="controller_server",
         name="controller_server", namespace="", output="screen",
-        remappings=[("cmd_vel", "/nav_vel")],
+        remappings=[("cmd_vel", "/nav_vel"), ("follow_path", "/follow_path")],
         parameters=_params("nav2_controller_server.yaml", "nav2_local_costmap.yaml",
                            "mower_ftc_local_planner.yaml", "docking_ftc_local_planner.yaml"),
     )
     ld.add_action(controller_server)
     _activate(ld, controller_server)
 
-    # nav2's global-planner host, registered for the two drive-to-pose uses only (§12.2).
+    # nav2's global-planner host, registered for the two drive-to-pose uses only (§12.2),
+    # with the same root-namespace action name for the same reason (§12.3).
     planner_server = LifecycleNode(
         package="nav2_planner", executable="planner_server",
         name="planner_server", namespace="", output="screen",
+        remappings=[("compute_path_to_pose", "/compute_path_to_pose")],
         parameters=_params("nav2_planner_server.yaml", "nav2_global_costmap.yaml"),
     )
     ld.add_action(planner_server)
