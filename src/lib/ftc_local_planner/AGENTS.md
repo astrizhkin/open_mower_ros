@@ -1,0 +1,52 @@
+# src/lib/ftc_local_planner/ — agent guide
+
+The FTC nav2 controller and goal-checker plugins — the only product plugin built **and tested** on this
+branch. What the package is, what each plugin does, and which history commits must not be "fixed" by
+accident: [README.md](README.md).
+
+## The package's own harness
+
+Where a script exists, the script is the command. `test/run_harness.sh` owns its scenarios, its
+thresholds and its teardown; this page names it and its exit contract and does not retype its body.
+
+```bash
+src/lib/ftc_local_planner/test/run_harness.sh <follow|obstacle|deviation|stock_checker|short_path>
+# exit 0 = the scenario's expectation held; 1 = it did not.
+# Run inside the dev container with the workspace already built. The script defaults
+# WS=/ws and INSTALL=/tmp/wsinstall; pass INSTALL through if you built elsewhere — with
+# `colcon build --merge-install` in /ws that is INSTALL=/ws/install.
+# exit 0 for `follow`. proving line:
+# @@P19@@
+```
+
+**`obstacle` and `deviation` are expected to end with the controller refusing** — a scenario whose
+expectation is "the harness saw the refusal" also exits 0. A harness that cannot fail is not a control,
+so run at least one of them whenever you run `follow`.
+
+## The unit tests
+
+The `colcon test` / `colcon test-result` pair is a workspace-level colcon command and is owned by the
+repository root: [../../../AGENTS.md](../../../AGENTS.md). Run it with
+`--packages-select ftc_local_planner`. **The verdict's exit code is `colcon test-result`'s, never
+`colcon test`'s.** At the SHA below that pair reported:
+
+> @@P20@@
+
+## What this page does not cover
+
+- **No mowing pass.** `mower_logic` and the coverage planner are not ported on this branch: there is no
+  behaviour tree and no `ExePath` client. The harness proves the controller half, inside a test host.
+- **The harness feeds `FollowPath` a path directly.** The NavFn planner pick configured in
+  `test/config/ftc_planner_server.yaml` is **not exercised** by `run_harness.sh`, and that file carries
+  measured defects (plugin lookup name, an integer where a double is declared, a `global_costmap` block
+  nested where nothing reads it). Loading the planner is a different run with a different config.
+- **`colcon test` for this package covers the gtest suites** (`test_plugin_load.cpp`,
+  `test_ftc_goal_checker.cpp`), not the harness scenarios. A green test suite says nothing about the
+  follow/obstacle/deviation behaviour, and vice versa.
+- **Nothing here proves the plugin is in the product launch tree.** It is reachable through
+  `controller_server` in a test host; the product start is red and owned by
+  [../../open_mower/launch/AGENTS.md](../../open_mower/launch/AGENTS.md).
+
+Verified at e4ece2516ffbb5a8a7c999f1700256947f0d9b0a on 2026-12-03 · linux/amd64 · image
+`sha256:14ec69b28c4ef3efb9af320af97da0d1dffc7ae7d2c9f19f4971d064dd5c88bc` · evidence:
+`team/epic/epic-1-ros2/artifacts/task-204/e4ece25-developer-agents-verify-2026-12-03.md`

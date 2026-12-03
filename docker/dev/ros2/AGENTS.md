@@ -1,0 +1,65 @@
+# docker/dev/ros2/ — agent guide
+
+The ROS 2 dev image: its recipe (`Dockerfile`), and the long-lived dev container started by `run.sh`.
+What the image is for and why the distro is a build argument: [README.md](README.md).
+
+**Every command on this page is amd64 unless it says otherwise.** Day-to-day work on this host is
+native x86_64; **arm64 is verified by a dispatched Gitea Action run by devops, or on hardware — never by
+an emulated build here.** The README's build and run examples are arm64-framed and predate that
+decision; they describe the Pi, not this host.
+
+## The image build — named, and **not verified**
+
+```bash
+DOCKER_BUILDKIT=0 docker build --platform linux/amd64 --build-arg ROS2_DISTRO=jazzy \
+  -t <local-tag> docker/dev/ros2          # the build context is THIS directory, not the repo root
+```
+
+**No exit code and no proving line are given, because this command was not run.** It was not run on
+2026-12-03 by `task-204`, for three reasons: an image build needs the coordinator's authorisation; it
+costs ~1.2 GB on a host at 97 % with ~3.7 G free; and today's apt index may resolve newer
+`1.3.14-1noble.<date>` builds, so a rebuild would confirm a **different package set** than the image
+every role is pinned to (`sha256:14ec69b28c4ef3efb9af320af97da0d1dffc7ae7d2c9f19f4971d064dd5c88bc`).
+**Treat the block above as a pointer to the recipe, not as a command known to work.**
+
+## The dev container — named, and **not verified on this host**
+
+```bash
+bash docker/dev/ros2/run.sh jazzy         # starts omdev2 and prints the two discovery settings
+```
+
+**No exit code and no proving line, because running it as it stands breaks three rules on this host**
+(board `task-205` carries the fix): it starts `--platform linux/arm64`; it bind-mounts the **shared**
+checkout read-write into a container running as root, which leaves root-owned artefacts in a tree
+someone else is building in; and its last line is a `docker exec`, which the guard denies for a
+container you did not start through it. **Do not run it expecting the green the README describes.**
+What the script is *for* is still true and still worth copying: it sets `ROS_DOMAIN_ID` and
+`ROS_AUTOMATIC_DISCOVERY_RANGE` and **prints them**, because a graph that shares a DDS domain with
+someone else's looks exactly like one that does not.
+
+## What this page does cover, read-only
+
+The recipe in this directory and the image it produced were checked against each other by the
+instrument owned by [../../../tools/AGENTS.md](../../../tools/AGENTS.md) — run in the container's own
+mode, which is what the runner uses. At the SHA below it reported:
+
+> @@P7@@
+
+That is the only verified statement on this page, and it is a statement about **this** recipe and
+**this** image, not about any other image carrying the same tag.
+
+## What this page does not cover
+
+- **It does not verify the image.** Nothing here proves the pinned image still exists, still builds, or
+  matches the tag `striga-ros2-dev:jazzy-amd64`; it proves only that the recipe's declared packages are
+  installed in the image that was inspected.
+- **It does not cover the production image path at all** — `docker/Dockerfile.proxy` is built by Gitea
+  Actions on an arm64 runner and is devops's (rule 16).
+- **It says nothing about arm64 packaging.** The arm64 apt index has never been checked for the nav2
+  planner debs; nobody may claim arm64 until it is.
+- **The container form, the entrypoint rule and the cleanup pair are not here** — they are owned by
+  [../AGENTS.md](../AGENTS.md).
+
+Verified at e4ece2516ffbb5a8a7c999f1700256947f0d9b0a on 2026-12-03 · linux/amd64 · image
+`sha256:14ec69b28c4ef3efb9af320af97da0d1dffc7ae7d2c9f19f4971d064dd5c88bc` · evidence:
+`team/epic/epic-1-ros2/artifacts/task-204/e4ece25-developer-agents-verify-2026-12-03.md`
