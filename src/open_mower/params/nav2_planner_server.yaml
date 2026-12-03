@@ -1,0 +1,65 @@
+# nav2 planner_server — the global planner host (plan §12.2, §12.6).
+#
+# WHY IT IS HERE AT ALL. The product has exactly two drive-to-pose uses
+# (MowingBehavior.cpp:1001, DockingBehavior.cpp:214) and they are the only reason a global
+# planner exists in this graph. The mow path itself never comes from a planner: it comes
+# from slic3r_coverage_planner and is sliced by mower_logic (plan §12.1). So this host is
+# registered for those two uses and for nothing else.
+#
+# WHY THE OLD GLOBAL PLANNER IS GONE. The product's registered global planner was
+# `global_planner/GlobalPlanner` (params/move_base_flex.yaml:2-3, deleted by this task —
+# task-156). `ros-jazzy-global-planner` is ABSENT from the Jazzy amd64 index (measured in
+# the task-140 census; plan §11.0 names it as part of the same dead ROS 1 navigation
+# closure as mbf_costmap_*). So the registration named a planner that cannot exist here,
+# and the substitution is a decision, written down where someone can disagree with it.
+#
+# THE PICK: NavFn (ros-jazzy-nav2-navfn-planner 1.3.14-1noble.20261109.090519).
+#   1. Lineage. nav2_navfn_planner carries the same NavFn wavefront core that ROS 1
+#      `global_planner` carries; the ROS 1 GlobalPlanner plugin is a wrapper around NavFn.
+#      Choosing NavFn changes the host, not the algorithm family.
+#   2. Configuration surface. Smac is several solvers with their own cost model, footprint
+#      templates and speed profiler, and the product has never run any of them — there is no
+#      tuned parameter set to transcribe. NavFn's costmap/traversal model is close enough
+#      that the shipped values carry over.
+#   3. Failure direction. If NavFn plans worse paths than the ROS 1 planner did, the M4.1
+#      comparison shows it as a path-shape difference and it is cheap to re-decide.
+#
+# NOT EXERCISED BY ANY GATE ON THIS BRANCH. slic3r_coverage_planner and mower_logic are
+# unported, so nothing asks for a path in the product graph. The NavFn pick is recorded and
+# configured here; "NavFn produces the paths the product used to get" is NOT claimed by this
+# task — it belongs to the M4.1 comparison run.
+
+planner_server:
+  ros__parameters:
+    use_sim_time: false
+    planner_plugins: ["GridBased"]
+
+    # The lookup name is the `::` form, NOT the slash form. The deb's own manifest is the
+    # authority: /opt/ros/jazzy/share/nav2_navfn_planner/global_planner_plugin.xml declares
+    # <class type="nav2_navfn_planner::NavfnPlanner" base_class_type="nav2_core::GlobalPlanner">
+    # with NO `name=` attribute, so the only lookup name is the `::` form. The slash form
+    # fails at configure with "class nav2_navfn_planner/NavfnPlanner … does not exist.
+    # Declared types are nav2_navfn_planner::NavfnPlanner" and the server stays
+    # unconfigured [1] — measured by devops in task-185 and re-measured in this task's
+    # negative control. The slash form works for FTC only because ftc_plugins.xml writes an
+    # explicit name= attribute; that difference is the trap.
+    GridBased.plugin: "nav2_navfn_planner::NavfnPlanner"
+
+    # 5.0, not 5. NavFn declares tolerance as a DOUBLE; ROS 2 static typing refuses an
+    # integer where a double is declared ("Invalid parameter type" at configure). The
+    # shipped file wrote `5` — devops measured it in task-185 as defect 2. Value unchanged,
+    # type corrected.
+    GridBased.tolerance: 5.0
+    GridBased.use_astar: false
+    GridBased.allow_unknown: false
+
+    # 0.0 is nav2's default and it is stated rather than inherited because the ROS 1 graph
+    # replanned continuously (move_base_flex.yaml:15 planner_frequency: 1.0, deleted with
+    # this task's parameter set). The two-step does not want that: it plans once per segment
+    # and the replan loop is the thing that would re-cut a docking approach out from under
+    # the controller (plan §12.3).
+    planner_frequency: 0.0
+
+    # Transcribed from move_base_flex.yaml:16 (planner_patience: 5.0). It equals nav2's own
+    # default, so it is written here as a record of the transcription, not as a change.
+    planner_patience: 5.0

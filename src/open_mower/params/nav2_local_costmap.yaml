@@ -1,0 +1,74 @@
+# nav2 local costmap — the controller server's own costmap (plan §12.2, §12.6).
+#
+# WHY THIS FILE IS A SEPARATE TOP-LEVEL KEY. nav2's controller_server constructs a
+# Costmap2DROS named `local_costmap`, which is a SEPARATE lifecycle node
+# (`/local_costmap/local_costmap`), not a member of the controller_server node. Its
+# parameters are therefore a top-level key in this file, not a child of
+# `controller_server:`. Nested under controller_server they are simply not read, and the
+# costmap silently comes up with nav2's default plugin set (static+obstacle+inflation) and
+# robot_base_frame=base_link. That is not a theory: it is what the shipped
+# ftc_planner_server.yaml did (devops measured it in task-185 — the costmap block at
+# :39-55 was nested under planner_server.ros__parameters and nothing read it), and the same
+# lesson is already written in the task-37 harness at
+# src/lib/ftc_local_planner/test/config/ftc_controller_server.yaml:98-103.
+#
+# WHAT MOVED HERE FROM THE ROS 1 FILES. costmap_common_params.yaml (loaded twice, into the
+# global_costmap and local_costmap namespaces — launch/include/_move_base.launch:14-15) and
+# local_costmap_params.yaml. The values are transcribed, not retuned. The ROS 1 `plugins:`
+# entries carried `type=`; nav2 carries a plugin *selector list* plus one `.plugin` per
+# entry, and overriding the list without the `.plugin` kills activation
+# ("Can not get 'plugin' param value for static_layer") — live lesson,
+# ftc_controller_server.yaml:117-119.
+#
+# THE ONE MECHANISM FLAG. ROS 1's `static_map: true` is not a nav2 costmap parameter; the
+# equivalent is registering the StaticLayer plugin, which is what the plugin list does here.
+# `trinary_costmap: false` (costmap_common_params.yaml:10) has no nav2 StaticLayer twin and
+# is dropped with the reason recorded, not silently.
+
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      # map, not odom. local_costmap_params.yaml:2-3 has `#global_frame: odom` commented and
+      # `global_frame: map` live: this robot has no odom frame, xbot_positioning owns
+      # map→base_footprint (plan §2c). nav2 1.3.14 does not demand odom — measured in this
+      # task's bring-up, see the task record.
+      global_frame: map
+      robot_base_frame: base_footprint
+
+      update_frequency: 5.0
+      publish_frequency: 2.0
+      rolling_window: true
+      width: 5
+      height: 5
+      resolution: 0.05
+      transform_tolerance: 0.5
+
+      # costmap_common_params.yaml:5. nav2 reads robot_radius/footprint on the COSTMAP node
+      # (Costmap2DROS::configure), not per layer.
+      robot_radius: 0.3
+
+      plugins: ["static_layer", "contact_layer"]
+
+      static_layer.plugin: "nav2_costmap_2d::StaticLayer"
+      static_layer:
+        # ABSOLUTE on purpose. nav2 constructs the costmap as Costmap2DROS(name, "/", name),
+        # so this node is /local_costmap/local_costmap and a RELATIVE map_topic resolves to
+        # /local_costmap/map — not where the map is published. The symptom is not a
+        # subscription error: the static layer stays not-current and controller_server aborts
+        # the goal with CONTROLLER_TIMED_OUT 0.3 s in. Measured, ftc_controller_server.yaml:122-127.
+        # The topic itself is the product's: mower_map publishes mower_map_service/map
+        # (mower_map/README.md:104), which is what local_costmap_params.yaml:15 named.
+        map_topic: /mower_map_service/map
+        subscribe_to_updates: false
+        track_unknown_space: false
+
+      contact_layer.plugin: "contact_sensor_layer::ContactSensorLayer"
+      contact_layer:
+        # costmap_common_params.yaml:25-31, unchanged. The lookup name is the `::` form
+        # because that is what the layer's own costmap_plugins.xml declares
+        # (type="contact_sensor_layer::ContactSensorLayer", no `name=` attribute) — the same
+        # rule that makes nav2_navfn_planner::NavfnPlanner the only working name for NavFn.
+        topics: ["/mower/bumper"]
+        debug_publisher: false
+        obstacle_radius: 0.25
+        obstacle_forward_offset: 0.1

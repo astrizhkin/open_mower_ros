@@ -1,52 +1,58 @@
-FTCPlanner:
-  acceleration: 0.2
-  check_obstacles: false
-  debug_pid: true
-  forward_only: true
-  restore_defaults: false
-  goal_timeout: 20.0
+# FTC controller values for the mowing/debug use — the product's tuned set.
+#
+# WHAT MOVED. The values are unchanged from this file's ROS 1 form (a `FTCPlanner:` block
+# loaded into the mbf_costmap_nav node). What changed is the WRAPPER: nav2's
+# controller_server reads plugin parameters as `<plugin id>.<name>` on the
+# `controller_server` node, so every name now carries the `FTCPlanner.` prefix under the
+# `controller_server:` selector. The plugin id is the one registered in
+# params/nav2_controller_server.yaml, and it is the string the product's ExePath goals
+# already send (MowingBehavior.cpp:522-535, DebugBehavior.cpp:162-187).
+#
+# ONE NAME IS GONE, WITH THE REASON. `restore_defaults: false` was a dynamic_reconfigure
+# idiom (it asked the reconfigure server to re-send its defaults). dynamic_reconfigure does
+# not exist on Jazzy and the parameter mechanism was ruled in plan §4b — declare with
+# descriptors, transcribe the bounds, keep runtime writes, drop the typed blob, no shim —
+# and the ported plugin declares 34 parameters, not 35 (plan §11.4, corrected count). Leaving
+# the key here would be a parameter nothing reads.
+#
+# These are the values the product runs with, transcribed, not re-tuned. The cfg/ defaults
+# are different (cfg/FTCPlanner.cfg is the record of the parameter set, not the product's
+# configuration); the difference between them is the tuning this file carries.
 
-#PID
-#longitudinal control
-  kp_lon: 1.0
-  kd_lon: 0.0
-  ki_lon: 0.0
-  ki_lon_max: 1.0
-#lateral control
-  kp_lat: 4.0
-  kd_lat: 0.0
-  ki_lat: 0.0
-  ki_lat_max: 2.0
-#angular control
-  kp_ang: 1.0
-  kd_ang: 0.0
-  ki_ang: 0.0
-  ki_ang_max: 1.0
+controller_server:
+  ros__parameters:
+    FTCPlanner.acceleration: 0.2
+    FTCPlanner.check_obstacles: false
+    FTCPlanner.debug_pid: true
+    FTCPlanner.forward_only: true
+    FTCPlanner.goal_timeout: 20.0
 
-#Claude
-#kp_lon: 0.8      // Proportional gain for longitudinal control
-#ki_lon: 0.05     // Integral gain for longitudinal control
-#kd_lon: 0.1      // Derivative gain for longitudinal control
-#ki_lon_max: 0.5  // Maximum integral term to prevent wind-up
-#kp_lat: 1.0      // Proportional gain for lateral control
-#ki_lat: 0.02     // Integral gain for lateral control
-#kd_lat: 0.2      // Derivative gain for lateral control
-#ki_lat_max: 0.3  // Maximum integral term to prevent wind-up
-#kp_ang: 1.5      // Proportional gain for angular control
-#ki_ang: 0.01     // Integral gain for angular control
-#kd_ang: 0.3      // Derivative gain for angular control
-#ki_ang_max: 0.2  // Maximum integral term to prevent wind-up
+    # PID — longitudinal
+    FTCPlanner.kp_lon: 1.0
+    FTCPlanner.kd_lon: 0.0
+    FTCPlanner.ki_lon: 0.0
+    FTCPlanner.ki_lon_max: 1.0
+    # PID — lateral
+    FTCPlanner.kp_lat: 4.0
+    FTCPlanner.kd_lat: 0.0
+    FTCPlanner.ki_lat: 0.0
+    FTCPlanner.ki_lat_max: 2.0
+    # PID — angular
+    FTCPlanner.kp_ang: 1.0
+    FTCPlanner.kd_ang: 0.0
+    FTCPlanner.ki_ang: 0.0
+    FTCPlanner.ki_ang_max: 1.0
 
-#ROBOT
-  max_cmd_vel_ang: 3.14
-  max_cmd_vel_speed: 1.0
-  max_follow_distance: 1.0
-  max_goal_angle_error: 20.0
-  max_goal_distance_error: 0.2
+    # Robot
+    FTCPlanner.max_cmd_vel_ang: 3.14
+    FTCPlanner.max_cmd_vel_speed: 1.0
+    FTCPlanner.max_follow_distance: 1.0
+    FTCPlanner.max_goal_angle_error: 20.0
+    FTCPlanner.max_goal_distance_error: 0.2
 
-#CARROT
-  speed_angular: 40.0
-  speed_fast: 0.6
-  speed_fast_threshold: 1.5
-  speed_fast_threshold_angle: 20.0
-  speed_slow: 0.4
+    # Carrot speeds
+    FTCPlanner.speed_angular: 40.0
+    FTCPlanner.speed_fast: 0.6
+    FTCPlanner.speed_fast_threshold: 1.5
+    FTCPlanner.speed_fast_threshold_angle: 20.0
+    FTCPlanner.speed_slow: 0.4

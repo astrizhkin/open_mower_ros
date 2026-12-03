@@ -1,0 +1,73 @@
+# nav2 standalone costmap for the ultrasonic occupancy map (plan §12.2, §12.6).
+#
+# WHAT THIS NODE IS. The ROS 1 graph ran the US occupancy costmap in its OWN costmap node
+# (launch/include/_move_base.launch:33-35, `costmap_2d` + `range_sensor_layer`) so the noisy
+# US occupancy never reached the navigation planners. That separation is a design fact, not
+# an accident, and it survives the port: the node is now nav2's own standalone
+# `nav2_costmap_2d` executable, and it is still not a plugin of the local or global costmap.
+#
+# WHY THE WRAPPING IS WHAT IT IS — measured, not guessed. The plan flagged this wrapping as
+# unverified (§12.9: "the standalone node constructs Costmap2DROS() with plain NodeOptions —
+# costmap_2d_node.cpp at the tag — so there is no forced /name/name namespace"). Run in the
+# pinned image, the executable comes up as a lifecycle node named `/costmap` and waits for
+# external transitions; launched with `name="uss_costmap"` it is `/uss_costmap`, and its
+# parameters are a SINGLE-level `<node name>: ros__parameters:` block — NOT the double
+# `name/name` form the embedded local/global costmaps need, because here the costmap IS the
+# node rather than a sub-node of a server. Evidence: task-181 record, probe run 2026-12-03.
+#
+# WHAT CHANGED AGAINST ROS 1, stated rather than hidden. The ROS 1 node published
+# /uss_costmap/costmap/costmap and /uss_costmap/costmap/footprint (node name + the costmap's
+# own "costmap" sub-namespace). nav2's standalone node publishes /uss_costmap/costmap and
+# /uss_costmap/footprint — one level shorter. Nothing ported consumes those topics on this
+# branch (the consumer is `uss_slowdown_costmap` in mower_comms, unported), so this is
+# recorded as a topic-contract change to settle when that node is ported, not silently
+# patched with a remap nobody has asked for.
+#
+# THE VALUES ARE THE TUNING, NOT PLACEHOLDERS. Every uss_layer value below is transcribed
+# from params/uss_costmap_params.yaml, including the sweep-derived gamma profiles. The
+# publish_frequency > update_frequency rule (uss_costmap_params.yaml:18-25, the costmap_2d
+# 1.17.3 publish-gate knife-edge measured on the 2026-09-06 sessions) is kept as a comment
+# because the nav2 publisher is a different implementation and that specific gate is not
+# what this branch runs — the value is kept, the ROS 1 mechanism note is not re-asserted.
+
+uss_costmap:
+  ros__parameters:
+    global_frame: map
+    robot_base_frame: base_footprint
+
+    # Robot footprint (robot frame, m): rectangle 0.68 wide x 0.69 long, front edge 0.37 m
+    # and rear edge 0.32 m from the base_link origin (uss_costmap_params.yaml:12-16).
+    # nav2 takes the footprint as a STRING parameter on the costmap node, not as a nested
+    # YAML sequence — a sequence here is rejected by the parameter parser outright
+    # ("Sequences cannot be key", measured 2026-12-03).
+    footprint: "[[0.37, 0.34], [0.37, -0.34], [-0.32, -0.34], [-0.32, 0.34]]"
+
+    update_frequency: 5.0
+    publish_frequency: 10.0
+    resolution: 0.03
+    rolling_window: true
+    width: 3
+    height: 3
+    always_send_full_costmap: true
+    # Cells the US sensors cannot see stay unknown instead of free.
+    track_unknown_space: true
+
+    plugins: ["uss_layer"]
+    uss_layer.plugin: "range_sensor_layer::RangeSensorLayer"
+    uss_layer:
+      topics: ["/mower/uss"]
+      input_sensor_type: ALL
+      no_readings_timeout: 1.0
+      clear_on_max_reading: false
+      clear_threshold: 0.60
+      mark_threshold: 0.90
+      debug_publisher: true
+      min_obstacle_thickness: 0.2
+      obstacle_center_offset: 0.35
+      gamma_exp: 1.5
+      gamma_exp_clear: 3.0
+      use_decay: false
+      pixel_decay: 2.0
+      # This layer is the ONLY layer of this costmap, so it must be allowed to clear master
+      # cells; in a multi-layer navigation costmap keep this false (uss_costmap_params.yaml:69-74).
+      allow_clearing: true
