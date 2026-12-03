@@ -128,13 +128,23 @@ layer not-current, which makes the whole costmap report not-current
 ([`:557-569`](src/range_sensor_layer.cpp#L557)). Shipped `no_readings_timeout: 1.0`
 ([`uss_costmap_params.yaml:42`](../../../open_mower/params/uss_costmap_params.yaml#L42)).
 
-## The parameter surface — 14 in the `.cfg`, 6 outside it
+## The parameter surface — 14 in the `.cfg`, 6 outside it on the ROS 1 record, 5 on the ROS 2 port
 
 Server namespace: `"~/" + name_` ([`:34`](src/range_sensor_layer.cpp#L34)) → for the shipped **ROS 1**
 instance, `/uss_costmap/costmap/uss_layer/`. In the **ROS 2** product file the same names appear as
 `uss_layer.<name>` keys under the `uss_costmap:` selector — the *mechanism* is what the layer port moves
 (plan §4b), not the set of names. **Nothing in this repository spawns or changes these at runtime** — there
 is no `dynamic_reconfigure` spawner in the launch tree; values arrive only from the yaml at startup.
+
+**What the mechanism became (task-193, `task/193-costmap-layer-port`).** There is no server and no namespace:
+`RangeSensorLayer::onInitialize()` calls `declareBounded()` / `declarePlain()`, which declare each name as
+`<layer>.<name>` on the node that owns the costmap (`nav2_util::declare_parameter_if_not_declared` +
+`getFullName()`), and then read it once with `node->get_parameter(name_ + "." + name, var)`. The tuned `.cfg`
+values travel as **declared defaults**, so the sweep tuning survives the loss of `dynamic_reconfigure`; a
+runtime parameter write lands on the next configure, not on a live server. Two names left the surface: **`ns`**
+(a ROS 1 topic-namespace prefix hack — ROS 2 composes and remaps at the node, and no config in this tree set
+it) and **`transform_tolerance_`**, which became the costmap-level **`transform_tolerance`** that nav2's own
+layers read. That is why the count below is 5 on this branch and 6 in the ROS 1 record.
 
 **Fourteen in [`cfg/RangeSensorLayer.cfg`](cfg/RangeSensorLayer.cfg)** (`.cfg` default → shipped where
 different, from [`uss_costmap_params.yaml:39-74`](../../../open_mower/params/uss_costmap_params.yaml#L39)):
@@ -156,19 +166,31 @@ different, from [`uss_costmap_params.yaml:39-74`](../../../open_mower/params/uss
 | `use_decay` | `False` | **`false`** | enables `marked_point_history_` bookkeeping and `removeOutdatedReadings()` ([`:441-470,506-523`](src/range_sensor_layer.cpp#L441)) |
 | `pixel_decay` | `10.0` | **`2.0`** | seconds a marked cell survives once it stops being marked |
 
-**Six that are not in the `.cfg`** — read once at `onInitialize`, invisible to `rqt_reconfigure`:
+**Six that are not in the `.cfg`** on the ROS 1 record — read once at `onInitialize`, invisible to
+`rqt_reconfigure`. **Five on this branch**: the table keeps all six because it is the record of what the ROS 1
+layer read, and the two that left are named above (`ns`, and `transform_tolerance_` → `transform_tolerance`).
 
 **This count is measured, not asserted.** `python3 ../../../../tools/config_census/plain_reads.py --expect`
-prints these six with their line numbers, adds the 14 in the `.cfg`, and asserts **17 + 10 = 27** across this layer
-and `contact_sensor_layer`. It also prints the read forms its pattern would miss, and exits 1 if any count moves.
-Note that 27 counts **per-layer slots**: `ns`, `topics`, `debug_publisher` and `transform_tolerance_` are read by
-both layers, so the number of *distinct names* across the two packages is 22, not 27.
+prints these with their line numbers, adds the 14 in the `.cfg`, and asserts **17 + 8 = 25** across this layer
+and `contact_sensor_layer` — **17 + 10 = 27** on the ROS 1 line. It also prints the read forms its pattern would
+miss, and exits 1 if any count moves. The tool pinned the ROS 1 spelling `nh.param("x", …)`; task-193 deleted
+that spelling, so the pattern grew the ROS 2 one (`declareParameter` / `declareBounded` / `declarePlain`, and a
+literal-name `get_parameter`) rather than certify zero. Note that 25 counts **per-layer slots**: `topics`,
+`debug_publisher` and `transform_tolerance` are read by both layers, so the number of *distinct names* across
+the two packages is 21, not 25 (22 of 27 on the ROS 1 line — the two that left are the two `ns` reads).
 **The check for the migration state of this layer's `.cfg` is `python3 ../../../../tools/config_census/census.py --expect`** —
 it asserts that a file pinned `live-dr` really is named by a `generate_dynamic_reconfigure_options()` block and
-that a file pinned `migrated` really is not, and exits 1 naming the file and the state. Since task-167
+that a file pinned `migrated` really is not, and exits 1 naming the file and the state. **This file is pinned
+`migrated` as of task-193**: the CMakeLists no longer calls the codegen block (no Jazzy release), and the live
+declarations are the `declareBounded()` / `declarePlain()` calls named above. Since task-167
 `plain_reads.py --expect` runs that same assertion, so either command goes red on a port that deleted this layer's
 codegen block without flipping the state in `fixture.py`; before it, `plain_reads.py --expect` printed the state and
 exited 0.
+
+**One staleness this page does not fix:** every `src/range_sensor_layer.cpp:NNN` citation on it was taken
+against the **ROS 1** source (649 lines). The port is a different file of a different length, so those line
+numbers now point elsewhere. They are kept rather than renumbered because the ROS 1 positions are what the
+surrounding analysis argues about; a reader wanting the ported code should read it by symbol name, not by line.
 
 | parameter | default | shipped |
 |---|---|---|
@@ -199,10 +221,13 @@ catastrophic**. The note also describes fill+decay as the operating mode
 This is not a comment on dead code — but say **which graph** it is live for. The **ROS 1** include
 ([`_move_base.launch:33-35`](../../../open_mower/launch/include/_move_base.launch#L33)) and the dev bench
 `launch/ros2/uss_slowdown_sim.launch.py` (whose `params_file` default still points at this file) load it; the
-**ROS 2 product** graph loads `params/nav2_uss_costmap.yaml`, which transcribes the same values —
-**contradiction included** (`gamma_exp_clear: 3.0`, `use_decay: false`) — so the note below applies to both
-files until the layer-port task resolves the values deliberately (board `task-193`, plan §12.6's ruling that
-the in-tree layer is the one ported). In either graph, the grid this layer publishes is what
+**ROS 2 product** graph loads `params/nav2_uss_costmap.yaml`. **That file no longer transcribes the
+contradiction** (task-193, board `task-193`, plan §12.6's ruling that the in-tree layer is the one ported): it
+carries `gamma_exp: 2.0` and `gamma_exp_clear: 2.5` — the note's own numbers, which are also the `.cfg`'s tuned
+defaults — and `use_decay: false` with the comment corrected to say the knob is available, not enabled. The
+reason is written at those lines. **This ROS 1 file keeps its 1.5 / 3.0 as the record of what the ROS 1 line
+shipped**, so the note below still applies to it, and to `uss_slowdown_sim.launch.py` if that bench is run. In
+either graph, the grid this layer publishes is what
 `uss_slowdown_costmap` brakes on. **Whether the robot is actually behaving badly is not
 verifiable from this repository** — the sweep numbers come from bags, and the phantom-wall symptom depends on
 sensor geometry. What is verifiable is that the file argues against the values it sets, so nobody should read
@@ -307,9 +332,13 @@ The README this page replaces was five lines documenting the decay option
   **not** on `social_navigation_layers` ([`open_mower/package.xml:40-41`](../../../open_mower/package.xml#L40)).
 - **ROS 2**: `costmap_2d` is unreleased; Nav2's `nav2_costmap_2d::Layer` differs in lifecycle
   (`configure`/`activate`), in how `current`/`enabled` are reported, and in the `updateBounds`/`updateCosts`
-  signatures — so this is a rewrite. `dynamic_reconfigure` has no ROS 2 equivalent, so the 14 `.cfg`
-  parameters become a Nav2 parameter file while the 6 `nh.param` values become plain node parameters; the
-  split between the two halves is the thing to fix while moving, not after.
+  signatures — so this was a rewrite, **and on this branch it is one: task-193 ported the class to
+  `nav2_costmap_2d::CostmapLayer`** (plugin XML base `nav2_costmap_2d::Layer`, `PLUGINLIB_EXPORT_CLASS`,
+  `pluginlib_export_plugin_description_file(nav2_costmap_2d …)`; no shim and no preprocessor conditional,
+  TEAM.md §7.1.1). `dynamic_reconfigure` has no ROS 2 equivalent, so the 14 `.cfg` parameters became declared
+  defaults and the 6 `nh.param` values became declared node parameters — **5**, after `ns` was dropped and
+  `transform_tolerance_` became the costmap-level `transform_tolerance`. The split between the two halves was
+  kept as the split, not merged: the `.cfg` stays in the tree as the record and `fixture.py` pins it `migrated`.
 
 ## `social_navigation_layers` — the third package here, and an owner decision
 
