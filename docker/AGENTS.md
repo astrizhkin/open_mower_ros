@@ -4,6 +4,14 @@ Image recipes and the container patterns this repository runs under the Docker g
 `Dockerfile.proxy` is the **production** path and is devops-only; `dev/` is the development harness.
 What the directory is, for a human: [README.md](README.md).
 
+## Where the commands run
+
+**The repository root is `/ws` inside the container, and the image's shell starts at `/`.** The
+generator is invoked by a **relative** path, so without `cd /ws` it exits **127** — and the
+instruments on the other pages exit **2**, their own *"could not ask"* code, for the same
+non-defect. The runner script is the one file here that cds itself (`docker/branch-check.sh:68`), so
+it is cwd-safe from anywhere.
+
 ## The ignore-marker generator
 
 The set of packages colcon is allowed to see is **derived from the tree**, never hand-typed: a stale
@@ -11,12 +19,17 @@ exclusion list makes colcon pick up a catkin manifest and die with something tha
 bug.
 
 ```bash
-./docker/gen-colcon-ignore.sh                # dry run — writes nothing
+cd /ws                                     # the image's shell starts at /
+./docker/gen-colcon-ignore.sh              # dry run — writes nothing
 # exit 0. proving line, copied byte-for-byte out of the transcript, padding included:
 # == kept (ament -> built by colcon):    8
+# transcript: raw/03-gates-e4ece25-dev-204-2026-12-03.log
 
-./docker/gen-colcon-ignore.sh --apply        # MUTATES THE TREE: writes COLCON_IGNORE files and
-                                             # removes stale ones from ported packages
+./docker/gen-colcon-ignore.sh --apply      # MUTATES THE TREE: writes COLCON_IGNORE files and
+                                           # removes stale ones from ported packages
+# exit 0. proving line:
+# APPLIED: 21 COLCON_IGNORE files written, stale markers removed from 8 ported packages
+# transcript: raw/00-gen-colcon-ignore-apply-e4ece25-dev-204-2026-12-03.log
 ```
 
 **`--apply` changes files under `src/`.** Run it in a scratch copy of the tree unless you intend to
@@ -32,12 +45,17 @@ docker run --rm --platform linux/amd64 -v "$WS/wt-<id>":/ws <image-ref> \
   bash -lc 'cd /ws && uname -m'
 # exit 0. proving line:
 # x86_64
+# transcript: raw/08-container-form-e4ece25-dev-204-2026-12-03.log
 ```
 
 ```bash
 docker rm -f omqa-<task> ; docker network rm omqa-<net>    # the cleanup pair
-# exit 0 each. proving line (the name is echoed back):
-# omqa-204-keep
+# exit 0 each. Each command echoes back the name it removed, so the proving line is the FORM —
+# your own name on that line and nothing else — not my instance:
+# omqa-204-keep        # this run's instance; transcript: raw/08-container-form-….log
+# the check that the pair worked is the empty result of:
+#   docker ps -a --filter name=omqa-<task> --format '{{.Names}}'
+#   docker network ls --filter name=omqa-<task> --format '{{.Name}}'
 ```
 
 Three rules this page owns:
@@ -47,9 +65,14 @@ Three rules this page owns:
   single invocation and say which architecture your evidence describes.
 - **The image's entrypoint sources `/opt/ros/jazzy/setup.bash` before it runs your command.** Override
   it — `--entrypoint sleep`, the long-lived-container pattern — and every later step must source the
-  environment itself, or colcon is not runnable at all. `docker/branch-check.sh` recognises that case
-  itself: when its build step exits **126 or above** it prints that this is an **environment fault,
-  not a code fault**, and points at the sourcing rule. Name which kind of fault you are reporting.
+  environment itself. `docker/branch-check.sh` recognises one shape of that failure: when its build
+  step exits **126 or above** it prints that this is an **environment fault, not a code fault**, and
+  points at the sourcing rule. **But ≥126 is not the only shape, and the code alone will not save
+  you.** Measured in this image with `--entrypoint bash` and nothing sourced: in a real tree the build
+  dies on `ament_cmake` and prints `Summary: 0 packages finished` with exit **1**; in a tree with no
+  packages at all it prints the same `Summary: 0 packages finished` with exit **0**. Same summary,
+  three different codes (0, 1, ≥126) depending on how the environment failed. **Read the count, then
+  name which kind of fault you are reporting.**
 - **`--env-file` does not strip quotes.** Re-declare the variable with `-e` after `--env-file`, where
   the last value wins. Never edit the owner's env file to make a run pass.
 

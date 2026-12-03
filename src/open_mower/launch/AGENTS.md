@@ -13,15 +13,22 @@ owned by [../../../docker/AGENTS.md](../../../docker/AGENTS.md).
 ## The product-form start — red on this branch, and that is the point
 
 ```bash
+cd /ws                                     # the image's shell starts at /, not at the mount
 source install/setup.bash
 OM_HW_SIMULATION=True ros2 launch open_mower open_mower.launch.py
 # exit 1. the marker — the package the launch dies naming — copied from the transcript:
 #    [ERROR] [launch]: Caught exception in launch (see debug for traceback): "package 'mbf_costmap_nav' not found, searching: ['/ws/install', '/opt/ros/jazzy']"
+# transcript: raw/05-product-start-e4ece25-dev-204-2026-12-03.log
 
 ros2 launch open_mower open_mower.launch.py        # hardware variant: OM_HW_SIMULATION unset, as striga.env ships it
 # exit 1. marker:
 #    [ERROR] [launch]: Caught exception in launch (see debug for traceback): "package 'mower_comms' not found, searching: ['/ws/install', '/opt/ros/jazzy']"
+# transcript: raw/05-product-start-e4ece25-dev-204-2026-12-03.log
 ```
+
+**`cd /ws` is not decoration here.** The image's shell starts at `/`; `source install/setup.bash`
+from `/` fails, and a start that cannot resolve `open_mower` is a harness fault, not a tree fact —
+it would look exactly like the red below and name a different package.
 
 **`ros2 launch`'s exit code is never the verdict.** The start is red at the SHA on the last line of this
 file, and the marker is a property of **that commit**, not of the epic: on a different branch the same
@@ -35,12 +42,16 @@ repeated here, and a second copy of that table in this repository is a known twi
 ## The launch-side gates
 
 These four live in `launch/tools/`, so they are owned **here**, not by
-[../../../tools/AGENTS.md](../../../tools/AGENTS.md). Run them from the repository root.
+[../../../tools/AGENTS.md](../../../tools/AGENTS.md). Run them from the **repository root inside the
+container, `/ws`** — the image's shell starts at `/`, and from there `python3` cannot open the file
+and exits **2**, the instruments' own *"could not ask"* code, for a non-defect.
 
 ```bash
+cd /ws                                     # the image's shell starts at /
 python3 -B src/open_mower/launch/tools/dep_crosscheck.py
 # exit 0. proving line:
 # VERDICT: PASS — every difference between the three statements is explained
+# transcript: raw/03-gates-e4ece25-dev-204-2026-12-03.log
 # A stale allow-list entry is a failure, not a comment: an entry that explains nothing is a
 # statement about the tree that has stopped being true.
 
@@ -48,21 +59,26 @@ python3 -B src/open_mower/launch/tools/expected_nodes.py --evaluate \
     src/open_mower/launch/ros2 open_mower.launch.py --variant simulation
 # exit 0. proving line:
 # # distinct node names: 15 ; rows: 15 ; duplicated names: none
-# --variant hardware is the other gate input. Both lists are DERIVED artifacts: a hand-edited
-# list stops being a check. Any change under launch/ros2/** is not done until this has run and
-# the lists have been regenerated.
+# transcript: raw/03-gates-e4ece25-dev-204-2026-12-03.log
+# --variant hardware is the other gate input (`# distinct node names: 19 ; rows: 19 ; duplicated
+# names: none`). Both lists are DERIVED artifacts: a hand-edited list stops being a check. Any
+# change under launch/ros2/** is not done until this has run and the lists have been regenerated.
 
 python3 -B src/open_mower/launch/tools/env_parity.py check \
     src/open_mower/launch src/open_mower/launch/ros2
 # exit 0. proving line:
 # VERDICT: PASS — same name set, 0 renamed, 0 dropped. 14 kind-set difference(s) listed; 0 of them change whether a name is hard-required, and those are the ones to read.
+# transcript: raw/03-gates-e4ece25-dev-204-2026-12-03.log
 
+python3 src/open_mower/launch/tools/stub_node.py \
+    --from-manifest src/open_mower/launch/tools/EXPECTED_NODES.simulation.txt &
+sleep 20                                   # the stubs need a moment to register on the graph
 python3 -B src/open_mower/launch/tools/ready_gate.py \
     --manifest src/open_mower/launch/tools/EXPECTED_NODES.simulation.txt --stubs
-# exit 0 — but only when the stub nodes are started from the SAME manifest the gate reads
-# (`stub_node.py --from-manifest <that file>`). The "AGAINST STUBS" clause is part of the line,
-# not a footnote:
+# exit 0 — but only because the stub nodes above were started from the SAME manifest the gate
+# reads. The "AGAINST STUBS" clause is part of the line, not a footnote:
 # VERDICT: PASS — 15 of 15 nodes present, 7 publisher expectations met (AGAINST STUBS — test instruments, not product nodes)
+# transcript: raw/06c-ready-gate-simulation-pass-e4ece25-dev-204-2026-12-03.log
 ```
 
 **The gate refuses the committed union manifest, and that is the instrument working:**

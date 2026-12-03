@@ -24,4 +24,11 @@ convention: **0 green · 1 the answer is no · 2 could not ask**. A check that e
 pass; it exits 2.
 
 How to run them, with the exit code and the output line that proves each one worked, is in
-[AGENTS.md](AGENTS.md). They are run automatically, in order, by `docker/branch-check.sh`.
+[AGENTS.md](AGENTS.md).
+
+**Which of them run automatically is a specific answer, not "all of them".** `docker/branch-check.sh`
+runs five of the instruments on this page — `check_manifests.py`, `config_census/census.py --expect`,
+`config_census/plain_reads.py --expect`, `image_recipe_check.py`, `package_state.py check` — at steps
+1, 3, 4, 5 and 7, between the ignore generator and the build. **`mqtt_fixture/` is run by nothing in
+this tree**: no script, no workflow, no runner step invokes it, so a green branch check says nothing
+at all about the MQTT contract. Treat that directory as a tool you run yourself, or not at all.

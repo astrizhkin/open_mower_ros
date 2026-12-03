@@ -10,6 +10,7 @@ Where a script exists, the script is the command. `test/run_harness.sh` owns its
 thresholds and its teardown; this page names it and its exit contract and does not retype its body.
 
 ```bash
+cd /ws                                     # the image's shell starts at /, not at the mount
 src/lib/ftc_local_planner/test/run_harness.sh <follow|obstacle|deviation|stock_checker|short_path>
 # exit 0 = the scenario's expectation held; 1 = it did not.
 # Run inside the dev container with the workspace already built. The script defaults
@@ -17,6 +18,7 @@ src/lib/ftc_local_planner/test/run_harness.sh <follow|obstacle|deviation|stock_c
 # `colcon build --merge-install` in /ws that is INSTALL=/ws/install.
 # exit 0 for `follow`. proving line:
 # VERDICT: PASS
+# transcript: raw/07-ftc-harness-e4ece25-dev-204-2026-12-03.log
 ```
 
 **`obstacle` and `deviation` are expected to end with the controller refusing** — a scenario whose
@@ -28,6 +30,8 @@ the same transcript as the line above:
 REFUSAL: yes — the harness saw the controller refuse
 ```
 
+transcript: `raw/07-ftc-harness-e4ece25-dev-204-2026-12-03.log`.
+
 ## The unit tests
 
 The `colcon test` / `colcon test-result` pair is a workspace-level colcon command and is owned by the
@@ -38,6 +42,8 @@ repository root: [../../../AGENTS.md](../../../AGENTS.md). Run it with
 ```
 Summary: 11 tests, 0 errors, 0 failures, 0 skipped
 ```
+
+transcript: `raw/04-colcon-test-e4ece25-dev-204-2026-12-03.log`.
 
 ## What this page does not cover
 

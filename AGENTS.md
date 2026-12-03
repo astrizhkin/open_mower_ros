@@ -4,6 +4,20 @@ The ROS 2 (ament / colcon) workspace for the Striga mower: **29 packages in the 
 branch, the rest excluded from the build on purpose.** What the system *is* and how it meets its five
 neighbours: [README.md](README.md). The MQTT topic contract: [MQTT.md](MQTT.md).
 
+## Where every command on this page runs
+
+**The repository root is `/ws` inside the container — and the image's shell starts at `/`, not at
+`/ws`.** Every block below therefore begins with `cd /ws`. Skip it and the relative paths resolve
+against `/`: the shell scripts exit **127** (`No such file or directory`) and the Python instruments
+exit **2** with `can't open file '//tools/…'` — which is the instruments' own *"could not ask"* code,
+so a literal reading of the exit-code convention points at a broken tool when the truth is *you are
+not where you think you are*. That wrong-code coincidence is documented here rather than left to be
+rediscovered.
+
+The one line that does **not** need the `cd` is the runner: `docker/branch-check.sh` cds to its own
+repository root itself (`docker/branch-check.sh:68`), which is exactly why that line works from
+anywhere and the bare ones do not.
+
 ## The one branch-verification entry point
 
 This line is owned **here and nowhere else**. Everything about *how* to start a container — bind
@@ -16,23 +30,30 @@ docker run --rm --platform linux/amd64 -v "$WS/wt-<id>":/ws <image-ref> \
   bash -lc 'cd /ws && ./docker/branch-check.sh --image <the same ref>'
 # exit 0. proving line, copied from the transcript:
 # BRANCH CHECK PASSED: 8 steps, every one exit 0.
+# transcript: raw/02-branch-check-e4ece25-dev-204-2026-12-03.log
 ```
 
 `docker/branch-check.sh` runs 8 steps in order and **the first non-zero step ends the run**, exiting
 with that step's own code — so `1` (the answer is no) stays distinguishable from `2` (could not ask).
 **It runs no tests.** If you add a checker, add it to the runner: a check nobody runs is not a gate.
+**Read the counts, not just the code:** the runner's own summary line names what it examined, and a
+green exit code from a step that examined nothing is not a pass — see the same warning under
+*Build and test* below, and the entrypoint rule in [docker/AGENTS.md](docker/AGENTS.md).
 
 ## Build and test
 
 ```bash
+cd /ws                                     # the image's shell starts at / — see above
 colcon build --merge-install
 # exit 0. the proving line is colcon's own — quote it, never a hand-timed number:
 # Summary: 8 packages finished [2min 51s]
+# transcript: raw/01-colcon-build-cold-e4ece25-dev-204-2026-12-03.log
 
 colcon test --merge-install --packages-select <pkg>   # NOT the verdict — see the trap below
 colcon test-result --verbose             # the verdict's exit code is THIS one's
 # exit 0. proving line:
 # Summary: 11 tests, 0 errors, 0 failures, 0 skipped
+# transcript: raw/04-colcon-test-e4ece25-dev-204-2026-12-03.log
 ```
 
 **The trap, stated next to the command:** `colcon test` exits **0** even when a package reports test
@@ -49,6 +70,13 @@ count, not just the code.**
 **A duration without its kind of run is not evidence.** The line above is colcon's own summary from a
 **cold** build in a fresh tree, native amd64, at the SHA on the last line of this file. Incremental
 builds of the same tree are several times faster and must never be quoted as the cost of a build.
+
+**`.gitignore` in this repository predates colcon and does not cover the build.** It ignores `build/`
+and `devel/` — the catkin names — and **not `install/` or `log/`**, which is what `colcon build
+--merge-install` writes here. Measured the hard way: a build in a worktree followed by `git add -A`
+staged 45 files of `install/` and `log/` for commit. **Never `git add -A` in a tree you have built
+in**; add the paths you mean. Removing that output needs a root container, because the container wrote
+it as root.
 
 ## What this page does not cover
 

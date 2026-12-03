@@ -3,8 +3,13 @@
 The standing check instruments that are not ROS nodes: stdlib-only Python that reads the tree and says
 whether it agrees with itself. What the directory is, for a human: [README.md](README.md).
 
-Run them from the **repository root**, inside the ROS 2 dev image — the container form is owned by
-[docker/AGENTS.md](../AGENTS.md) and is not repeated here.
+Run them from the **repository root inside the container — which is `/ws`, and is not where the
+image's shell starts**: the shell begins at `/`, so every block below opens with `cd /ws`. Run from
+`/` and `python3` cannot open the file and exits **2** (`can't open file '//tools/check_manifests.py'`)
+— the same code the instruments use for *"could not ask"*, so a wrong directory looks like a broken
+tool. Note also that these instruments walk **the directory that contains the script**, not your
+working directory (`check_manifests.py:16`), so they never answer about the wrong tree silently.
+The container form is owned by [docker/AGENTS.md](../AGENTS.md) and is not repeated here.
 
 **The exit convention, shared by everything on this page: 0 green · 1 the answer is no · 2 could not
 ask.** A check that examined nothing exits 2, never 0. Every instrument prints how much it examined
@@ -14,28 +19,36 @@ test wearing a green coat.
 ## The instruments this page owns
 
 ```bash
+cd /ws                                     # the image's shell starts at /
 python3 -B tools/check_manifests.py
 # exit 0. proving line:
 # manifests examined: 29, invalid: 0
-# exit 2 when the examined count is zero — "no package.xml found", refusing to report a result.
+# transcript: raw/03-gates-e4ece25-dev-204-2026-12-03.log
+# exit 2 when the examined count is zero. Run in a tree that holds no package.xml it prints, verbatim:
+# CHECK ERROR: no package.xml found under /ws — refusing to report a result
+# transcript: raw/12-check-manifests-empty-tree-e4ece25-dev-204-2026-12-03.log
 
 python3 -B tools/package_state.py check
 # exit 0. proving line:
 # CHECK PASS: package-state list matches the tree (29 packages)
+# transcript: raw/03-gates-e4ece25-dev-204-2026-12-03.log
 # exit 1 on drift, and hard-fails on an EXCLUSION CONFLICT: a package the state list calls built
 # while a COLCON_IGNORE marker excludes it.
 
 python3 -B tools/config_census/census.py --expect
 # exit 0. proving line:
 # no drift: every discovered file is pinned live-dr, every migrated file is undiscovered and still parses to its pinned name set, and no name set moved. (4 live-dr / 3 migrated / 0 absent; 134 names pinned, 88 discovered live)
+# transcript: raw/03-gates-e4ece25-dev-204-2026-12-03.log
 
 python3 -B tools/config_census/plain_reads.py --expect
 # exit 0. proving line:
 # no drift: 17 (.cfg, pinned in fixture.py and re-parsed from the tree) + 10 (plain reads) = 27, as pinned; and the whole-fixture state check (7 files examined) is clean.
+# transcript: raw/03-gates-e4ece25-dev-204-2026-12-03.log
 
 python3 -B tools/image_recipe_check.py --dockerfile docker/dev/ros2/Dockerfile --image <ref-or-id>
 # exit 0. proving line:
 #    ASSERTED  every declared package is installed in the image: 14 of 14 found, 0 missing
+# transcript: raw/03-gates-e4ece25-dev-204-2026-12-03.log
 # exit 2 = CANNOT ASK: the recipe parsed to zero packages, or no image was named on a docker host.
 ```
 

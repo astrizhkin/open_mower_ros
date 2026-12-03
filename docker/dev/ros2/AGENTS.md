@@ -11,8 +11,12 @@ decision; they describe the Pi, not this host.
 ## The image build — named, and **not verified**
 
 ```bash
+# run this one from the REPOSITORY ROOT, not from this directory:
 DOCKER_BUILDKIT=0 docker build --platform linux/amd64 --build-arg ROS2_DISTRO=jazzy \
-  -t <local-tag> docker/dev/ros2          # the build context is THIS directory, not the repo root
+  -t <local-tag> docker/dev/ros2
+# the context is this directory, named from the repository root. Standing in this directory the same
+# build is `docker build … .` — but the command above is written the way every other command on this
+# branch is written, from the root, so the two do not disagree about where you are standing.
 ```
 
 **No exit code and no proving line are given, because this command was not run.** It was not run on
