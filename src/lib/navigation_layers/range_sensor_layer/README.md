@@ -95,18 +95,39 @@ Three fields of the message are load-bearing, and the layer reads all of them:
 
 ## The plugin ABI — the migration surface
 
-Derives from **`costmap_2d::CostmapLayer`**, exported as `costmap_2d::Layer`
-([`costmap_plugins.xml:2`](costmap_plugins.xml#L2), [`package.xml:28`](package.xml#L28),
-[`PLUGINLIB_EXPORT_CLASS` at `:15`](src/range_sensor_layer.cpp#L15)). Same two-phase contract as the sibling
+Derives from **`nav2_costmap_2d::CostmapLayer`**
+([`include/range_sensor_layer/range_sensor_layer.h`](include/range_sensor_layer/range_sensor_layer.h),
+`class RangeSensorLayer : public nav2_costmap_2d::CostmapLayer`),
+exported against **`nav2_costmap_2d::Layer`** — `PLUGINLIB_EXPORT_CLASS(range_sensor_layer::RangeSensorLayer,
+nav2_costmap_2d::Layer)` in [`src/range_sensor_layer.cpp`](src/range_sensor_layer.cpp) and
+`base_class_type="nav2_costmap_2d::Layer"` in
+[`costmap_plugins.xml`](costmap_plugins.xml). **The base name is the trap this task existed to clear:**
+the ROS 1 form was `costmap_2d::CostmapLayer` at `range_sensor_layer.h:64`, exported as
+`costmap_2d::Layer` at `costmap_plugins.xml:2` with a `<export><costmap_2d …></export>` registration in
+`package.xml`, and a plugin XML naming that ROS 1 base is **invisible to nav2's loader** — the manifest's own
+comment quotes the failure this produced: *"the class range_sensor_layer::RangeSensorLayer with base class type
+nav2_costmap_2d::Layer does not exist"*. Under ament there is no hand-written `<export>` plugin line to read:
+`pluginlib_export_plugin_description_file(nav2_costmap_2d costmap_plugins.xml)` in `CMakeLists.txt` writes the
+`nav2_costmap_2d` export into the installed manifest.
+
+Same two-phase contract as the sibling
 [`contact_sensor_layer`](../contact_sensor_layer/README.md): `onInitialize` → per-update `updateBounds`
 (drains the message buffer into the layer's **own** grid, widens the shared window) → `updateCosts` (merges
 into the master, in plugin-list order). `default_value_ = to_cost(0.5)`
 ([`:39`](src/range_sensor_layer.cpp#L39)) — the neutral probability, not free space.
 
-**The merge direction is the fork's most important change**, and it is a plain parameter, not a `.cfg` one:
+**The merge direction is the fork's most important change**, and it is a plain parameter, not a `.cfg` one.
+The ROS 1 read:
 
 ```cpp
 nh.param("allow_clearing", allow_clearing_, false);   // :59
+```
+
+On this branch the same knob is declared and read once, like every other name on this page:
+
+```cpp
+declarePlain(node, "allow_clearing", false, "…");   // onInitialize()
+node->get_parameter(name_ + "." + "allow_clearing", allow_clearing_);
 ```
 
 The comment at [`:582-594`](src/range_sensor_layer.cpp#L582) states both behaviours:
@@ -197,9 +218,9 @@ surrounding analysis argues about; a reader wanting the ported code should read 
 | `topics` | hard-coded list containing `/sonar`, built from an **inline XML string** ([`:46-49`](src/range_sensor_layer.cpp#L46)) | `["/mower/uss"]` |
 | `ns` | empty | — |
 | `input_sensor_type` | `"ALL"` (`VARIABLE` \| `FIXED` \| `ALL`; an unrecognised value logs an error and leaves the callback unset) ([`:54-74,103-114`](src/range_sensor_layer.cpp#L54)) | `ALL` |
-| `debug_publisher` | `false` | **`true`** — the layer publishes **its own grid** as a `Costmap2DPublisher` under its namespace ([`:128-130,624-626`](src/range_sensor_layer.cpp#L128)), in addition to the costmap node's own publish |
+| `debug_publisher` | `false` | **`true`** (`nav2_uss_costmap.yaml:66`) — the layer publishes **its own grid** on `<layer>/costmap`. On the ROS 1 line that was a `Costmap2DPublisher` ([`:128-130,624-626`](src/range_sensor_layer.cpp#L128)); **on this branch it is a hand-built `nav_msgs::msg::OccupancyGrid`**, because nav2 1.3.14's `Costmap2DPublisher` ctor wants a `nav2_util::LifecycleNode::WeakPtr` and a layer's base-typed `node_` does not convert to one. The topic name is spelled out by hand to stay identical to the ROS 1 one. **It is a duplicate** — nav2's host already publishes every layer's grid (`Costmap2DROS::layer_publishers_`) — **and the grid it publishes is not trustworthy as an obstacle picture:** `NO_INFORMATION` (255) maps to `-1` and anything at or above `INSCRIBED_INFLATED_OBSTACLE` (253) maps to `100`, but everything below goes through `static_cast<int8_t>(cost)`, so **costs 128–252 wrap negative and a consumer reads them as unknown**. That is a property of the **published grid** only; a reading taken from the raw grid over the costmap service does not have it, and the two are not interchangeable. The sibling `contact_sensor_layer` has the identical cast |
 | `allow_clearing` | `false` | **`true`** |
-| `transform_tolerance_` | `0.3` | not set — **the parameter name has a trailing underscore** ([`:60`](src/range_sensor_layer.cpp#L60)); `transform_tolerance` is silently ignored |
+| `transform_tolerance_` | `0.3` | not set — **on the ROS 1 line the name had a trailing underscore** ([`:60`](src/range_sensor_layer.cpp#L60)) and `transform_tolerance` was silently ignored. **On this branch the layer reads the costmap-level `transform_tolerance`**, the name nav2's own layers read and `Costmap2DROS` declares, with a fallback declaration only for a host that does not |
 
 ## The shipped tuning contradicts its own tuning note
 
@@ -302,9 +323,15 @@ have scrolled out of the window are dropped ([`:459-465`](src/range_sensor_layer
   anyway ([`:496-499`](src/range_sensor_layer.cpp#L496)).
 - `activate()` and `deactivate()` both **clear the pending message buffer**
   ([`:639-647`](src/range_sensor_layer.cpp#L639)), so `reset()` drops readings that had not been processed yet.
-- `scripts/send_message.py` publishes on `/sonar` with `frame_id = '/base_laser_link'` and `max_range = 100`
-  ([`scripts/send_message.py:7-12`](scripts/send_message.py#L7)) — a frame that does not exist in the STRIGA
-  URDF, so running it as-is produces only transform errors.
+- `scripts/send_message.py` publishes on `/sonar` with `max_range = 100` and **`frame_id = 'base_link'`** (the
+  `main()` body of [`scripts/send_message.py`](scripts/send_message.py)) — a frame that **does** exist, because
+  **this branch changed it.** The ROS 1 original spelled it `'/base_laser_link'`, a frame that is not in the
+  STRIGA URDF, so running it as-is produced only transform errors; the port moved it to `base_link` and left the
+  topic, the 5 s cadence and the message contents alone. Two things a reader of the old text would now get
+  wrong: the frame, and the fact that the script is **rclpy**, not `rospy`. It also carries a live warning about
+  `radiation_type` — Jazzy's `sensor_msgs/msg/Range` names the constant **`ULTRASOUND`**, and the ROS 1 spelling
+  `ULTRASONIC` is an `AttributeError` at runtime rather than a compile error, which is exactly how the port
+  inherited it.
 - `updateBounds` ignores the robot heading with `robot_yaw = 0 + robot_yaw;` and the comment *"Avoid error if
   variable not in use"* ([`:538`](src/range_sensor_layer.cpp#L538)).
 
@@ -322,14 +349,29 @@ The README this page replaces was five lines documenting the decay option
   [`src/range_sensor_layer.cpp:1`](src/range_sensor_layer.cpp#L1). **Our changes are not marked in the source
   and there is no fork commit record in this checkout** — the dated comments (`2026-09-05/06/07`) are the only
   markers. Diffing against upstream is not possible from this tree.
-- License **BSD**, and this package **does** ship a `LICENSE` file — unlike the sibling
-  [`contact_sensor_layer`](../contact_sensor_layer/README.md), which declares BSD but ships none.
-- Dependencies ([`package.xml:16-25`](package.xml#L16)): `costmap_2d`, `dynamic_reconfigure`, `pluginlib`,
-  `angles`, `geometry_msgs`, `roscpp`, `rospy`, `sensor_msgs`, `tf2_geometry_msgs`, `roslint` (test).
-  `rospy` is used only by the test script.
-- The metapackage [`../navigation_layers/package.xml:10-12`](../navigation_layers/package.xml#L10) lists all
-  three layers as `exec_depend`; `open_mower` depends on `range_sensor_layer` and `contact_sensor_layer` but
-  **not** on `social_navigation_layers` ([`open_mower/package.xml:40-41`](../../../open_mower/package.xml#L40)).
+- License **BSD** (`<license>` in [`package.xml`](package.xml)). **Correction made while verifying this page,
+  not a consequence of the port:** the sentence this page used to carry — that this package *does* ship a
+  `LICENSE` file, unlike the sibling — is **false**. `git ls-tree` at the tip, at the integration base, and
+  across the whole of `src/lib/navigation_layers/` finds **no `LICENSE` or `COPYING` file anywhere**, and no
+  commit in this fork's history ever deleted one. Both layer packages declare BSD and neither ships the file.
+  The sibling page carried the mirror-image of the same wrong claim and is corrected in the same commit.
+- **Dependencies on this branch** — the `<depend>` / `<buildtool_depend>` / `<exec_depend>` set in
+  [`package.xml`](package.xml), read rather than recalled: buildtool `ament_cmake`; then `angles`,
+  `geometry_msgs`, **`nav2_costmap_2d`**, **`nav2_util`**, `nav_msgs`, `pluginlib`, `rclcpp`,
+  **`rclcpp_lifecycle`**, `sensor_msgs`, `tf2`, `tf2_geometry_msgs`, `tf2_ros`; exec `rclpy` for the test
+  script. Unlike the sibling, this package has **no rosidl half** — it consumes `sensor_msgs/msg/Range` and
+  publishes `nav_msgs`, it defines no interface of its own. **Dropped, with the reason in the manifest comment:**
+  `catkin`, `roscpp`, `rospy`, `roslint` (test), and `dynamic_reconfigure` — the last because it has no Jazzy
+  release at all (plan §4b). **The ROS 1 manifest read:** `costmap_2d`, `dynamic_reconfigure`, `pluginlib`,
+  `angles`, `geometry_msgs`, `roscpp`, `rospy`, `sensor_msgs`, `tf2_geometry_msgs`, `roslint` (test), with
+  `rospy` used only by the test script.
+- The metapackage [`../navigation_layers/package.xml`](../navigation_layers/package.xml) still lists all three
+  layers as `exec_depend` and is still a **catkin** metapackage — it is `ros1-not-built (0 source files)` in
+  `tools/PACKAGE_STATE.txt`, so it is in the tree but not in the build. `open_mower` depends on
+  `range_sensor_layer` and `contact_sensor_layer` (the two `exec_depend` lines in
+  [`open_mower/package.xml`](../../../open_mower/package.xml)) but **not** on `social_navigation_layers`. The
+  line numbers this page used to quote for that file had already moved out from under it, so the citation is now
+  by element rather than by number.
 - **ROS 2**: `costmap_2d` is unreleased; Nav2's `nav2_costmap_2d::Layer` differs in lifecycle
   (`configure`/`activate`), in how `current`/`enabled` are reported, and in the `updateBounds`/`updateCosts`
   signatures — so this was a rewrite, **and on this branch it is one: task-193 ported the class to
