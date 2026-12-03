@@ -9,17 +9,37 @@ METHOD (settled 2026-11-30, and the reason this script exists):
     (`grp_pid.add(...)`, `grp_bot.add(...)`, ...). FTCPlanner.cfg has 35 parameters
     and only 3 `gen.add` calls.
 
-DISCOVERY (settled by this task, 2026-12-02):
-    .cfg files are found by reading the `generate_dynamic_reconfigure_options(...)`
-    blocks in each package's CMakeLists.txt, NOT by globbing a `cfg/` directory.
-    A `cfg/` glob silently drops src/lib/hoverboard-driver/config/Hoverboard.cfg,
-    which lives in `config/` - that is one file and 7 parameters missing, and the
-    total still looks plausible. The glob is the bug this script exists to avoid.
+DISCOVERY OF THE LIVE HALF (settled 2026-12-02):
+    a file is on the LIVE `dynamic_reconfigure` surface when an UNCOMMENTED
+    `generate_dynamic_reconfigure_options(...)` block in some CMakeLists.txt names it.
+    NOT by globbing a `cfg/` directory: a `cfg/` glob silently drops
+    src/lib/hoverboard-driver/config/Hoverboard.cfg, which lives in `config/` - one file
+    and 7 parameters missing, and the total still looks plausible. The glob is the bug
+    this script exists to avoid.
+
+THE TWO PINS (ruling: team/epic/epic-1-ros2/plan.md §11.7, architect 2026-12-03):
+    the fixture used to pin bare per-file counts and one total. That fixture was wrong
+    twice over: a count can only FALL as ports land (every port removes one more codegen
+    block, so correct future work re-breaks it), and a rename hides inside a constant
+    total (drop one name, add one, the number is unchanged). So:
+
+      * the RECORD is pinned as per-file parameter NAME SETS, in fixture.py;
+      * the LIVE SURFACE is pinned as a per-file STATE, not a total:
+        `live-dr` / `migrated` (the port that removed the codegen block is named) /
+        `absent` (the package is not on this branch);
+      * the check asserts: discovered set == the `live-dr` set (both directions), no
+        `migrated`/`absent` file is discovered, every `live-dr`/`migrated` file still
+        exists and still parses to its pinned name set, and no discovered file is missing
+        from the fixture;
+      * totals are REPORTED figures, never assertions.
+
+    The record half is driven by fixture.py's own file list, so a migrated `.cfg` stays
+    censused with no codegen block. The live half stays CMakeLists-driven.
 
 Usage:
-    python3 census.py                 # print the per-file table and the total
+    python3 census.py                 # print the per-file table and both reported totals
     python3 census.py --json OUT.json # write the pinned fixture
-    python3 census.py --expect        # diff against the pinned expectation, exit 1 on drift
+    python3 census.py --expect        # the check: exit 0 clean, 1 drift, 2 malformed fixture
 """
 
 import argparse
@@ -28,19 +48,11 @@ import os
 import re
 import sys
 
-# The census this fixture pins. If the tree disagrees, the TREE is reported -
-# do not edit this table to match output. Changing it is a deliberate act that
-# must be justified in a commit message.
-EXPECTED_PER_FILE = {
-    "src/lib/ftc_local_planner/cfg/FTCPlanner.cfg": 35,
-    "src/mower_logic/cfg/MowerLogic.cfg": 61,
-    "src/lib/navigation_layers/range_sensor_layer/cfg/RangeSensorLayer.cfg": 14,
-    "src/mower_simulation/cfg/MowerSimulation.cfg": 8,
-    "src/lib/hoverboard-driver/config/Hoverboard.cfg": 7,
-    "src/lib/navigation_layers/social_navigation_layers/cfg/ProxemicLayer.cfg": 6,
-    "src/lib/navigation_layers/contact_sensor_layer/cfg/ContactSensorLayer.cfg": 3,
-}
-EXPECTED_TOTAL = 134
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+import fixture  # noqa: E402  the single source of truth: name sets + per-file state
 
 TYPES = ("bool_t", "int_t", "double_t", "str_t")
 
@@ -54,9 +66,8 @@ NO_CFG_PACKAGES = [
 
 
 def repo_root():
-    d = os.path.dirname(os.path.abspath(__file__))
     # tools/config_census -> repo root
-    return os.path.dirname(os.path.dirname(d))
+    return os.path.dirname(os.path.dirname(HERE))
 
 
 def discover_cfg_files(root):
@@ -147,7 +158,7 @@ def parse_cfg(path, relpath=None):
             # A 3-argument gen.add once left the total at 134 with exit 0 and printed
             # nothing, which is exactly the silent miss this tool exists to prevent.
             print("WARN: %s: %s.add(%s) has only %d argument(s) - not counted; "
-                  "the total below does NOT include it"
+                  "the totals below do NOT include it"
                   % (label, recv, ", ".join(a), len(a)), file=sys.stderr)
             continue
         name, ptype, level, desc, default = a[0], a[1], a[2], a[3], a[4]
@@ -178,73 +189,210 @@ def parse_cfg(path, relpath=None):
     return params
 
 
-def build(root):
-    files = discover_cfg_files(root)
-    per_file, params = {}, []
-    for f in files:
-        ps = parse_cfg(os.path.join(root, f), relpath=f)
-        per_file[f] = len(ps)
-        params.extend(ps)
-    dupes = {}
-    for p in params:
-        dupes.setdefault((p["cfg"], p["name"]), []).append(p)
-    for (cfg, name), group in sorted(dupes.items()):
-        if len(group) > 1:
-            print("WARN: %s declares %r %d times" % (cfg, name, len(group)), file=sys.stderr)
-    return files, per_file, params
+def parse_record(root, relpaths=None):
+    """Parse every .cfg the fixture lists, whether or not it is discovered.
+
+    This is the RECORD half: it is driven by fixture.py's file list, not by discovery, so
+    a file whose codegen block a port removed is still censused. Returns
+    (parsed: {relpath: [params]}, missing: [relpaths the fixture lists but the tree lacks]).
+    """
+    parsed, missing = {}, []
+    for rel in (relpaths if relpaths is not None else fixture.files()):
+        path = os.path.join(root, rel)
+        if not os.path.isfile(path):
+            missing.append(rel)
+            continue
+        parsed[rel] = parse_cfg(path, relpath=rel)
+    return parsed, missing
+
+
+def warn_duplicates(parsed):
+    """A name declared twice in one file is a finding, not a rounding error."""
+    for rel, ps in sorted(parsed.items()):
+        seen = {}
+        for p in ps:
+            seen.setdefault(p["name"], 0)
+            seen[p["name"]] += 1
+        for name, n in sorted(seen.items()):
+            if n > 1:
+                print("WARN: %s declares %r %d times" % (rel, name, n), file=sys.stderr)
+
+
+def check(root):
+    """The two-pin comparison.
+
+    Returns (rows, totals, drift, fixture_problems, parsed) where parsed is
+    {relpath: [params]} for every fixture file still on disk - the record, parsed once.
+    rows: one per file in (fixture list UNION discovered), so a file that appeared in the
+    tree with no pin, and a pinned file the tree no longer holds, both get a row.
+    """
+    problems = fixture.selfcheck()
+    discovered = set(discover_cfg_files(root))
+    parsed, missing_on_disk = parse_record(root)
+    warn_duplicates(parsed)
+
+    rows, drift = [], []
+    for rel in sorted(set(fixture.files()) | discovered):
+        pinned = rel in fixture.FILES
+        st = fixture.state(rel) if pinned else "NOT IN FIXTURE"
+        on_disk = rel in parsed
+        got = {p["name"] for p in parsed[rel]} if on_disk else set()
+        exp = set(fixture.names(rel)) if pinned else set()
+        why = []
+
+        if not pinned:
+            why.append("discovered from a generate_dynamic_reconfigure_options() block "
+                       "but the fixture has no entry for it - add it with a state and "
+                       "its name set")
+        else:
+            if st in (fixture.LIVE_DR, fixture.MIGRATED) and not on_disk:
+                why.append("pinned %s but the file is not in the tree" % st)
+            if st == fixture.ABSENT and on_disk:
+                why.append("pinned absent but the file IS in the tree")
+            if st == fixture.LIVE_DR and rel not in discovered:
+                why.append("pinned live-dr but no generate_dynamic_reconfigure_options() "
+                           "block names it - a port removed the block without flipping "
+                           "the state in fixture.py")
+            if st != fixture.LIVE_DR and rel in discovered:
+                why.append("pinned %s but a generate_dynamic_reconfigure_options() block "
+                           "names it again - the codegen block was re-added" % st)
+            if on_disk and st != fixture.ABSENT and got != exp:
+                miss, extra = sorted(exp - got), sorted(got - exp)
+                why.append("name set moved: pinned %d, tree %d" % (len(exp), len(got)))
+                if miss:
+                    why.append("  pinned but not in the tree: %s" % ", ".join(miss))
+                if extra:
+                    why.append("  in the tree but not pinned: %s" % ", ".join(extra))
+
+        status = "ok" if not why else "DRIFT"
+        rows.append({
+            "file": rel,
+            "state": st,
+            "port": fixture.port(rel) if pinned else None,
+            "discovered": rel in discovered,
+            "on_disk": on_disk,
+            "pinned_names": len(exp) if pinned else None,
+            "tree_names": len(got) if on_disk else None,
+            "status": status,
+            "why": why,
+        })
+        for w in why:
+            drift.append("%s: %s" % (rel, w))
+
+    live_files = sorted(discovered)
+    live_total = sum(len(parsed[f]) for f in live_files if f in parsed)
+    record_files = sorted(parsed)
+    record_total = sum(len(parsed[f]) for f in record_files)
+    totals = {
+        "live_files": len(live_files),
+        "live_parameters": live_total,
+        "record_files": len(record_files),
+        "record_parameters": record_total,
+        "pinned_live_dr_files": len(fixture.by_state(fixture.LIVE_DR)),
+        "pinned_migrated_files": len(fixture.by_state(fixture.MIGRATED)),
+        "pinned_absent_files": len(fixture.by_state(fixture.ABSENT)),
+    }
+    return rows, totals, drift, problems, parsed
+
+
+def print_table(rows, totals):
+    print("method: `\\.add(` excluding `add_group`")
+    print("live half: discovered from generate_dynamic_reconfigure_options() blocks in "
+          "CMakeLists.txt (a `cfg/` glob silently drops "
+          "src/lib/hoverboard-driver/config/Hoverboard.cfg - 7 parameters)")
+    print("record half: the fixture's own file list (tools/config_census/fixture.py), "
+          "so a migrated .cfg is still censused with no codegen block")
+    print()
+    print("%-72s %-14s %-6s %6s %6s  %s"
+          % ("file", "state", "live?", "pin", "tree", "status"))
+    for r in rows:
+        print("%-72s %-14s %-6s %6s %6s  %s"
+              % (r["file"], r["state"], "yes" if r["discovered"] else "no",
+                 r["pinned_names"] if r["pinned_names"] is not None else "-",
+                 r["tree_names"] if r["tree_names"] is not None else "-",
+                 r["status"]))
+        for w in r["why"]:
+            print("    %s" % w)
+    print()
+    print("live dynamic_reconfigure surface : %d files, %d parameters"
+          % (totals["live_files"], totals["live_parameters"]))
+    print("record (every .cfg in the tree, discovered or not): %d files, %d parameters"
+          % (totals["record_files"], totals["record_parameters"]))
+    print("pinned states: %d live-dr, %d migrated, %d absent"
+          % (totals["pinned_live_dr_files"], totals["pinned_migrated_files"],
+             totals["pinned_absent_files"]))
+    print("totals are REPORTED, never asserted - the assertions are the per-file state "
+          "and the per-file name set.")
 
 
 def main():
     root = repo_root()
     ap = argparse.ArgumentParser()
     ap.add_argument("--json", metavar="OUT", help="write the pinned fixture")
-    ap.add_argument("--expect", action="store_true", help="diff against EXPECTED_PER_FILE")
+    ap.add_argument("--expect", action="store_true",
+                    help="run the two-pin check: exit 0 clean, 1 drift, 2 malformed fixture")
     args = ap.parse_args()
 
-    files, per_file, params = build(root)
+    rows, totals, drift, problems, parsed = check(root)
+    print_table(rows, totals)
 
-    print("method: `\\.add(` excluding `add_group`; files discovered from "
-          "generate_dynamic_reconfigure_options() in CMakeLists.txt")
-    print("%-72s %6s  %s" % ("file", "params", "expected"))
-    drift = []
-    for f in sorted(per_file, key=lambda x: -per_file[x]):
-        exp = EXPECTED_PER_FILE.get(f)
-        if exp is None:
-            drift.append((f, per_file[f], "UNEXPECTED FILE"))
-        elif exp != per_file[f]:
-            drift.append((f, per_file[f], exp))
-        print("%-72s %6d  %s" % (f, per_file[f], exp if exp is not None else "-"))
-    for f, exp in sorted(EXPECTED_PER_FILE.items()):
-        if f not in per_file:
-            drift.append((f, 0, exp))
-            print("%-72s %6d  %s   <-- FILE NOT DISCOVERED" % (f, 0, exp))
-    total = sum(per_file.values())
-    print("%-72s %6d  %d" % ("TOTAL", total, EXPECTED_TOTAL))
-
-    missing = [f for f in files if f not in EXPECTED_PER_FILE]
-    if missing:
-        print("\n.cfg files present in the tree but not in the pinned expectation: %s" % missing)
+    unpinned_present = [r["file"] for r in rows if r["state"] == "NOT IN FIXTURE"]
+    if unpinned_present:
+        print("\n.cfg files discovered in the tree but not in the fixture: %s"
+              % unpinned_present)
+    gone = [f for f in fixture.files()
+            if f not in {r["file"] for r in rows if r["on_disk"]}]
+    if gone:
+        print("\nfixture files no longer present in the tree: %s" % gone)
 
     if args.expect:
-        if drift or total != EXPECTED_TOTAL:
-            print("\nDRIFT:")
-            for f, got, exp in drift:
-                print("  %-72s got %s expected %s" % (f, got, exp))
-            print("  total got %d expected %d" % (total, EXPECTED_TOTAL))
+        if problems:
+            print("\nFIXTURE IS MALFORMED (it cannot certify anything while it is):")
+            for p in problems:
+                print("  %s" % p)
+            return 2
+        if drift:
+            print("\nDRIFT (%d):" % len(drift))
+            for d in drift:
+                print("  %s" % d)
+            print("\nstate + name sets are the assertion. If a port removed a codegen "
+                  "block, flip that file's state to migrated in fixture.py in the SAME "
+                  "commit and name the port. If a parameter name really moved, the "
+                  "name set moves with it - and say why.")
             return 1
-        print("\nno drift: per-file counts and the total match the pinned expectation.")
+        print("\nno drift: every discovered file is pinned live-dr, every migrated file "
+              "is undiscovered and still parses to its pinned name set, and no name set "
+              "moved. (%d live-dr / %d migrated / %d absent; %d names pinned, %d "
+              "discovered live)"
+              % (totals["pinned_live_dr_files"], totals["pinned_migrated_files"],
+                 totals["pinned_absent_files"], totals["record_parameters"],
+                 totals["live_parameters"]))
         return 0
 
     if args.json:
-        fixture = {
-            "kind": "dynamic_reconfigure parameter census",
+        params = [p for f in sorted(parsed) for p in parsed[f]]
+        fixture_out = {
+            "kind": "dynamic_reconfigure parameter census (two pins: name sets + state)",
             "tier": "contract",
+            "ruling": "team/epic/epic-1-ros2/plan.md §11.7 (architect, 2026-12-03)",
             "method": r"count `\.add(` excluding `add_group`; a `gen.add` grep gives 102 and is wrong",
-            "discovery": "generate_dynamic_reconfigure_options() blocks in CMakeLists.txt; "
-                         "a `cfg/` directory glob silently drops "
-                         "src/lib/hoverboard-driver/config/Hoverboard.cfg (7 parameters)",
-            "total_parameters": total,
-            "per_file": {f: per_file[f] for f in sorted(per_file)},
+            "discovery": "the LIVE half is the generate_dynamic_reconfigure_options() "
+                         "blocks in CMakeLists.txt; a `cfg/` directory glob silently drops "
+                         "src/lib/hoverboard-driver/config/Hoverboard.cfg (7 parameters). "
+                         "The RECORD half is fixture.py's own file list, so a migrated "
+                         ".cfg stays censused with no codegen block.",
+            "totals_are_reported_not_asserted": True,
+            "totals_reported": totals,
+            "pinned": {
+                f: {
+                    "state": fixture.state(f),
+                    "port": fixture.port(f),
+                    "names": sorted(fixture.names(f)),
+                }
+                for f in fixture.files()
+            },
+            "total_parameters": totals["record_parameters"],
+            "per_file": {f: len(fixture.names(f)) for f in fixture.files()},
             "method_evidence": {
                 "gen_add_only": sum(1 for p in params if p["generator"] == "gen"),
                 "from_group_generators": sum(1 for p in params if p["generator"] != "gen"),
@@ -257,7 +405,8 @@ def main():
             },
             "floor_caveat": {
                 "statement": "This is a FLOOR, not a count of the configuration surface. "
-                             "It pins the dynamic_reconfigure surface only.",
+                             "It pins the dynamic_reconfigure surface only, and it pins "
+                             "it as name sets + state, not as a total.",
                 "undercounted": "packages that mix a reconfigure server with plain nh.param "
                                 "reads are undercounted. For the two navigation layers this is "
                                 "MEASURED, not asserted: 17 (.cfg) + 10 (plain nh.param reads) "
@@ -299,8 +448,9 @@ def main():
                               "debug_publisher and transform_tolerance_ are read by both "
                               "layers, so the unique-name figure across the two packages is "
                               "22, not 27. Quoting 27 as a count of distinct parameters "
-                              "would be wrong.",
-                "added_by": "task-105, 2026-12-02",
+                              "would be wrong. The .cfg half is read from fixture.py, the "
+                              "same pin census.py checks - it is not a second copy.",
+                "added_by": "task-105, 2026-12-02; re-pointed at fixture.py by task-155",
             },
             "classification_column": {
                 "writer_reader_both": None,
@@ -311,9 +461,12 @@ def main():
             "parameters": params,
         }
         with open(args.json, "w") as fh:
-            json.dump(fixture, fh, indent=2, sort_keys=True)
+            json.dump(fixture_out, fh, indent=2, sort_keys=True)
             fh.write("\n")
-        print("\nwrote %s (%d parameters)" % (args.json, total))
+        print("\nwrote %s (%d record parameters across %d files; live surface %d across "
+              "%d - totals are reported, not asserted)"
+              % (args.json, totals["record_parameters"], totals["record_files"],
+                 totals["live_parameters"], totals["live_files"]))
     return 0
 
 
