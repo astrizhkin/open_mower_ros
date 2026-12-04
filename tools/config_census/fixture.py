@@ -49,9 +49,10 @@ artifact after this file said `migrated`: commit `2b96c25` (branch `ros2_dev`, m
 nothing compared the two.
 
 CITATION RULE, learned the hard way: a commit cited here must be reachable from a branch at
-the moment it is written, with the branch named beside it. This file used to cite `773ce71`,
-which a rebase orphaned - reachable from no branch, so a reader cloning the integration
-branch found no such commit. Its live twin, found with `git patch-id --stable`, is `2b96c25`.
+the moment it is written, with the branch named beside it. This file used to cite `773ce71`
+(dead: reachable from no branch after a re-anchor - a reader cloning the integration branch
+finds no such commit); its live twin, mapped with `git patch-id --stable`, is `2b96c25`.
+The full dead-to-live map is in README.md.
 """
 
 LIVE_DR = "live-dr"
