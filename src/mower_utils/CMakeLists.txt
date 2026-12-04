@@ -8,10 +8,13 @@ project(mower_utils)
 # with the topic and frame parameters).
 #
 # Exclusion on this branch is done by CMake target selection (a target is declared or
-# it is not) and by the COLCON_IGNORE markers; there is no preprocessor conditional
-# anywhere in this tree. This package's marker was removed in a commit of its own,
-# because a package silently re-entering the build is the stale-list failure in the
-# dangerous direction.
+# it is not) and by the COLCON_IGNORE markers; there is no ROS-version conditional
+# anywhere in this tree — no ROS 1/ROS 2 preprocessor switch, no dual-compat form. (The
+# tree does carry other preprocessor conditionals that are not ROS-version switches —
+# e.g. #ifdef DEBUG_AREA in slic3r_coverage_planner and #ifdef SEND_VEL_COMD in
+# xbot_monitoring — corrected per the task-259 review, which measured them.) This
+# package's marker was removed in a commit of its own, because a package silently
+# re-entering the build is the stale-list failure in the dangerous direction.
 #
 # Deferred from the build, sources kept visible as the porting reference (owner rule,
 # 2026-12-04: ROS 1 sources stay in the tree while excluded):

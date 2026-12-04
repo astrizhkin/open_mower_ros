@@ -25,6 +25,7 @@
        excluded from the build. xbot_msgs and geometry_msgs stay: xbot_pose_converter
        uses both. -->
   <depend>rclcpp</depend>
+  <depend>rcl_interfaces</depend>
   <depend>geometry_msgs</depend>
   <depend>xbot_msgs</depend>
 

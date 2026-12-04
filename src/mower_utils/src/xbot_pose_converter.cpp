@@ -11,6 +11,7 @@
 #include <string>
 
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
+#include "rcl_interfaces/msg/parameter_descriptor.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "xbot_msgs/msg/absolute_pose.hpp"
 
@@ -20,11 +21,16 @@ public:
     // topic: required, as in the ROS 1 original (which logged and exited 1 without it).
     // The error string is kept verbatim, typo included, so the package README's note
     // about it stays true.
-    // The single-argument declare_parameter("topic") does not exist in rclcpp — the
-    // template cannot deduce a type from the name alone (measured: g++ error, Jazzy).
-    // Declaring with an explicit NOT_SET type is the dynamic-typing form: any override
-    // type is accepted, and get_parameter reports NOT_SET when none was given.
-    declare_parameter("topic", rclcpp::PARAMETER_NOT_SET);
+    //
+    // Review finding (task-259, 2026-12-04): declare_parameter(name, PARAMETER_NOT_SET)
+    // throws std::invalid_argument at construction under rclcpp 28.1.23 — an unset
+    // default requires an explicitly dynamic-typed declaration. The form below is the
+    // reviewer's: an empty ParameterValue with dynamic_typing = true. The node-start
+    // runs recorded under the task-259 artifacts carry the measured behaviour, with
+    // and without a topic override.
+    rcl_interfaces::msg::ParameterDescriptor dynamic_param;
+    dynamic_param.dynamic_typing = true;
+    declare_parameter("topic", rclcpp::ParameterValue{}, dynamic_param);
     declare_parameter("frame", std::string("frame"));
 
     const auto topic_param = get_parameter("topic");
@@ -63,9 +69,12 @@ int main(int argc, char **argv) {
   int exit_code = 0;
   try {
     rclcpp::spin(std::make_shared<XbotPoseConverter>());
-  } catch (const std::runtime_error &) {
-    // The ROS 1 original returned 1 from main when 'topic' was missing; the node
-    // constructor throws and main exits 1, with the error already logged.
+  } catch (const std::exception & e) {
+    // The ROS 1 original returned 1 from main when 'topic' was missing. The catch is
+    // std::exception, not std::runtime_error: the review round showed rclcpp can throw
+    // outside the runtime_error family at construction (std::invalid_argument), and an
+    // uncaught throw aborts with rc 134 instead of exiting 1.
+    RCLCPP_ERROR(rclcpp::get_logger("xbot_pose_converter"), "startup failed: %s", e.what());
     exit_code = 1;
   }
   rclcpp::shutdown();

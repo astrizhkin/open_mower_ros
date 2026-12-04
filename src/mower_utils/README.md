@@ -13,16 +13,21 @@ are built from.
   `frame` parameter.
 - **No library, no headers, no exported interface.** Nothing in the tree links against
   this package; the port ladder's original rationale — "other ports link against it" —
-  was false, and the ROS 1 survey page had already recorded that.
+  was false, and plan §15.3's corrected ladder line records what the package actually
+  holds. (An earlier revision of this page cited the ROS 1 survey page for that
+  correction; the survey describes the tools and never made the claim — corrected in
+  the task-259 review.)
 - **Deferred from the build, sources kept visible as the porting reference:**
   `planner_test` and `ftc_planner_test`; the reasons are written in `CMakeLists.txt`.
 
 ## `xbot_pose_converter`
 
 Parameters: `topic` — required; without it the node logs
-`You need to prive a topic to convert` (the original's typo, kept verbatim) and exits 1.
-`frame` — defaults to the literal string `frame`, which is not a real frame, so the
-parameter is effectively mandatory even though the code makes it optional.
+`You need to prive a topic to convert` (the original's typo, kept verbatim) and exits 1
+— measured at this branch: task-259 artifacts `raw/r2-07-node-start-no-topic.log`; exit
+1, not the abort (rc 134) an uncaught rclcpp throw would give. `frame` — defaults to
+the literal string `frame`, which is not a real frame, so the parameter is effectively
+mandatory even though the code makes it optional.
 
 The only consumer in this repository is the ROS 2 playback entry point
 `launch/ros2/test_playback.launch.py`, which starts it twice (`converter1`,
@@ -30,12 +35,18 @@ The only consumer in this repository is the ROS 2 playback entry point
 `/xbot_positioning/xb_pose` into `map`. The ROS 1 `test_playback.launch` started it the
 same way with `required="true"`.
 
-The port is faithful: same conversion, same parameter names, same exit-1 behaviour. The
-two service includes the ROS 1 source carried without using either
-(`mower_map/GetMowingAreaSrv.h`, `slic3r_coverage_planner/PlanPath.h`) are gone — they
-were the reason the package could not compile in isolation, the undeclared-dependency
-gap the ROS 1 survey recorded under "The dependency surface does not match the
-includes". That gap is now closed.
+The port is faithful in the ways measured at this branch (task-259 review round,
+transcripts under the task's `raw/`): same parameter names, same error string, exit 1
+when `topic` is missing (`r2-07-node-start-no-topic.log`); with `topic` supplied the
+node starts, stays up, and shuts down cleanly on SIGINT with exit 0
+(`r2-06-node-start-with-topic.log`); and the conversion itself is verified end to end —
+an `AbsolutePose` published with `position.z = 7.0` and `header.frame_id: gps` came back
+on `<topic>/converted` with `z = 0.0` and `frame_id: map`
+(`r2-09-roundtrip.log`). The two service includes the ROS 1 source carried without
+using either (`mower_map/GetMowingAreaSrv.h`, `slic3r_coverage_planner/PlanPath.h`) are
+gone — they were the reason the package could not compile in isolation, the
+undeclared-dependency gap the ROS 1 survey recorded under "The dependency surface does
+not match the includes". That gap is now closed.
 
 ## The deferred tools
 
