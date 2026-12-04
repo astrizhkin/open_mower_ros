@@ -32,7 +32,20 @@ state is a deliberate act that must be justified in a commit message.
 The name sets below were produced from the tree at ros2_dev @ b422162 and cross-checked
 against the previously pinned census.json: all 7 files parse to name sets IDENTICAL to
 the ones already pinned (35/7/3/14/6/61/8 = 134). The record did not move; only the live
-surface did (4 files, 88 parameters).
+surface did (4 files, 88 parameters). **Those counts are dated at b422162 and describe
+that one cross-check - they are not the current tree, and the current figures are the ones
+the tool prints.**
+
+**This file is the source of truth; `census.json` is a generated copy of it.** After any
+change here, regenerate the artifact:
+
+    python3 tools/config_census/census.py --json tools/config_census/census.json
+
+`census.py --expect` compares the committed artifact against what it generates now and
+exits **1** naming the file (task-227), so a stale `census.json` cannot sit beside a
+changed fixture unnoticed. That gap is how `RangeSensorLayer.cfg` stayed `live-dr` in the
+artifact after this file said `migrated`: commit `773ce71` changed the fixture and the
+instrument and never regenerated the file, and nothing compared the two.
 """
 
 LIVE_DR = "live-dr"

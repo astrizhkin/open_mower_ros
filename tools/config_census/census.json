@@ -1605,12 +1605,12 @@
     }
   },
   "plain_reads_measured": {
-    "added_by": "task-105, 2026-12-02; re-pointed at fixture.py by task-155",
+    "added_by": "task-105, 2026-12-02; re-pointed at fixture.py by task-155; derived from the pins by task-230 (was a hand-typed literal that regeneration reproduced forever)",
     "cfg_half": 17,
     "command": "python3 tools/config_census/plain_reads.py --expect",
     "navigation_layers_per_layer_slots": 27,
     "plain_read_half": 10,
-    "provenance": "MEASURED, not asserted. Pinned by hand-reading both onInitialize() bodies end to end, then machine-checked. 27 counts PER-LAYER SLOTS, not unique names: ns, topics, debug_publisher and transform_tolerance_ are read by both layers, so the unique-name figure across the two packages is 22, not 27. Quoting 27 as a count of distinct parameters would be wrong. The .cfg half is read from fixture.py, the same pin census.py checks - it is not a second copy.",
+    "provenance": "DERIVED at generation time, not hand-typed (task-230): cfg_half is fixture.py's pinned name sets summed over the two layer packages, plain_read_half is plain_reads.py's EXPECTED_TOTAL pin, and unique_plain_read_names plus the both-layers list come from plain_reads.py's own scan of the two onInitialize() bodies. 27 counts PER-LAYER SLOTS, not unique names: debug_publisher, ns, topics, transform_tolerance_ are read by both layers, so the unique-name figure across the two packages is 22, not 27. Quoting 27 as a count of distinct parameters would be wrong. The pins are asserted against the tree by `plain_reads.py --expect` (exit 1 when the tree disagrees), so this block matches that instrument's printed figures exactly when that instrument is green; neither this generator nor the artifact gate can certify the pins themselves.",
     "unique_plain_read_names": 6
   },
   "ruling": "team/epic/epic-1-ros2/plan.md \u00a711.7 (architect, 2026-12-03)",
