@@ -65,14 +65,15 @@ pinned states: 4 live-dr, 3 migrated, 0 absent
 ```
 
 **Every figure in this section belongs to a tree, and the tree has to travel with the figure.** The same
-instrument at the two trees this page has to be true on prints two different sets — both runs are
-`python3 -B tools/config_census/census.py --expect`, both **exit 0**, both run 2026-12-03 in a worktree of this
-page's author's own, natively (Python 3.11.2) and in the pinned ROS 2 dev image (Python 3.12.3, `x86_64`), with
+instrument at the two trees this page has to be true on prints two different sets — all runs are
+`python3 -B tools/config_census/census.py --expect`, all **exit 0**, run 2026-12-04 by this page's author in
+the author's own worktree at `ros2_dev @ 9f46e70` and a `git archive` export of the feature branch at its
+current tip, natively (Python 3.11.2) and in the pinned ROS 2 dev image (Python 3.12.3, `x86_64`), with
 identical output both ways:
 
 ```
-ros2_dev @ 4f61083                       4 live-dr / 3 migrated / 0 absent · 134 names pinned, 88 discovered live
-task/193-costmap-layer-port @ c34fb25    3 live-dr / 4 migrated / 0 absent · 134 names pinned, 74 discovered live
+ros2_dev @ 9f46e70                       4 live-dr / 3 migrated / 0 absent · 134 names pinned, 88 discovered live
+task/193-costmap-layer-port @ f7873ee    3 live-dr / 4 migrated / 0 absent · 134 names pinned, 74 discovered live
 ```
 
 The **record** did not move: 134 names across the same 7 files, every name set identical on both trees, `census.py`
@@ -80,33 +81,56 @@ reporting `no drift` at each. What moved is one file's **state** — `RangeSenso
 `ros2_dev` and `migrated` on the layer branch — so the live surface is 88 on one tree and 74 on the other.
 Neither number is the "right" one; each is what the instrument prints where it was run.
 
-The table below is the state **as `census.py --expect` prints it at `ros2_dev @ 4f61083`**; the rows that read
-differently on `task/193-costmap-layer-port @ c34fb25` say so inside their own cells.
+**A tree label is an address, and feature-branch addresses move.** Every SHA this page cited for the layer
+branch on 2026-12-03 — `c34fb25`, `8c9082a`, `773ce71`, `6393ddf` — was reachable when it was written down and
+was **reachable from no branch when this page was re-read on 2026-12-04**: the developer re-anchored the branch
+(its `merge-base` with `ros2_dev` is now `4f61083`), and the old commits were orphaned. **Before relying on a
+cited SHA, re-check it at read time — `git cat-file -e <sha>^{commit}` and `git merge-base --is-ancestor <sha>
+<branch>` — and name the branch beside the SHA.** When history moves, map it with `git patch-id --stable`
+rather than matching commit subjects: patch identity survives a rebase, addresses do not. The map for this
+branch, measured 2026-12-04 (orphaned address → reachable commit on `task/193-costmap-layer-port @ f7873ee`):
+
+| cited 2026-12-03, now unreachable | its content is now | what it is |
+|---|---|---|
+| `773ce71` | `2b96c25` | the `RangeSensorLayer.cfg` `live-dr` → `migrated` flip |
+| `6393ddf` | `b1cae12` | deletion of the layer-owned debug grid |
+| `c34fb25` | `0f93557` | the branch tip then — README hazard-note removal |
+| `8c9082a` | `f339ddd` | the layer READMEs' mechanism rewrite |
+
+**Measured numbers keep their tree label even when the tree becomes unreachable — the map is what keeps the
+label findable.** This is a contract rule (`TEAM.md` §7.4): feature-branch history is rewritten during review,
+and on 2026-12-03 four "current tips" went stale between being written and being read across the epic's record
+set, which had to be bridged with exactly this kind of map.
+
+The table below is the state **as `census.py --expect` prints it at `ros2_dev @ 9f46e70`**; the rows that read
+differently on `task/193-costmap-layer-port @ f7873ee` say so inside their own cells.
 
 | file | state | names | why that state |
 |---|---|---|---|
 | `src/mower_logic/cfg/MowerLogic.cfg` | `live-dr` | 61 | |
-| `src/lib/navigation_layers/range_sensor_layer/cfg/RangeSensorLayer.cfg` | `live-dr` at `ros2_dev @ 4f61083` · `migrated` at `task/193-costmap-layer-port @ c34fb25` | 14 | the **name set is the same on both trees** — 14 names, `no drift` at each. Only the state differs, and `census.py --expect` prints the state of the tree it is run on. The flip is `773ce71` on `task/193-costmap-layer-port` (not an ancestor of `ros2_dev` as of `4f61083`): the codegen block is gone because `dynamic_reconfigure` has no Jazzy release, and the live declarations are that layer's own `declareBounded()` / `declarePlain()` calls |
+| `src/lib/navigation_layers/range_sensor_layer/cfg/RangeSensorLayer.cfg` | `live-dr` at `ros2_dev @ 9f46e70` · `migrated` at `task/193-costmap-layer-port @ f7873ee` | 14 | the **name set is the same on both trees** — 14 names, `no drift` at each. Only the state differs, and `census.py --expect` prints the state of the tree it is run on. The flip is `2b96c25` on `task/193-costmap-layer-port` (not an ancestor of `ros2_dev` as of `9f46e70`; this page cited it as `773ce71` until a re-anchor orphaned that address — the map above resolves it): the codegen block is gone because `dynamic_reconfigure` has no Jazzy release, and the live declarations are that layer's own `declareBounded()` / `declarePlain()` calls |
 | `src/lib/hoverboard-driver/config/Hoverboard.cfg` | `live-dr` | 7 | |
 | `src/lib/navigation_layers/social_navigation_layers/cfg/ProxemicLayer.cfg` | `live-dr` | 6 | |
 | `src/lib/ftc_local_planner/cfg/FTCPlanner.cfg` | `migrated` | 35 | M4.1 / task-37 — re-parented onto `nav2_core::Controller` (`194fa9a`, merged into `ros2_dev` at `c8334c2`); live declarations are `FTCPlanner::declare_parameters()` |
 | `src/mower_simulation/cfg/MowerSimulation.cfg` | `migrated` | 8 | M2.3 — the simulation comms node is not built on this branch (`876b27b`) |
-| `src/lib/navigation_layers/contact_sensor_layer/cfg/ContactSensorLayer.cfg` | `migrated` (same on both trees) | 3 | the **fixture's own `port` reason**, rewritten at `b7bb9c5` (merged at `ros2_dev @ 4f61083`) so every clause names the tree it holds on: the codegen block was REMOVED, not commented out (`d8ffe36`), *when* the package still built its interfaces only — at `ros2_dev @ 1c25110` it is interfaces-only and the layer is not loaded on Jazzy; from `773ce71` (on `task/193-costmap-layer-port`) it is a built `nav2_costmap_2d::Layer` plugin, loaded and initialised in that branch's bring-up; `dynamic_reconfigure` has no Jazzy release either way, so the `.cfg` stays in the tree as the record. **This cell used to paraphrase the pre-rewrite sentence — "interfaces-only build (`d8ffe36`); the block was REMOVED, not commented out" — and that sentence is false on the layer branch, where the layer is built and loaded.** The reason is **not** printed by either instrument: `census.py --expect` and `plain_reads.py --expect` print the `state`, never the `port` text, so this sentence reaches a human from [`fixture.py`](fixture.py) — and from the generated [`census.json`](census.json), which carries a copy of it. **The two trees carry different reasons for this row:** at `c34fb25` the fixture still holds the pre-rewrite sentence, because that branch was cut from `ros2_dev @ 1c25110`, before `b7bb9c5`; `773ce71` never touched this entry, so the merge keeps the rewritten one |
+| `src/lib/navigation_layers/contact_sensor_layer/cfg/ContactSensorLayer.cfg` | `migrated` (same on both trees) | 3 | the **fixture's own `port` reason**, rewritten at `b7bb9c5` (merged at `ros2_dev @ 4f61083`) so every clause names the tree it holds on: the codegen block was REMOVED, not commented out (`d8ffe36`), *when* the package still built its interfaces only — at `ros2_dev @ 1c25110` it is interfaces-only and the layer is not loaded on Jazzy; from `2b96c25` (on `task/193-costmap-layer-port`; cited as `773ce71` until the re-anchor — see the map) it is a built `nav2_costmap_2d::Layer` plugin, loaded and initialised in that branch's bring-up; `dynamic_reconfigure` has no Jazzy release either way, so the `.cfg` stays in the tree as the record. **This cell used to paraphrase the pre-rewrite sentence — "interfaces-only build (`d8ffe36`); the block was REMOVED, not commented out" — and that sentence is false on the layer branch, where the layer is built and loaded.** The reason is **not** printed by either instrument: `census.py --expect` and `plain_reads.py --expect` print the `state`, never the `port` text, so this sentence reaches a human from [`fixture.py`](fixture.py) — and from the generated [`census.json`](census.json), which carries a copy of it. **The two trees now carry the same reason for this row:** the entry is byte-identical at `ros2_dev @ 9f46e70` and `task/193-costmap-layer-port @ f7873ee` (measured 2026-12-04: the entry block hashes equal, sha256 `e8730fab…`), because the branch's re-anchor moved its base from `ros2_dev @ 1c25110` to `4f61083`, past `b7bb9c5` — the rewritten sentence is on both trees now. **The reason text itself cites `773ce71`, which is unreachable**: the dead address sits inside the instrument's own reason string on both trees (`fixture.py` names it twice at `9f46e70`); the map above resolves it to `2b96c25`, and re-pointing it is a tree change, not a page change |
 
 **Quoting "134" as the configuration surface is wrong by construction** — it is the *record*, the sum of
 every `.cfg` the tree still holds, three of which no longer generate a reconfigure server at
-`ros2_dev @ 4f61083` and four at `task/193-costmap-layer-port @ c34fb25`. The live `dynamic_reconfigure` surface
+`ros2_dev @ 9f46e70` and four at `task/193-costmap-layer-port @ f7873ee`. The live `dynamic_reconfigure` surface
 `census.py --expect` prints is **88 across 4 files** on the first tree and **74 across 3 files** on the second,
 and it will keep shrinking as ports land. Quote the state table — and the tree — not a total.
 
 **What the layer branch's own runs do, and do not, prove about those two `migrated` rows.** On
-`task/193-costmap-layer-port @ c34fb25` both plugins are built, loaded and initialised on that branch's bring-up
-graph. **Only the range layer's grid has ever been sampled** — the developer's probe and the reviewer's own re-run
-both read cells in it. **No published grid of the contact layer has been sampled by anyone**: its *presence* is
-proven, its *content* is not. That limit is inherited from the epic's review of that branch
-(`team/epic/epic-1-ros2/reviews/task-193-costmap-layer-port.md` — the team directory, not this repo); nothing this
-page's author ran touched a live graph. A census row saying a parameter **mechanism** migrated is not evidence
-about what a layer writes into a costmap, and this page does not claim it is.
+`task/193-costmap-layer-port` (tip `f7873ee` as of 2026-12-04) both plugins are built, loaded and initialised
+on that branch's bring-up graph — **inherited from the epic's review of that branch and the developer's runs
+behind it, which measured earlier addresses of the same branch**; the patch-id map above is what ties those
+runs to the current tip. **Only the range layer's grid has ever been sampled** — the developer's probe and the
+reviewer's own re-run both read cells in it. **No published grid of the contact layer has been sampled by
+anyone**: its *presence* is proven, its *content* is not. That limit is inherited from the epic's review of
+that branch (`team/epic/epic-1-ros2/reviews/task-193-costmap-layer-port.md` — the team directory, not this
+repo); nothing this page's author ran touched a live graph. A census row saying a parameter **mechanism**
+migrated is not evidence about what a layer writes into a costmap, and this page does not claim it is.
 
 ### How a port uses this
 
@@ -127,9 +151,10 @@ sit below the floor:
 
 1. **Packages that mix a reconfigure server with plain `nh.param` reads are undercounted.** The two navigation
    layers have **27** parameters between them, not the **17** their `.cfg` files declare — measured at
-   `ros2_dev @ 4f61083`, the tree that sentence was written against. The same instrument at
-   `task/193-costmap-layer-port @ c34fb25` prints **23**, where those reads are ROS 2 `declare_parameter` calls
-   rather than `nh.param`. The undercount is the same shape on both trees; the figure is not.
+   `ros2_dev @ 9f46e70` (re-measured 2026-12-04; the figure is unchanged from the earlier measurement at
+   `4f61083`). The same instrument at `task/193-costmap-layer-port @ f7873ee` prints **23**, where those reads
+   are ROS 2 `declare_parameter` calls rather than `nh.param`. The undercount is the same shape on both trees;
+   the figure is not.
 2. **Packages with no `.cfg` at all are invisible to it:** `mower_msgs`, `xbot_msgs`, `xbot_positioning`,
    `mower_map`, `odrive_base`, `odrive_msgs`, `odrive_node`, `odrive_ros_control`, `xbot_remote`, `mower_utils`,
    `mower_comms`, `mower_map_service`. `xbot_remote` reads **zero** parameters — it creates a private node handle and never reads from
@@ -260,26 +285,28 @@ check it. It can now:
 python3 tools/config_census/plain_reads.py --expect
 ```
 
-What that command prints, copied from its own output, at each of the two trees this page has to be true on. Both
-runs are this page's author's, 2026-12-03, and both exit **0**; native (Python 3.11.2) and the pinned ROS 2 dev
+What that command prints, copied from its own output, at each of the two trees this page has to be true on. All
+runs are this page's author's, 2026-12-04, and all exit **0**; native (Python 3.11.2) and the pinned ROS 2 dev
 image (Python 3.12.3, `x86_64`) print the same:
 
 ```
-ros2_dev @ 4f61083
+ros2_dev @ 9f46e70
   src/lib/navigation_layers/range_sensor_layer/src/range_sensor_layer.cpp
     reads=6 expected=6
   src/lib/navigation_layers/contact_sensor_layer/src/contact_sensor_layer.cpp
     reads=4 expected=4
   combined per-layer parameter slots: 17 (.cfg) + 10 (plain reads) = 27
   so: 27 per-layer SLOTS, but 22 distinct NAMES across the two packages
+  no drift: 17 (.cfg, pinned in fixture.py and re-parsed from the tree) + 10 (plain reads) = 27, as pinned; and the whole-fixture state check (7 files examined) is clean.
 
-task/193-costmap-layer-port @ c34fb25
+task/193-costmap-layer-port @ f7873ee
   src/lib/navigation_layers/range_sensor_layer/src/range_sensor_layer.cpp
     non-.cfg names=4 expected=4   (parameter sites matched in the source: 18)
   src/lib/navigation_layers/contact_sensor_layer/src/contact_sensor_layer.cpp
     non-.cfg names=2 expected=2   (parameter sites matched in the source: 5)
   combined per-layer parameter slots: 17 (.cfg) + 6 (non-.cfg) = 23
   so: 23 per-layer SLOTS, but 20 distinct NAMES across the two packages
+  no drift: 17 (.cfg, pinned in fixture.py and re-parsed from the tree) + 6 (plain reads) = 23, as pinned; and the whole-fixture state check (7 files examined) is clean.
 ```
 
 **The version of this page before this change printed a hand-formatted table here instead of the instrument's own
@@ -287,7 +314,7 @@ lines** — `6 plain nh.param reads` / `4 plain nh.param reads` / `17 (.cfg) + 1
 slots`. That was one tree's figure, dressed up to look like the tool's output, and the layer branch prints a
 different one. **Quote an instrument by copying it, and name the tree you copied it from.**
 
-The two trees are not merely two numbers: the **pattern changed with the port**. On `ros2_dev @ 4f61083` the layers
+The two trees are not merely two numbers: the **pattern changed with the port**. On `ros2_dev @ 9f46e70` the layers
 still use the ROS 1 `nh.param` spelling, so the tool sees only the non-`.cfg` half — a `.cfg` parameter is reached
 by generated code, not by a call the pattern can see. On the layer branch the port deleted that spelling, the
 pattern grew to ROS 2 `declare_parameter` / `declareBounded()` / `declarePlain()` and a literal-name
@@ -297,27 +324,81 @@ the figure it **asserts** stays the non-`.cfg` half either way.
 **Where the `.cfg` half comes from (task-155):** from [`fixture.py`](fixture.py) — the same pinned name sets
 `census.py` checks — and then re-parsed from the tree, so a rename in a `.cfg` reddens this tool too. Before
 task-155 it came from census **discovery**, which is why the M2.3 port turned this figure into **24** while both
-layer READMEs still quoted 27. The combined figure is still asserted — **27 at `ros2_dev @ 4f61083`, 23 at
-`task/193-costmap-layer-port @ c34fb25`** — because it is a per-layer **slot** contract those READMEs quote; what
+layer READMEs still quoted 27. The combined figure is still asserted — **27 at `ros2_dev @ 9f46e70`, 23 at
+`task/193-costmap-layer-port @ f7873ee`** — because it is a per-layer **slot** contract those READMEs quote; what
 changed is that it is now derived from one pin instead of a second, derived copy.
 
-**The slot figure is not a count of distinct names, on either tree.** At `ros2_dev @ 4f61083` `ns`, `topics`,
+**The slot figure is not a count of distinct names, on either tree.** At `ros2_dev @ 9f46e70` `ns`, `topics`,
 `debug_publisher` and `transform_tolerance_` are read by **both** layers and `enabled` is declared in **both**
-`.cfg` files, so 27 slots are **22** distinct names. At `task/193-costmap-layer-port @ c34fb25` task-193's port
-dropped the two `ns` reads (27 → 25) and `6393ddf` on that same branch deleted the layer-owned debug publisher,
-removing `debug_publisher` from both layers' read sites (25 → 23), so 23 slots are **20** distinct names — and there the tool's own note says its name list is the
+`.cfg` files, so 27 slots are **22** distinct names. At `task/193-costmap-layer-port @ f7873ee` task-193's port
+dropped the two `ns` reads (27 → 25) and `b1cae12` on that same branch (cited as `6393ddf` until the re-anchor —
+see the map) deleted the layer-owned debug publisher, removing `debug_publisher` from both layers' read sites
+(25 → 23), so 23 slots are **20** distinct names — and there the tool's own note says its name list is the
 **whole declared surface** of the two layers, not just the non-`.cfg` half, because the ROS 2 declaration sites
 declare both. Quoting either slot figure as a count of distinct parameters would be wrong; the tool prints both
-numbers on every run. **The feature branch has two of its own figures across its own history:** `17 + 8 = 25` with
-21 names at `8c9082a`, `17 + 6 = 23` with 20 names at `c34fb25` — both measured by this page, both exit 0. A
-sentence about "the feature branch's number" needs a commit in it.
+numbers on every run. **The feature branch has two of its own figures across its own history:** `17 + 8 = 25`
+with 21 names at `8c9082a` and `17 + 6 = 23` with 20 names at `c34fb25` — both measured by this page's author on
+2026-12-03, both exit 0; **both commits are now unreachable** (their content is `f339ddd` and `0f93557` on the
+current branch — the map above), and the `23` / `20` figure was **re-measured at the reachable tip `f7873ee` on
+2026-12-04, exit 0**. A sentence about "the feature branch's number" needs a commit in it — and that commit
+needs a reachability check at read time.
 
-**The checker is observed to fail — re-run by this page on both trees.** Deleting one read line from
-`contact_sensor_layer.cpp` in a **scratch copy** of each tree: at `ros2_dev @ 4f61083` it reports
-`got 3 expected 4`, `combined got 26 expected 27`, exit **1**; at `task/193-costmap-layer-port @ c34fb25` it
-reports `got 1 expected 2`, `combined got 22 expected 23`, exit **1**. Both sources were then restored and verified
-byte-identical against `git show <tree>:…` with `cmp` — **no code in either layer was changed, in the real tree or
-in any copy that survived this page.**
+**The checker is observed to fail — re-run by this page at both current trees on 2026-12-04.** Deleting one
+read line from `contact_sensor_layer.cpp` in a **scratch copy** of each tree: at `ros2_dev @ 9f46e70` it reports
+`contact_sensor_layer.cpp got 3 expected 4`, `plain total got 9 expected 10; combined got 26 expected 27`, exit
+**1**; at `task/193-costmap-layer-port @ f7873ee` it reports `contact_sensor_layer.cpp got 1 expected 2`,
+`non-.cfg total got 5 expected 6; combined got 22 expected 23`, exit **1** — the same shape the 2026-12-03 run
+at the then-tips printed (`4f61083`, still reachable; `c34fb25`, now unreachable — map above). The scratch
+copies were deleted afterwards; **no code in either layer was changed in any tree this page owns**
+(`git status --porcelain` empty in the author's worktree).
+
+### The artifact's plain-read block is derived now — and the limit of the gate that checks it
+
+As of `ros2_dev @ 9f46e70` (task-230, `d90952f`, merged 2026-12-04), the `plain_reads_measured` block in
+[`census.json`](census.json) is **computed from the pins** — `fixture.py`'s pinned name sets for the `.cfg`
+half, `plain_reads.py`'s `EXPECTED_TOTAL` for the other — instead of being hand-typed. The old literal is gone:
+measured 2026-12-04 by reading both revisions with `git show`, `census.py` at `237cbab` (the tip before the
+merge) carried `"navigation_layers_per_layer_slots": 27` as a literal at `:458`, and at `9f46e70` the field is
+`slots = cfg_half + plain_half`, with no such literal anywhere in the file.
+
+Why that mattered: the **artifact gate** — added by task-227, on `task/193-costmap-layer-port` since its tip
+`f7873ee` and on `ros2_dev` since `9f46e70` — compares the committed `census.json` against what `census.py`
+generates now, and the fabricated `27` passes that gate wherever the generator still restates it, because both
+sides agree. **The gate catches staleness — artifact ≠ generator — never fabrication: two sides agreeing on a
+wrong figure passes it.** Measured 2026-12-04, that is live on the layer branch right now: at `f7873ee` the
+gate is exit 0 and the committed `census.json` says `27 / 17 / 10` (read with `git show`), while
+`plain_reads.py --expect` on that same tree asserts and prints `17 + 6 = 23` — the artifact states a figure
+false of its own tree and the artifact gate cannot see it. The fix on `ros2_dev` removed the fabricated input;
+it did not give the gate the ability to detect one, and the merge resolution below is what carries the fix to
+the layer branch.
+
+The trust chain, stated because a reader cannot infer it:
+
+1. **artifact == generator** — the artifact gate, inside `census.py --expect` (runner step 3). Proving line at
+   `ros2_dev @ 9f46e70`, measured 2026-12-04: `generated artifact tools/config_census/census.json matches what
+   this tool generates now (regenerated, not restated)`.
+2. **block == pins** — by construction: one code path computes the block from the `fixture.py` +
+   `plain_reads.py` pins.
+3. **pins == tree** — only `plain_reads.py --expect` checks this (runner step 4). The artifact gate never does.
+
+A reader relying on `census.json` figures is relying on link 3 being green, not on the artifact gate. Both
+links are observed red on plants. A planted **wrong pin** (`EXPECTED_TOTAL 10 → 11`) reddened `census.py
+--expect` (exit 1, naming `navigation_layers_per_layer_slots`, `plain_read_half`, `provenance`, `undercounted`)
+and `plain_reads.py --expect` (exit 1, `plain total got 10 expected 11`) — measured by task-230 at `d90952f`,
+**inherited**, logs under the epic's `artifacts/task-230/raw/`. A planted **stale artifact** (one number
+changed, `cfg_half 17 → 18`, in a scratch copy's `census.json`) reddens `census.py --expect` with exit **1**:
+
+```
+STALE ARTIFACT: <tree>/tools/config_census/census.json does not match what census.py generates now.
+  plain_reads_measured -> differs at: ['cfg_half', 'provenance']
+```
+
+— measured by this page 2026-12-04 in a scratch copy of `9f46e70`; the path the tool prints is the absolute
+path of the tree it ran in.
+
+**Integration flag:** when `task/193-costmap-layer-port` merges into `ros2_dev`, `census.py` **will conflict** —
+the gate code is byte-identical on both sides (cherry-picked), and the resolution is to keep the **derived**
+block from `9f46e70`; the layer branch still carries the literals.
 
 **What the pattern would miss, and it says so on every run:** `ros::param::get`, `getParam`, `lookupParam`,
 `param<T>`, and `.param()` with a non-literal name. All five counts print as `none present` today; if one appears,
@@ -331,7 +412,7 @@ Scoping the `.cfg` half with a substring filter — `"navigation_layers" in path
 declared target, and the trap is named in the code comment.
 
 **And a second way to be fooled by the same number:** 23 is also what this tool prints **honestly**, at
-`task/193-costmap-layer-port @ c34fb25`. A scope error and a different tree can print the same figure — which is
+`task/193-costmap-layer-port @ f7873ee`. A scope error and a different tree can print the same figure — which is
 exactly why the tree belongs in the sentence.
 
 ## Files
@@ -339,7 +420,7 @@ exactly why the tree belongs in the sentence.
 | file | what it is |
 |---|---|
 | [`fixture.py`](fixture.py) | **the pin, and the only place it exists**: per file, a migration `state` (`live-dr` / `migrated` + the named port / `absent`) and the pinned parameter **name set**. `census.py` and `plain_reads.py` both import it. If the tree disagrees, **the tree is reported**; changing a name set or a state is a deliberate act that must be justified in a commit message |
-| [`census.py`](census.py) | the generator and the two-pin check. `--expect` exits 0 clean, 1 drift, 2 malformed fixture. Totals are printed, never asserted |
-| [`census.json`](census.json) | the generated fixture: `pinned` (state + port + names per file), `totals_reported` (live vs record), and 134 record entries with name, type, default, min/max, level, description, the `.cfg` it came from and which generator added it |
+| [`census.py`](census.py) | the generator and the two-pin check. `--expect` exits 0 clean, 1 drift, 2 malformed fixture. Since `9f46e70` it also runs the **artifact gate**: the committed `census.json` must match what the tool generates now, else `STALE ARTIFACT …` exit 1 — staleness only, never fabrication (see the trust chain above). Totals are printed, never asserted |
+| [`census.json`](census.json) | the generated fixture: `pinned` (state + port + names per file), `totals_reported` (live vs record), and 134 record entries with name, type, default, min/max, level, description, the `.cfg` it came from and which generator added it. Its `plain_reads_measured` block is **derived from the pins** since `9f46e70` (task-230), not hand-typed |
 | [`check_drift.py`](check_drift.py) | live-vs-fixture diff: missing, extra, type drift, value drift, plus default-vs-set provenance. Reads `parameters` / `total_parameters` from `census.json` |
-| [`plain_reads.py`](plain_reads.py) | counts the parameters the layers read **outside** a `.cfg`, and asserts the combined per-layer figure **of the tree it is run on** — `17 + 10 = 27` at `ros2_dev @ 4f61083`, `17 + 6 = 23` at `task/193-costmap-layer-port @ c34fb25` — with the `.cfg` half read from `fixture.py`, not re-derived from discovery. Since task-167 it also runs **the same whole-fixture check `census.py --expect` runs** (`census.check()`), so it refuses a malformed fixture with exit 2 instead of reporting name-set drift as if it were a verdict |
+| [`plain_reads.py`](plain_reads.py) | counts the parameters the layers read **outside** a `.cfg`, and asserts the combined per-layer figure **of the tree it is run on** — `17 + 10 = 27` at `ros2_dev @ 9f46e70`, `17 + 6 = 23` at `task/193-costmap-layer-port @ f7873ee` (both re-measured 2026-12-04) — with the `.cfg` half read from `fixture.py`, not re-derived from discovery. Since task-167 it also runs **the same whole-fixture check `census.py --expect` runs** (`census.check()`), so it refuses a malformed fixture with exit 2 instead of reporting name-set drift as if it were a verdict |
