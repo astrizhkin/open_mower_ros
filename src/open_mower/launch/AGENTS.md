@@ -98,7 +98,7 @@ deleted** — measured: 0.
 
 ## The launch-side gates
 
-These four live in `launch/tools/`, so they are owned **here**, not by
+These five live in `launch/tools/`, so they are owned **here**, not by
 [../../../tools/AGENTS.md](../../../tools/AGENTS.md). Run them from the **repository root inside the
 container, `/ws`** — the image's shell starts at `/`, and from there `python3` cannot open the file
 and exits **2**, the instruments' own *"could not ask"* code, for a non-defect.
@@ -209,6 +209,42 @@ reading it, but do not "fix" the gate.
 The gate needs a graph in the same container (no host networking under the guard), so the stub
 process and the gate share one `docker run`. `--stubs` is not decoration — it is what makes the
 verdict say it was measured against test instruments.
+
+```bash
+cd /ws                                     # the image's shell starts at /
+python3 -B src/open_mower/launch/tools/deployed_params_check.py --deployed /data/mower_params
+# exit 0. proving lines, copied from the transcript (task-244, at 7dc93a3):
+#   comms_params.yaml        recorded 82169e8de5a4…  actual 82169e8de5a4…  MATCH
+#   localization.yaml        recorded 625ca87e2228…  actual 625ca87e2228…  MATCH
+# DEPLOYED PARAMS CHECK: examined 2 wraps in /ws/src/open_mower/params/deployed against /data/mower_params (6 file(s) there); match 2, sha-disagree 0, source-absent 0, headerless 0.
+# VERDICT: PASS — 2 wraps examined, every recorded Source sha256 equals the deployed file's current sha256.
+# transcript: raw/07-branch-check-9steps-7dc93a3-dev-244-2026-12-04.log (step 9)
+# The exit split is the siblings': 0 pass · 1 the answer is no · 2 could not ask. The could-not-ask
+# path was proven by running it, not by reading it: `--deployed /nonexistent-deployed-dir` exits 2
+# (raw/02-gate-missing-dir-rc2-7dc93a3-dev-244-2026-12-04.log); an EMPTY deployed directory also
+# exits 2 — an empty mount is indistinguishable from a forgotten one, and a forgotten mount must
+# never produce a verdict about the tree (raw/03-gate-empty-dir-rc2-7dc93a3-dev-244-2026-12-04.log);
+# a wrap with its `Source sha256:` header deleted exits 2 (raw/04-gate-headerless-rc2-…log).
+# The red was planted and proven to be caught: one recorded sha zeroed by 12 hex digits exits 1 and
+# prints BOTH hashes — `recorded 000000000000… actual 82169e8de5a4… MISMATCH` — so the failure is
+# actionable, not just alarming (raw/05-gate-planted-mismatch-rc1-…log); a claimed source absent
+# from a non-empty deployed directory exits 1 (raw/06-gate-source-absent-rc1-…log). Plants lived in
+# scratch copies under the epic's raw/, never in the instrument directory.
+# The examined count prints before any verdict in every path. This gate also runs as **step 9 of the
+# runner**; the ro-mount of the deployed directory that step needs is a requirement of the runner
+# invocation and is owned by the root runner block — see [../../../AGENTS.md](../../../AGENTS.md),
+# do not restate it here. Without that mount the runner stops red at step 9, measured:
+# `BRANCH CHECK STOPPED: step 9 (deployed params vs wraps) exit 2`
+# (raw/08-branch-check-no-mount-rc2-7dc93a3-dev-244-2026-12-04.log).
+```
+
+**What this fifth gate checks, and what it does not.** It checks one claim per wrap in
+`src/open_mower/params/deployed/`: the `Source sha256:` in its header equals the sha256 of the
+same-named file in the deployed directory (`--deployed`, read-only on both sides — the tool never
+writes). It says nothing about whether the wrap's *content* is a correct value-preserving wrap of
+that file, and nothing about whether the launch tree should be reading the deployed directory at
+all (task-149's README owns that ruling). It exists because the wraps are generated artifacts and
+the epic has now three times been bitten by an artifact nobody regenerates or compares.
 
 ## What this page does not cover
 
