@@ -13,6 +13,7 @@ What is here, in one line each:
 | `image_recipe_check.py` | does the dev image recipe declare packages that the image it runs in actually has? |
 | `config_census/` | is the recorded dynamic-reconfigure / plain-parameter surface still true, file by file? |
 | `mqtt_fixture/` | is the outbound MQTT/BSON topic contract still the shape the app consumes? |
+| `quote_gate.py` | do the agent pages quote only lines that appear in the transcripts **they themselves name** — and which transcripts does no page cite? |
 
 They are deliberately **not** the launch-side instruments: `dep_crosscheck.py`, `expected_nodes.py`,
 `env_parity.py` and `ready_gate.py` live in
@@ -32,3 +33,10 @@ runs five of the instruments on this page — `check_manifests.py`, `config_cens
 1, 3, 4, 5 and 7, between the ignore generator and the build. **`mqtt_fixture/` is run by nothing in
 this tree**: no script, no workflow, no runner step invokes it, so a green branch check says nothing
 at all about the MQTT contract. Treat that directory as a tool you run yourself, or not at all.
+
+**`quote_gate.py` is run by nothing either, deliberately** — and unlike `mqtt_fixture/` that is not an
+oversight to fix: it reads the agent pages **and** the epic's transcripts, which live in `team/`,
+outside the repository, while the runner mounts only the tree. It is the one instrument here that does
+not read the tree at all: it checks that the pages' quotes trace to the transcripts the pages name, in
+both directions. The invocation, the failure shapes and the limit (string agreement, not causation) are
+in [AGENTS.md](AGENTS.md).
