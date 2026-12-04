@@ -48,10 +48,11 @@ docker run --rm --platform linux/amd64 -v "$WS/wt-<id>":/ws \
 # 8/8 at 863d133 on 2026-12-04). From task-244 (branch task/244-deployed-params-ros2) the runner
 # declares **9 steps** — step 9 is `deployed_params_check.py`, and the ro-mount in the line above
 # is **its host dependency, not decoration**: without it step 9 exits **2 — could not ask — and
-# stops the run** (measured: `BRANCH CHECK STOPPED: step 9 (deployed params vs wraps) exit 2`,
-# transcript: raw/08-branch-check-no-mount-rc2-7dc93a3-dev-244-2026-12-04.log). The mounted
-# directory is the owner's deployed parameter data (`striga-container/mower_params/`, read-only,
-# exists on this host only); the step never writes to it.
+# stops the run**:
+# BRANCH CHECK STOPPED: step 9 (deployed params vs wraps) exit 2
+# transcript: raw/08-branch-check-no-mount-rc2-7dc93a3-dev-244-2026-12-04.log
+# The mounted directory is the owner's deployed parameter data (`striga-container/mower_params/`,
+# read-only, exists on this host only); the step never writes to it.
 # Re-quoted from dev-244's own run at 7dc93a3 (this branch, cut from ros2_dev @ 863d133,
 # forge-confirmed by anonymous-HTTPS ls-remote at run time), cold fresh tree native amd64,
 # step 6 `Summary: 9 packages finished [2min 48s]`, step 9 `examined 2 wraps … VERDICT: PASS`:
