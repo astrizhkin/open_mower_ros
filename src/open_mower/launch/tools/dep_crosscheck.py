@@ -90,14 +90,21 @@ ALLOW = {
         # entry going stale is how its replacement gets noticed.
         "costmap_2d": "named only by uss_slowdown_sim (a bag-replay dev entry point, not the product graph); the package is absent from the Jazzy index and the entry point's other node is unported, so that graph cannot start — the product's costmap nodes are nav2_costmap_2d",
         "rosbag2_cli": "named only by debug/sim entry points (debug/positioning, debug/slip, test_playback, uss_slowdown_sim); the product's include/_record.launch.py runs `ros2 bag record` through ExecuteProcess, which the Node scan cannot see — its own docstring names installation an image question",
-        # ESC bring-up for the hoverboard / odrive 4x4 bodies. These include files
-        # are reachable from NO top-level entry point (grep of the whole launch
-        # tree); STRIGA's ESC is driven by mower_comms. Revisit when those bodies
-        # are ported — until then declaring them would put ROS 1 driver packages
-        # in the STRIGA image for a graph that cannot start.
-        "controller_manager": "ros2_control bring-up for the hoverboard/odrive ESC includes (_hoverboard4x4, _odrive_can4x4), which no top-level entry point includes; STRIGA's ESC is mower_comms",
-        "hoverboard_driver": "hoverboard 4x4 ESC driver, named only by include/_hoverboard4x4.launch.py — unreachable from any top-level entry point, body not ported",
-        "odrive_ros_control": "odrive 4x4 driver, named only by include/_odrive_can4x4.launch.py — unreachable from any top-level entry point, body not ported",
+        # ESC bring-up for the hoverboard / odrive 4x4 bodies. The claim these three
+        # entries used to make — that the includes are "reachable from no top-level
+        # entry point" — is false, and task-260 is what caught it:
+        # include/_comms.launch.py computes the include file name from an environment
+        # value (`"_%s.launch.py" % om_env.required("OM_DRIVE_ESC_TYPE")`), so BOTH
+        # bodies are reached from open_mower.launch.py — odrive_can4x4 under the
+        # shipped `striga.env:92`, hoverboard4x4 under the other value the tree
+        # supports. What is actually true is that they are reached by an environment
+        # value rather than by an unconditional include, and that STRIGA's own ESC is
+        # mower_comms. A reason naming the variable stays true when the value changes;
+        # "unreachable" is a comment that lies about the tree the moment a list is
+        # pinned from the deployment (plan §13.2, variant-relative reachability).
+        "controller_manager": "ros2_control bring-up for the hoverboard/odrive ESC includes (_hoverboard4x4, _odrive_can4x4), whose file name include/_comms.launch.py computes from OM_DRIVE_ESC_TYPE — reached from open_mower.launch.py under that value (striga.env:92 ships odrive_can4x4); STRIGA's own ESC is mower_comms",
+        "hoverboard_driver": "hoverboard 4x4 ESC driver, named only by include/_hoverboard4x4.launch.py, which include/_comms.launch.py selects with OM_DRIVE_ESC_TYPE=hoverboard4x4 — reachable from open_mower.launch.py under that value, not under the shipped odrive_can4x4; body not ported",
+        "odrive_ros_control": "odrive 4x4 driver, named only by include/_odrive_can4x4.launch.py, which include/_comms.launch.py selects with OM_DRIVE_ESC_TYPE=odrive_can4x4 — the value striga.env:92 ships, so the shipped environment reaches it from open_mower.launch.py; body not ported",
     },
     "declared-not-launched": {
         # Runtime dependencies the graph USES without launching as a node:
@@ -114,12 +121,14 @@ ALLOW = {
         "range_sensor_layer": "costmap_2d layer plugin for the standalone uss_costmap node; named by params/nav2_uss_costmap.yaml (uss_layer.plugin) and loaded by that node through pluginlib — never started as a Node, which is what makes it declared-not-launched on any tree. Build state is tree-dependent: at ros2_dev @ 1c25110 the package is ros1-not-built; from 2b96c25 (task-193, merged into ros2_dev at 9f18765) it is built and installed (PACKAGE_STATE: ros2-code), loaded and initialised on that tree, and its own layer grid marks cells — measured by the developer and reproduced by the reviewer",
         "contact_sensor_layer": "costmap_2d layer plugin of the controller server's local costmap; named by params/nav2_local_costmap.yaml (contact_layer.plugin) and loaded by that costmap through pluginlib — never started as a Node, which is what makes it declared-not-launched on any tree. Build state is tree-dependent: at ros2_dev @ 1c25110 the package is interfaces-only (3 unbuilt source files); from 2b96c25 (task-193, merged into ros2_dev at 9f18765) it is built and installed (PACKAGE_STATE: ros2-code), loaded and initialised on that tree — its presence is proven, its grid content has not been sampled",
         # ros_control controller names for the hoverboard/odrive ESC bring-up.
-        # Referenced by params/hardware_specific/STRIGA/drive4x4.yaml, which only
-        # the unreachable ESC includes load. ROS 1 controller names — the params
+        # Referenced by params/hardware_specific/STRIGA/drive4x4.yaml, which only the
+        # ESC includes selected by OM_DRIVE_ESC_TYPE load (task-260: "the unreachable
+        # ESC includes" was false — the include is computed from that variable and the
+        # shipped value reaches it). ROS 1 controller names — the params
         # file is itself unported (plan §4b.10); the ESC bring-up port renames or
         # removes them, and this entry going stale is how that gets noticed.
-        "joint_state_controller": "ros_control controller named by params/hardware_specific/STRIGA/drive4x4.yaml, loaded only by the unreachable hoverboard/odrive ESC includes; ROS 1 name, params unported (plan §4b.10)",
-        "diff_drive_controller": "ros_control controller named by params/hardware_specific/STRIGA/drive4x4.yaml, loaded only by the unreachable hoverboard/odrive ESC includes; ROS 1 name, params unported (plan §4b.10)",
+        "joint_state_controller": "ros_control controller named by params/hardware_specific/STRIGA/drive4x4.yaml, loaded only by the ESC includes that OM_DRIVE_ESC_TYPE selects (hoverboard4x4 / odrive_can4x4); ROS 1 name, params unported (plan §4b.10)",
+        "diff_drive_controller": "ros_control controller named by params/hardware_specific/STRIGA/drive4x4.yaml, loaded only by the ESC includes that OM_DRIVE_ESC_TYPE selects (hoverboard4x4 / odrive_can4x4); ROS 1 name, params unported (plan §4b.10)",
     },
     "pinned-not-declared": {},
     "pinned-not-in-launch-tree": {},
