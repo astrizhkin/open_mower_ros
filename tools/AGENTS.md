@@ -36,9 +36,19 @@ python3 -B tools/package_state.py check
 # while a COLCON_IGNORE marker excludes it.
 
 python3 -B tools/config_census/census.py --expect
-# exit 0. proving line:
+# exit 0. proving lines (both, at ros2_dev @ 9f46e70):
 # no drift: every discovered file is pinned live-dr, every migrated file is undiscovered and still parses to its pinned name set, and no name set moved. (4 live-dr / 3 migrated / 0 absent; 134 names pinned, 88 discovered live)
-# transcript: raw/03-gates-e4ece25-dev-204-2026-12-03.log
+# generated artifact tools/config_census/census.json matches what this tool generates now (regenerated, not restated)
+# transcripts: raw/03-gates-e4ece25-dev-204-2026-12-03.log (first line) ·
+#   raw/census-at-9f46e70-arch-231-native.log (both lines, 2026-12-04, epic artifacts/task-231)
+# the second line is the ARTIFACT GATE (task-227's; on ros2_dev since 9f46e70): the committed census.json
+# must match what this tool generates now. Failure shape, exit 1 — measured 2026-12-04 by changing one
+# number (cfg_half 17 → 18) in a scratch copy's census.json, never in a real tree:
+# STALE ARTIFACT: <tree>/tools/config_census/census.json does not match what census.py generates now.
+#   plain_reads_measured -> differs at: ['cfg_half', 'provenance']
+# The gate catches staleness (artifact ≠ generator), never fabrication: a wrong figure the generator itself
+# computes passes it. Whether the pins match the tree is the next block's job — the trust chain is in
+# config_census/README.md.
 
 python3 -B tools/config_census/plain_reads.py --expect
 # exit 0. proving line:
@@ -87,4 +97,14 @@ every command above was run against: branch `task/204-agents-wave1`, cut from
 only, so every instrument above is byte-identical at both. · evidence:
 `team/epic/epic-1-ros2/artifacts/task-204/e846077-developer-agents-verify-2026-12-03.md`
 Re-verified cold from the page text alone at 1c00501982c0871459d106c60fe6a95d1b8c4b7b on 2026-12-03: the **five instrument lines in the block above** were extracted from this page and run in a fresh container starting at `/`, with no `cd` added by hand — all exit 0, and the five proving lines those commands print matched byte-for-byte in that one transcript. **The exit-2 line is not in that transcript**: it comes from a separate run in a tree with no `package.xml` (`raw/12-check-manifests-empty-tree-e4ece25-dev-204-2026-12-03.log`), because the cold pass runs against a real tree. **Who ran it: me, this page's author.** The independent pass is QA's — `team/epic/epic-1-ros2/acceptance/task-213/run.md` (session `qa-213`, 2026-12-03) ran the pages' own blocks verbatim at `task/204-agents-wave1 @ e3f4ddb`, in its own scratch copies, and reported 15 non-build command lines all exit 0 and 29 quoted output lines with 0 unmatched. That pass, not mine, is what the non-build claims on these pages rest on: a command verified only by the person who wrote the sentence about it is not verified. Evidence: `team/epic/epic-1-ros2/artifacts/task-212/1c00501-cold-reader-reverify-2026-12-03.md`.
+
+**Addendum (task-231, architect, 2026-12-04):** the artifact-gate lines in the census block — the second
+proving line and the `STALE ARTIFACT` failure shape — were added at `ros2_dev @ 9f46e70` and measured by this
+page's editor at that tip: native (Python 3.11.2) and the pinned image (Python 3.12.3, `x86_64`), both exit 0,
+both proving lines byte-identical between the two runs; the failure line came from a one-number plant in a
+scratch copy, never in a real tree. **Not yet re-run by a stranger** — the same bar the rest of this page held
+before QA's cold pass applies to these lines until one runs them. Evidence:
+`team/epic/epic-1-ros2/artifacts/task-231/raw/census-at-9f46e70-arch-231-native.log`,
+`team/epic/epic-1-ros2/artifacts/task-231/raw/container-both-trees-arch-231.log`,
+`team/epic/epic-1-ros2/artifacts/task-231/raw/plant-stale-artifact-9f46e70-arch-231.log`.
 
