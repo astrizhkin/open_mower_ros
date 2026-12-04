@@ -93,7 +93,6 @@ and it confirmed generic lines against unrelated logs.
 # the transcripts are not in the repo, so this instrument cannot run from /ws alone
 python3 -B wt-<id>/tools/quote_gate.py --tree wt-<id> \
   --artifacts team/epic/epic-1-ros2/artifacts/task-204/raw \
-  --artifacts team/epic/epic-1-ros2/artifacts/task-212/raw \
   --artifacts team/epic/epic-1-ros2/artifacts/task-223/raw \
   --artifacts team/epic/epic-1-ros2/artifacts/task-231/raw \
   --artifacts team/epic/epic-1-ros2/artifacts/task-240/raw \
@@ -101,35 +100,48 @@ python3 -B wt-<id>/tools/quote_gate.py --tree wt-<id> \
   --artifacts team/epic/epic-1-ros2/artifacts/task-244/raw \
   --artifacts team/epic/epic-1-ros2/artifacts/task-245/raw \
   --artifacts team/epic/epic-1-ros2/artifacts/task-250/raw \
+  --artifacts team/epic/epic-1-ros2/artifacts/task-251/raw \
+  --artifacts team/epic/epic-1-ros2/artifacts/task-252/raw \
   --artifacts team/epic/epic-1-ros2/acceptance/task-213/logs
-# exit 1. proving lines (measured 2026-12-04 by task-250, native, at ros2_dev @ df367c4 (branch
+# exit 0. proving lines (measured 2026-12-04 by task-250, native, at ros2_dev @ fab5a59 (branch
 # ros2_dev) on the page state this block was written into — the counts belong to the page state they
 # were measured on and move as pages gain or lose quoted lines):
 # examined quotes: 64  (fence 9 / proving-comment 37 / inline 18)
-# attributed to a named transcript: 51   unattributed (existence-checked only): 13   failures: 1
-# VERDICT: FAIL — 2 quote(s) or citation(s) could not be traced. exit 1
-# transcript: raw/03-quote-gate-launch-fixed-10dirs-cf92f3c-arch-250-2026-12-04.log
-# These lines are quoted from run 03, not from a run of this block's own final state, and the reason is
-# a fixed point worth knowing before you cite your own transcript: a block that names the run it is
-# quoting has to quote the verdict that run prints, and a verdict line that counts failures counts the
-# block quoting it. Quote "2" and the run reports 3 — the quote no longer matches the named log, so it
-# is itself a failure; quote "3" and the mismatch disappears and the run reports 2. No number is
-# self-consistent. A PASS line has no count and survives self-citation (task-243's block did exactly
-# that); a counted FAIL line does not. Run 04 demonstrates the cycle, two passes, both reporting 3.
-# The same command at the page state this block was written into reproduces every figure above —
-# 64 / 51 / 13 / 1, same verdict. That reproduction run is named in this page's task-250 addendum and
-# deliberately not cited inside this fence: a citation to a run that has not happened yet dangles in
-# the very run it names, which is a second way the same self-reference bites.
-# Red, and named, because a verdict with no names is noise. Two counted failures, and neither is a
-# page claiming evidence that does not exist:
-#   FAIL-FABRICATED AGENTS.md:51 — the root page buries the runner's step-9 could-not-ask line in a
-#     prose sentence, so the gate reads the sentence as the quote (task-251, open);
-#   DANGLING-CITATION rcl.log — the citation regex reads a transcript name out of the ROS 2 logger
-#     name inside the launch page's byte-exact warning lines (task-252, open).
-# The same command one edit earlier at the same tree and the same ten directories: failures 7,
-# Direction B clean (raw/03-quote-gate-launch-fixed-10dirs-cf92f3c-arch-250-2026-12-04.log). The
-# same command with the seven-directory list this block used to carry: 26 Direction-A failures plus
-# 34 dangling citations, total 47 (raw/01-quote-gate-block-verbatim-df367c4-arch-250-2026-12-04.log).
+# attributed to a named transcript: 51   unattributed (existence-checked only): 13   failures: 0
+# VERDICT: PASS — every quoted line traced to a transcript; both directions reported. exit 0
+# transcript: raw/10-quote-gate-token-fixed-11dirs-fab5a59-arch-250-2026-12-04.log
+# Green — and green only because of two changes outside this block, one to a page and one to the
+# instrument, each with its own before/after run:
+#   the root page gave the runner's step-9 could-not-ask line its own proving-comment line
+#     (task-251, commit 6809438; before raw/01-quote-gate-before-b6dd138-arch-251-2026-12-04.log,
+#     after raw/02-quote-gate-after-6809438-arch-251-2026-12-04.log);
+#   the citation regex gained a boundary assertion after the log-file extension (task-252, commit
+#     6087671; before raw/01-quote-gate-before-b6dd138-dev-252-2026-12-04.log, after
+#     raw/02-quote-gate-after-6087671-dev-252-2026-12-04.log, with real citations proven unaffected by
+#     raw/04-control-real-citations-unaffected-6087671-dev-252-2026-12-04.log and a planted dangling
+#     citation still failing in raw/05-control-planted-dangling-still-fails-6087671-dev-252-2026-12-04.log).
+# The instrument fix left a residue this page had to remove, and the residue is the part worth
+# keeping. While describing that false citation this page wrote the invented transcript name as a
+# bare word — and a standalone token ending in the log-file extension is exactly what a citation
+# looks like to the regex, so the page documenting the defect was generating a fresh instance of it
+# and the fixed instrument reported it (raw/08-quote-gate-tip-fab5a59-derived-9dirs-arch-250-2026-12-04.log).
+# The instrument was not widened to stop matching that word; the page stopped writing it. Same class
+# as prose dressed as output: the instrument reads the shape of the text, not its intent.
+# Why this block may cite its own run and a red one may not: the line quoted above is a PASS line,
+# which carries no count, so quoting it cannot change what the run reports. A counted FAIL line can:
+# quote 2 and the run reports 3, quote 3 and it reports 2 — no self-consistent number exists, and
+# run 04 demonstrates the cycle, two passes, both reporting 3. So a red block quotes a run taken
+# before the block existed and names the reproducing run outside the fence; a green block may cite its
+# own run, but only one that already exists when the block is run — which is why the transcript named
+# above was taken before this text was written, and the confirmation run at the block's final state is
+# named in this page's task-250 addendum instead of cited inside the fence.
+# History, kept at the states that printed it. This command at the page state one edit before this
+# one: failures 1 — the residue above — verdict FAIL — 1
+# (raw/09-quote-gate-tip-fab5a59-11dirs-with-clearing-runs-arch-250-2026-12-04.log). At ros2_dev @
+# df367c4, with the ten-directory list this block carried then: 64 / 51 / 13 / 1, verdict FAIL — 2,
+# both failures named (raw/03-quote-gate-launch-fixed-10dirs-cf92f3c-arch-250-2026-12-04.log); the
+# same command with the seven-directory list before that: 26 Direction-A failures plus 34 dangling
+# citations, total 47 (raw/01-quote-gate-block-verbatim-df367c4-arch-250-2026-12-04.log).
 # The figures this block quoted before — 49 (fence 10 / proving-comment 24 / inline 15), 42
 # attributed, 7 unattributed, 0 failures, exit 0 — stay true at the page state that printed them:
 # ros2_dev @ f175945, task-243's run, raw/quote-gate-pass1-f175945-arch-243-2026-12-04.log.
@@ -150,16 +162,25 @@ time an agent runs something, so the list is recomputed, never carried forward: 
 in the pages the gate is pointed at, resolve each against the epic tree, and load the directories that
 answer. Measured at `df367c4` by task-250: 52 distinct cited basenames, every one present somewhere
 under the epic — no page points at evidence that has gone — resolving in exactly the ten directories
-the block above names: the seven it carried, plus task-244's and task-245's logs, which had joined the
+the block then named: the seven it carried, plus task-244's and task-245's logs, which had joined the
 pages without joining the command, plus this block's own transcript directory, because a block that
-cites its own run must load that run or it dangles by its own rule. **A citation the command does not
-load is a failure the command invents about a page that did nothing wrong.** When the list moves, the
-proving lines move with it: re-run and re-quote, never extend the command and keep the old output.
+cites its own run must load that run or it dangles by its own rule. Re-derived at `fab5a59`: 66 distinct
+cited basenames, none of them absent from the epic, resolving in exactly the eleven directories the
+block names now — task-251's and task-252's logs joined, and `task-212/raw` **left** the list because
+no page citation resolves there any more. Leaving it out was checked, not assumed: the same run with
+that directory added back answers identically — same quotes, same citations, same verdict — and only
+the count of transcripts cited by no page moves, which is Direction B reporting, not a failure
+(`raw/12-control-task-212-dropped-from-list-fab5a59-arch-250-2026-12-04.log`). **A citation the command
+does not load is a failure the command invents about a page that did nothing wrong.** When the list
+moves, the proving lines move with it: re-run and re-quote, never extend the command and keep the old
+output.
 
-**A red verdict is quoted with its names, not just its count.** Two of the failures above are open
-board tasks (task-251, task-252) with the fix written out; the block stays red until they land, and
-the run that clears each one is named here when it happens. A page massaged to green by deleting the
-quote, the citation or the argument that exposes a defect has destroyed the finding, not the defect.
+**A verdict is quoted with its names, not just its count — red or green.** While the block was red it
+named both failures and the board task owning each; now that it is green it names what made it green,
+one page fix and one instrument fix, each with the run before and the run after. Either way the
+sequence stays on the page, because a reader who cannot see what changed cannot tell a fixed defect
+from a smoothed one. A page massaged to green by deleting the quote, the citation or the argument that
+exposes a defect has destroyed the finding, not the defect.
 
 **Exit convention as everywhere on this page: 0 traced · 1 the answer is no · 2 could not ask** (no
 transcripts loaded, a page missing, or zero quotes examined). The failure names, exit 1:
@@ -367,8 +388,61 @@ nothing but the gate — and the `f175945` figures, kept beside the tree that pr
 **Reachability, re-checked 2026-12-04:** every SHA this block cites — `f175945`, `df367c4`, and the
 trees named by the transcripts it names (`e4ece25`, `9f18765`, `9f46e70`, `715b738`, `653e66c`,
 `89ed705`, `7dc93a3`, `bf1a47d`) — is an ancestor of `ros2_dev` (`git merge-base --is-ancestor`);
-`eee9aad` is still not one, and every clause holding on it says so. `df /` before and after this task:
+`eee9aad` was **not** one when this was written, and every clause holding on it said so — that has since
+changed, and the correction is in the re-quote addendum below rather than edited into this sentence.
+`df /` before and after this task:
 96% used, 3.9 G free both times — no build, no lock, no container; the scratch copy of the six pages
 the control run used is six markdown files from `git show` and was removed, its reproduction being the
 `git show` commands themselves.
+
+**Re-quote (task-250 second pass, architect, 2026-12-04), at `ros2_dev @ fab5a59` (branch `ros2_dev`;
+tip read from the forge over anonymous HTTPS `git ls-remote --heads` at run time).** The two routed
+tasks landed and the block is re-quoted from my own runs at the new tip, on branch
+`task/250-quote-gate-block-requote` in `wt-250b` (the first worktree was removed after its merge).
+**What made it green — two changes outside this page, each with its own before/after run, and no
+re-wording of the block:** the root page gave the runner's step-9 could-not-ask line its own
+proving-comment line (task-251, commit `6809438`; before/after runs in `artifacts/task-251/raw/`), and
+the citation regex gained a boundary assertion after the log-file extension (task-252, commit
+`6087671`; before/after plus the two controls in `artifacts/task-252/raw/`).
+**The residue, which is the finding this pass exists to record:** the false citation the instrument
+used to invent had been written on *this* page as a bare word while describing the defect, and a
+standalone token ending in the log-file extension is what a citation looks like to the regex — so the
+page documenting the defect was generating a fresh instance of it, and the fixed instrument reported
+it (`raw/08-quote-gate-tip-fab5a59-derived-9dirs-arch-250-2026-12-04.log`, exit 1, one dangling
+citation, sourced from this page). The instrument was not widened to stop matching that word — that is
+the widening the task ruled out — the page stopped writing it, and the next run went green
+(`raw/09-…-11dirs-with-clearing-runs…` exit 1 → `raw/10-quote-gate-token-fixed-11dirs-fab5a59…` exit 0,
+the run this block quotes; `raw/11-quote-gate-block-requoted-final-state-fab5a59…` confirms the block's
+final state at the same figures and is named here rather than cited inside the fence, because a
+citation to a run that has not happened yet dangles in the very run it names;
+`raw/13-quote-gate-requote-committed-shape-fab5a59-arch-250-2026-12-04.log` re-confirms the same three
+lines after this addendum itself was written). Same class as prose
+dressed as output: the instrument reads the shape of the text, not the writer's intent, so a page that
+quotes a defect in the instrument's own notation re-creates it.
+**The `--artifacts` list was re-derived, not carried forward:** 66 distinct cited basenames at this
+tip, none absent from the epic, resolving in exactly the eleven directories the block now names;
+`task-212/raw` left the list because no citation resolves there, checked by a control run that answers
+identically with it added back (`raw/12-control-task-212-dropped-from-list-fab5a59…`).
+**Reported, not fixed — and it is the more important half of this pass: a green gate over a stale
+page.** The task-209 merge (`e260f28`, whose branch commits include `eee9aad`) changed the launch tree
+this page's neighbour documents: at this tip the union node list carries the header in the file itself
+and `stub_graph.launch.py` requires `manifest:=` and refuses the union before any process starts. The
+launch page still says *at this tip* that the launcher declares `manifest` with a default and
+hard-codes the union path, and its marker-grep block still answers `0` with `GREP_RC=1`. Those
+clauses were true at `bf1a47d`, the tree their transcripts were taken at, and are false at this tip —
+and the quote gate reports **PASS** anyway, because it checks page↔named-transcript string agreement,
+not the tree. That is the limitation stated under *What it cannot see* above, now with a worked
+instance: green means the page says what its evidence says, not that the evidence still describes the
+tip. Not this page's text and not this page's instruments, so it is routed to that page's owner rather
+than edited here.
+**Reachability, re-checked 2026-12-04 at this tip** (`git merge-base --is-ancestor` against
+`ros2_dev @ fab5a59`): ancestors — `fab5a59`, `6087671`, `e883a29`, `6809438`, `b6dd138`, `e260f28`,
+`df367c4`, `f175945`, `f443cda`, `2ae5eb5`, and the trees named by the transcripts this block cites
+(`e4ece25`, `9f18765`, `9f46e70`, `715b738`, `653e66c`, `89ed705`, `7dc93a3`, `bf1a47d`). **Correction
+to the paragraph above:** `eee9aad` **is** now an ancestor — the task-209 merge `e260f28` brought it
+in — so any clause on any page that held on it only because it was off the integration branch needs
+re-reading; the sentence above is left as written and marked corrected here, not rewritten.
+`df /` before and after this pass: 96% used, 3.9 G free both times. **Not re-run by this pass:** every
+instrument behind the launch page's quotes, and the launch page's own claims about the launch tree —
+this pass ran the quote gate and nothing else.
 
