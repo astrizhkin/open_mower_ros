@@ -17,7 +17,6 @@ antislip	mower_comms	antislip			0
 uss_slowdown_costmap	mower_comms	uss_slowdown_costmap			1
 odrive_driver	odrive_ros_control	odrive_ros_control_node			2
 controller_spawner	controller_manager	spawner			0
-ntrip_client_node	ntrip_client	ntrip_ros.py	ntrip_client		1
 xbot_driver_gps	xbot_driver_gps	driver_gps_node		/xbot_driver_gps/xb_pose	2
 xbot_radio	xbot_driver_gps	radio_node			2
 radio_bridge	e3_lib	radio_bridge_node			0
