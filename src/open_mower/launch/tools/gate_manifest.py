@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """One reader for the pinned node lists, and one refusal for the union file.
 
-Four instruments touch these lists: `ready_gate.py` (the verdict), `stub_node.py` (the test
-graph), `stub_graph.launch.py` (the launcher for that graph) and `dep_crosscheck.py` (the
-package-column cross-check). Before this file each parsed the manifests on its own and each
-had its own idea of what the union file `EXPECTED_NODES.txt` was — which is how a stub graph
-that silently built itself from the union list, and a `manifest` argument that was accepted
-and ignored, both survived as long as they did. Three copies of one rule is three chances to
-break it.
+Two instruments touch these lists now: `dep_crosscheck.py` — runner step 8, in this directory —
+and `ready_gate.py`, the readiness gate, which lives in the harness area
+(`team/tools/launch/`, `TEAM.md` §5 rule 19) and imports this file from the tree. Before the
+rule changed there were four readers, two of them test scaffolding (`stub_node.py` and
+`stub_graph.launch.py`) that existed only to stand up a graph; they no longer ship in the
+product tree. Earlier still, each reader parsed the manifests on its own and each had its own
+idea of what the union file `EXPECTED_NODES.txt` was — which is how a stub graph that silently
+built itself from the union list, and a `manifest` argument that was accepted and ignored, both
+survived as long as they did. Three copies of one rule is three chances to break it.
 
 The rule, in one place:
 

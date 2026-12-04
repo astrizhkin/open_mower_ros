@@ -96,7 +96,8 @@ is validated anywhere; a wrong value is a roslaunch file-not-found, not a config
   `LifecycleNode` whose plugin cannot load is left `unconfigured [1]` or `inactive [2]` with its process still
   running — measured at `task/181-nav2-bringup`, `controller_server` sits `inactive` while still publishing
   `/nav_vel`, because the layer plugins it names are not built. So in the ROS 2 graph, presence in the graph
-  is not readiness: the derived gate lists and `ready_gate.py` assert node names and publishers, **not**
+  is not readiness: the derived gate lists and the readiness gate (`ready_gate.py`, in the harness area
+  at `team/tools/launch/` since task-256) assert node names and publishers, **not**
   lifecycle state (task-181 review M3, still open), and the state must be read from `/…/get_state` or the
   node's log — never from `ros2 lifecycle get`, which is unstable on these nodes.
 - **`_teleop.launch` reads `OM_GAMEPAD` twice, in two different syntaxes** — as a group guard via
@@ -183,8 +184,10 @@ no longer a plan, so it gets a factual description rather than a wish:
 - **The three kinds of switch survive, in a different spelling.** The abort / default / empty-string
   distinction the ROS 1 table above is built on is re-expressed by `om_env.py`, which reads the same
   `OM_*` names and refuses a missing or malformed one the way `$(env)` does. The names themselves are
-  pinned in `tools/OM_ENV_NAMES.txt`, generated from the ROS 1 tree, and the ROS 2 tree is checked
-  against that record — so the env matrix on this page and the ROS 2 tree cannot quietly disagree.
+  pinned in `OM_ENV_NAMES.txt` — in the harness area at `team/tools/launch/` since task-256, because it
+  is the input of a checker CI does not invoke — generated from the ROS 1 tree, and the ROS 2 tree is
+  checked against that record — so the env matrix on this page and the ROS 2 tree cannot quietly
+  disagree.
 - **Two variants, not one graph.** `OM_HW_SIMULATION` selects the simulation or hardware branch and
   `OM_DRIVE_ESC_TYPE` selects an include file by name. The expected-node lists are therefore
   **per variant**: `tools/EXPECTED_NODES.simulation.txt` and `tools/EXPECTED_NODES.hardware.txt` are
@@ -193,9 +196,13 @@ no longer a plan, so it gets a factual description rather than a wish:
   input — no single graph satisfies it.
 - **The lists are derived artifacts.** A hand-edited expected-node list stops being a check; a change
   anywhere under `launch/ros2/**` is not finished until the lists are regenerated from it.
-- **The launch-side instruments live in `tools/` here**, not in the repository's top-level `tools/`:
-  the dependency cross-check, the node-list generator, the environment-parity checker and the readiness
-  gate. `stub_graph.launch.py` and `stub_node.py` beside them are test instruments, not product code.
+- **The launch-side instruments split in two places.** In `tools/` **here** sit the two the branch
+  runner invokes: the dependency cross-check (step 8) and the deployed-params freshness check (step 9),
+  plus the pinned lists they read. The instruments nothing in CI invokes — the node-list generator, the
+  environment-parity checker and the readiness gate — were moved out of the repository by task-256
+  (`TEAM.md` §5 rule 19) to the harness area at `team/tools/launch/`. `stub_graph.launch.py` and
+  `stub_node.py`, which existed only to stand up a graph for the readiness gate, were deleted: test
+  scaffolding does not ship in the product tree.
 - **What is still not true.** The product start does not come up on this branch: the transcription names
   packages the branch does not build. A green gate against stubs is not a bring-up.
 

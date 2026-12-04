@@ -1,8 +1,8 @@
 """`launch/open_mower.launch` in ROS 2 Python launch — the product graph.
 
 Every `OM_*` name in the ROS 1 file appears here with the same spelling and the same
-required/defaulted/optional treatment. `launch/tools/env_parity.py` proves that against a
-generated baseline; it is not a claim in this comment.
+required/defaulted/optional treatment. `team/tools/launch/env_parity.py` — in the harness area, outside
+this repository — proves that against a generated baseline; it is not a claim in this comment.
 
 Two things a reader should not mistake for a redesign:
 
