@@ -39,6 +39,36 @@ and `OM_DRIVE_ESC_TYPE` ∈ {`hoverboard4x4`, `odrive_can4x4`} — the last one 
 name, so a typo is a hard error, not a default. `launch/README.md` owns the full env matrix; it is not
 repeated here, and a second copy of that table in this repository is a known twice-seen failure mode.
 
+## What the package installs — and the probe that proves it
+
+`../CMakeLists.txt` installs `launch params rviz config` into `share/open_mower`. It excludes `tools/`
+(test scaffolding) and, since task-223, every `*.launch`: the ROS 1 roslaunch tree is not product on this
+branch and must not be reachable by a start command. `ros2 launch <pkg> <name>` matches file names
+**exactly**, over the whole share directory, with no extension appended — so an installed
+`launch/open_mower.launch` is what `ros2 launch open_mower open_mower.launch` reaches, ahead of the
+product file `launch/ros2/open_mower.launch.py`. The ROS 1 tree is still in the source tree as the
+migration reference [`README.md`](README.md) is transcribed from; it is simply not installed.
+
+```bash
+cd /ws                                     # the image's shell starts at /
+source install/setup.bash
+find install -name '*.launch' -print                # expect: no output, exit 0
+find install -name '*.launch.py' | wc -l            # expect: 24
+find install/share/open_mower/launch -maxdepth 1 -type f | sort
+# expect exactly two files: AGENTS.md  README.md   (every *.launch excluded; the launch files live under ros2/)
+```
+
+**Not verified at this commit — these lines are an expectation, not a measurement.** They were written
+from the install rule, not from an install run: the build lock was held by another session when task-223
+changed the rule, so there is no install space for the change yet. The first role that holds the lock runs
+them and replaces this paragraph with the transcript lines, the exit codes and the SHA they ran at. The
+same run must still print `BRANCH CHECK PASSED: 8 steps, every one exit 0.` from
+`./docker/branch-check.sh --image <ref>` — the change adds no checker, so the declared step count is
+unchanged. **Do not score `grep -rn move_base_flex install/` as a pass/fail line:** it does not go to zero
+after this change (it survives in ROS 2 launch files, in nav2 parameter provenance comments, and in six
+rviz configs). The claim the probes above exist to test is narrower: **no installed file carries a live
+`file=` / `rosparam` reference to a parameter file this branch deleted.**
+
 ## The launch-side gates
 
 These four live in `launch/tools/`, so they are owned **here**, not by
