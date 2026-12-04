@@ -181,7 +181,7 @@ Every SHA this page cites — plus `f175945`, the tip `tools/AGENTS.md` quotes i
 | SHAs | reachable from |
 |---|---|
 | `bf1a47d` (the tip at run time), `863d133` (the tip earlier the same day), `f175945`, `9f18765`, `f7873ee`, `2b96c25`, `b1cae12`, `0f93557`, `f339ddd`, `9f46e70`, `e4ece25`, `4f61083`, `1c25110`, `b7bb9c5`, `d8ffe36`, `876b27b`, `194fa9a`, `c8334c2`, `77c80b4`, `b422162`, `ccf1a65`, `fccab89`, `a643976`, `d90952f`, `237cbab` | **`ros2_dev`** (ancestor) |
-| `fb637ea` (the tip of the branch carrying this page's edit) | **`task/246-census-readme-tip-line`** only — not `ros2_dev`, until the coordinator integrates it |
+| the tip of **`task/246-census-readme-tip-line`** — the branch carrying this page's edit (named by branch, not by SHA, because its own tip moves with every fixup to the page) | **that branch** only — not `ros2_dev`, until the coordinator integrates it |
 | `c34fb25`, `8c9082a`, `773ce71`, `6393ddf` | **no branch** — the objects exist, `git branch --contains` is empty; the map above is what makes them citable |
 
 **Measured numbers keep their tree label even when the tree becomes unreachable — the map is what keeps the
