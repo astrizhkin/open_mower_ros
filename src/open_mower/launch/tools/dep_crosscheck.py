@@ -90,9 +90,9 @@ ALLOW = {
         # entry going stale is how its replacement gets noticed.
         "costmap_2d": "named only by uss_slowdown_sim (a bag-replay dev entry point, not the product graph); the package is absent from the Jazzy index and the entry point's other node is unported, so that graph cannot start — the product's costmap nodes are nav2_costmap_2d",
         "rosbag2_cli": "named only by debug/sim entry points (debug/positioning, debug/slip, test_playback, uss_slowdown_sim); the product's include/_record.launch.py runs `ros2 bag record` through ExecuteProcess, which the Node scan cannot see — its own docstring names installation an image question",
-        # ESC bring-up for the hoverboard / odrive 4x4 bodies. The claim these three
-        # entries used to make — that the includes are "reachable from no top-level
-        # entry point" — is false, and task-260 is what caught it:
+        # ESC bring-up for the hoverboard / odrive 4x4 bodies. The claim these entries
+        # used to make — that the includes are "reachable from no top-level entry
+        # point" — is false, and task-260 is what caught it:
         # include/_comms.launch.py computes the include file name from an environment
         # value (`"_%s.launch.py" % om_env.required("OM_DRIVE_ESC_TYPE")`), so BOTH
         # bodies are reached from open_mower.launch.py — odrive_can4x4 under the
@@ -102,7 +102,11 @@ ALLOW = {
         # mower_comms. A reason naming the variable stays true when the value changes;
         # "unreachable" is a comment that lies about the tree the moment a list is
         # pinned from the deployment (plan §13.2, variant-relative reachability).
-        "controller_manager": "ros2_control bring-up for the hoverboard/odrive ESC includes (_hoverboard4x4, _odrive_can4x4), whose file name include/_comms.launch.py computes from OM_DRIVE_ESC_TYPE — reached from open_mower.launch.py under that value (striga.env:92 ships odrive_can4x4); STRIGA's own ESC is mower_comms",
+        # `controller_manager` was in this group and is GONE from it: the re-pinned
+        # lists name its `spawner` executable, and it is an external (distro) runtime
+        # package the hardware graph genuinely starts, so the honest answer was to
+        # declare it in src/open_mower/package.xml — which makes an entry here stale.
+        # The apt package behind it still has to reach the image (devops, task-258).
         "hoverboard_driver": "hoverboard 4x4 ESC driver, named only by include/_hoverboard4x4.launch.py, which include/_comms.launch.py selects with OM_DRIVE_ESC_TYPE=hoverboard4x4 — reachable from open_mower.launch.py under that value, not under the shipped odrive_can4x4; body not ported",
         "odrive_ros_control": "odrive 4x4 driver, named only by include/_odrive_can4x4.launch.py, which include/_comms.launch.py selects with OM_DRIVE_ESC_TYPE=odrive_can4x4 — the value striga.env:92 ships, so the shipped environment reaches it from open_mower.launch.py; body not ported",
     },
@@ -130,7 +134,21 @@ ALLOW = {
         "joint_state_controller": "ros_control controller named by params/hardware_specific/STRIGA/drive4x4.yaml, loaded only by the ESC includes that OM_DRIVE_ESC_TYPE selects (hoverboard4x4 / odrive_can4x4); ROS 1 name, params unported (plan §4b.10)",
         "diff_drive_controller": "ros_control controller named by params/hardware_specific/STRIGA/drive4x4.yaml, loaded only by the ESC includes that OM_DRIVE_ESC_TYPE selects (hoverboard4x4 / odrive_can4x4); ROS 1 name, params unported (plan §4b.10)",
     },
-    "pinned-not-declared": {},
+    "pinned-not-declared": {
+        # The pinned hardware list names a package the manifest does not declare. This
+        # one is not a missing declaration: it is a package this branch cannot provide.
+        # task-260 re-pinned the lists from the shipped environment, and that
+        # environment sets OM_DRIVE_ESC_TYPE=odrive_can4x4 (striga.env:92), which is the
+        # value include/_comms.launch.py uses to compute the ESC include — so the
+        # hardware graph genuinely starts `odrive_driver` from `odrive_ros_control`.
+        # Declaring it would be a false statement about the build: the package lives at
+        # src/lib/ros_odrive/odrive_ros_control, carries a COLCON_IGNORE, and is still
+        # catkin (no <build_type> export in its package.xml), so it is not built on this
+        # branch. The honest record is: the graph wants it, the branch cannot supply it,
+        # and the hardware variant therefore cannot be satisfied here. The entry going
+        # stale is how the port of that body gets noticed.
+        "odrive_ros_control": "started by the hardware graph only because the shipped environment sets OM_DRIVE_ESC_TYPE=odrive_can4x4 (striga.env:92), the value include/_comms.launch.py computes its ESC include from; the package is unported on this branch — src/lib/ros_odrive/odrive_ros_control carries COLCON_IGNORE and is still catkin — so declaring it would claim a build that does not happen, and the hardware variant cannot be satisfied here",
+    },
     "pinned-not-in-launch-tree": {},
 }
 
