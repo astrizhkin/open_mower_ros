@@ -21,26 +21,30 @@ test wearing a green coat.
 ```bash
 cd /ws                                     # the image's shell starts at /
 python3 -B tools/check_manifests.py
-# exit 0. proving line:
+# exit 0. proving line (at ros2_dev @ f175945, branch ros2_dev; unchanged since e4ece25):
 # manifests examined: 29, invalid: 0
-# transcript: raw/03-gates-e4ece25-dev-204-2026-12-03.log
+# transcript: raw/gates-at-f175945-arch-243-2026-12-04.log
 # exit 2 when the examined count is zero. Run in a tree that holds no package.xml it prints, verbatim:
 # CHECK ERROR: no package.xml found under /ws — refusing to report a result
 # transcript: raw/12-check-manifests-empty-tree-e4ece25-dev-204-2026-12-03.log
 
 python3 -B tools/package_state.py check
-# exit 0. proving line:
+# exit 0. proving line (at ros2_dev @ f175945, branch ros2_dev; unchanged since e4ece25):
 # CHECK PASS: package-state list matches the tree (29 packages)
-# transcript: raw/03-gates-e4ece25-dev-204-2026-12-03.log
+# transcript: raw/gates-at-f175945-arch-243-2026-12-04.log
 # exit 1 on drift, and hard-fails on an EXCLUSION CONFLICT: a package the state list calls built
 # while a COLCON_IGNORE marker excludes it.
 
 python3 -B tools/config_census/census.py --expect
-# exit 0. proving lines (both, at ros2_dev @ 9f46e70):
-# no drift: every discovered file is pinned live-dr, every migrated file is undiscovered and still parses to its pinned name set, and no name set moved. (4 live-dr / 3 migrated / 0 absent; 134 names pinned, 88 discovered live)
-# transcript: raw/03-gates-e4ece25-dev-204-2026-12-03.log
+# exit 0. proving lines (both, at ros2_dev @ f175945, branch ros2_dev — re-run 2026-12-04 by task-243;
+# the figures moved when the costmap layer port merged at 9f18765 (branch ros2_dev): RangeSensorLayer.cfg
+# lost its codegen block, flipping live-dr → migrated, so the live half shrank 88 → 74. The older
+# figures (4 live-dr / 3 migrated, 88 discovered live) stay true at the trees that printed them —
+# e4ece25 and 9f46e70, branch ros2_dev — and the two-tree table is in config_census/README.md):
+# no drift: every discovered file is pinned live-dr, every migrated file is undiscovered and still parses to its pinned name set, and no name set moved. (3 live-dr / 4 migrated / 0 absent; 134 names pinned, 74 discovered live)
+# transcript: raw/census-at-f175945-arch-243-2026-12-04.log
 # generated artifact tools/config_census/census.json matches what this tool generates now (regenerated, not restated)
-# transcript: raw/census-at-9f46e70-arch-231-native.log
+# transcript: raw/census-at-f175945-arch-243-2026-12-04.log
 # the second line is the ARTIFACT GATE (task-227's; on ros2_dev since 9f46e70): the committed census.json
 # must match what this tool generates now. Failure shape, exit 1 — measured 2026-12-04 by changing one
 # number (cfg_half 17 → 18) in a scratch copy's census.json, never in a real tree:
@@ -52,14 +56,17 @@ python3 -B tools/config_census/census.py --expect
 # block's job — the trust chain is in config_census/README.md.
 
 python3 -B tools/config_census/plain_reads.py --expect
-# exit 0. proving line:
-# no drift: 17 (.cfg, pinned in fixture.py and re-parsed from the tree) + 10 (plain reads) = 27, as pinned; and the whole-fixture state check (7 files examined) is clean.
-# transcript: raw/03-gates-e4ece25-dev-204-2026-12-03.log
+# exit 0. proving line (at ros2_dev @ f175945, branch ros2_dev — re-run 2026-12-04 by task-243. The
+# second half counts the layers' non-.cfg read sites; the layer port at 9f18765 (branch ros2_dev)
+# rewrote them, 10 → 6. The old `17 + 10 = 27` stays true at e4ece25 and 9f46e70, branch ros2_dev):
+# no drift: 17 (.cfg, pinned in fixture.py and re-parsed from the tree) + 6 (plain reads) = 23, as pinned; and the whole-fixture state check (7 files examined) is clean.
+# transcript: raw/plain-reads-at-f175945-arch-243-2026-12-04.log
 
 python3 -B tools/image_recipe_check.py --dockerfile docker/dev/ros2/Dockerfile --image <ref-or-id>
-# exit 0. proving line:
+# exit 0. proving line (at ros2_dev @ f175945, branch ros2_dev, run inside the pinned image
+# sha256:14ec69b28c4e… — self mode, arch x86_64; unchanged since e4ece25):
 #    ASSERTED  every declared package is installed in the image: 14 of 14 found, 0 missing
-# transcript: raw/03-gates-e4ece25-dev-204-2026-12-03.log
+# transcript: raw/image-recipe-at-f175945-arch-243-container.log
 # exit 2 = CANNOT ASK: the recipe parsed to zero packages, or no image was named on a docker host.
 ```
 
@@ -86,12 +93,17 @@ python3 -B wt-<id>/tools/quote_gate.py --tree wt-<id> \
   --artifacts team/epic/epic-1-ros2/artifacts/task-204/raw \
   --artifacts team/epic/epic-1-ros2/artifacts/task-212/raw \
   --artifacts team/epic/epic-1-ros2/acceptance/task-213/logs \
-  --artifacts team/epic/epic-1-ros2/artifacts/task-231/raw
-# exit 0. proving lines (measured 2026-12-04, native, at this page's task-231 tree rebased onto 715b738):
-# examined quotes: 36  (fence 7 / proving-comment 23 / inline 6)
-# attributed to a named transcript: 29   unattributed (existence-checked only): 7   failures: 0
+  --artifacts team/epic/epic-1-ros2/artifacts/task-223/raw \
+  --artifacts team/epic/epic-1-ros2/artifacts/task-231/raw \
+  --artifacts team/epic/epic-1-ros2/artifacts/task-240/raw \
+  --artifacts team/epic/epic-1-ros2/artifacts/task-243/raw
+# exit 0. proving lines (measured 2026-12-04 by task-243, native, at ros2_dev @ f175945 (branch
+# ros2_dev), with this page's census block re-quoted at that tip — the counts belong to the page
+# state they were measured on and move as pages gain or lose quoted lines):
+# examined quotes: 49  (fence 10 / proving-comment 24 / inline 15)
+# attributed to a named transcript: 42   unattributed (existence-checked only): 7   failures: 0
 # VERDICT: PASS — every quoted line traced to a transcript; both directions reported. exit 0
-# transcript: raw/quote-gate-final-arch-231.log
+# transcript: raw/quote-gate-pass1-f175945-arch-243-2026-12-04.log
 ```
 
 **The `--artifacts` list is part of the command, not optional decoration: it must cover every transcript
@@ -175,4 +187,34 @@ before QA's cold pass applies to these lines until one runs them. Evidence:
 `team/epic/epic-1-ros2/artifacts/task-231/raw/census-at-9f46e70-arch-231-native.log`,
 `team/epic/epic-1-ros2/artifacts/task-231/raw/container-both-trees-arch-231.log`,
 `team/epic/epic-1-ros2/artifacts/task-231/raw/plant-stale-artifact-9f46e70-arch-231.log`.
+
+**Addendum (task-243, architect, 2026-12-04):** the five instrument lines in the block above are now quoted
+from my own runs at **`ros2_dev @ f175945` (branch `ros2_dev`)** — the tip read from the forge over
+anonymous HTTPS (`git ls-remote --heads`) at run time, not taken from the task text. What moved: the
+census pair — `plain_reads.py --expect` prints `17 + 6 = 23` (was `17 + 10 = 27`) and `census.py --expect`
+prints `3 live-dr / 4 migrated … 74 discovered live` (was `4 live-dr / 3 migrated … 88 discovered live`) —
+both moved with the costmap layer port merge `9f18765` (branch `ros2_dev`); the older figures are named
+beside the trees that printed them (`e4ece25`, `9f46e70`, branch `ros2_dev`), not deleted.
+`check_manifests.py` (29/0), `package_state.py check` (29) and `image_recipe_check.py` (14 of 14) print
+the same lines at the tip and were re-run there anyway. **Runs:** census pair and the two gates — native,
+Python 3.11.2, exit 0 each (`raw/plain-reads-at-f175945-arch-243-2026-12-04.log`,
+`raw/census-at-f175945-arch-243-2026-12-04.log`, `raw/gates-at-f175945-arch-243-2026-12-04.log`);
+`image_recipe_check.py` — inside the pinned image `sha256:14ec69b28c4e…`, `docker run --rm --platform
+linux/amd64` + bind mount of my own worktree, self mode, exit 0
+(`raw/image-recipe-at-f175945-arch-243-container.log`). The quote-gate block's counts are my own run at
+this page's tree, exit 0 (`raw/quote-gate-pass1-f175945-arch-243-2026-12-04.log`); its `--artifacts` list
+now covers every transcript directory the six pages cite — task-223's and task-240's logs had joined the
+pages without joining this command, which is exactly the dangling-citation shape the block warns about.
+The artifact-gate proving line was re-run by a different session than its author at the tip (exit 0), so
+the task-231 addendum's "not yet re-run by a stranger" is now half-cleared: native yes, container no.
+**Not re-run by this pass:** the exit-2 empty-tree line and the `STALE ARTIFACT` plant line — failure
+shapes, kept at the trees named beside them; the native-vs-container byte-identity of the census pair at
+this tip (task-231 measured it at `9f46e70`, branch `ros2_dev` — inherited, not re-measured here); the
+launch-side instruments (not this page's). **Reachability, re-checked 2026-12-04:** every SHA this page
+cites or keeps — `e4ece25`, `9f46e70`, `715b738`, `e846077`, `1c00501`, `e3f4ddb`, `9f18765`, `f175945` —
+is an ancestor of `ros2_dev` (`git merge-base --is-ancestor`). **Reported, not edited (out of scope):**
+`tools/config_census/README.md` repeats the older census figures (`4 live-dr / 3 migrated`, `17 + 10 = 27`)
+in several places — every instance names the tree it holds on, so none is unlabelled-stale, but the page
+carries no line for the current tip; `tools/README.md` carries none of these figures. `df /` before and
+after this task: 97% used, ~3.6 G free — no build, no lock, the one container was `--rm`.
 
