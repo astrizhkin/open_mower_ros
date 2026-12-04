@@ -545,7 +545,8 @@ def main():
         # and exits 1 naming the file. Without this line the fixture and the artifact can
         # disagree forever and no gate sees it: that is exactly how `RangeSensorLayer.cfg`
         # sat at `live-dr` in the artifact after task-193 moved it to `migrated` in
-        # fixture.py (commit 773ce71 changed the fixture and never regenerated the file).
+        # fixture.py (commit 2b96c25, branch ros2_dev, changed the fixture and never
+        # regenerated the file).
         artifact = os.path.join(HERE, "census.json")
         if not os.path.exists(artifact):
             print("\nSTALE ARTIFACT: %s is missing. Regenerate it:\n"

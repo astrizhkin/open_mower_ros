@@ -44,8 +44,15 @@ change here, regenerate the artifact:
 `census.py --expect` compares the committed artifact against what it generates now and
 exits **1** naming the file (task-227), so a stale `census.json` cannot sit beside a
 changed fixture unnoticed. That gap is how `RangeSensorLayer.cfg` stayed `live-dr` in the
-artifact after this file said `migrated`: commit `773ce71` changed the fixture and the
-instrument and never regenerated the file, and nothing compared the two.
+artifact after this file said `migrated`: commit `2b96c25` (branch `ros2_dev`, merged at
+`9f18765`) changed the fixture and the instrument and never regenerated the file, and
+nothing compared the two.
+
+CITATION RULE, learned the hard way: a commit cited here must be reachable from a branch at
+the moment it is written, with the branch named beside it. This file used to cite `773ce71`
+(dead: reachable from no branch after a re-anchor - a reader cloning the integration branch
+finds no such commit); its live twin, mapped with `git patch-id --stable`, is `2b96c25`.
+The full dead-to-live map is in README.md.
 """
 
 LIVE_DR = "live-dr"
@@ -147,9 +154,9 @@ FILES = {
             "M2.3 - the codegen block was REMOVED, not commented out (d8ffe36), "
             "when contact_sensor_layer still built its interfaces only. Each clause "
             "names its tree: at ros2_dev @ 1c25110 the package is interfaces-only "
-            "and the layer is not loaded on Jazzy; from 773ce71 (task-193, on "
-            "task/193-costmap-layer-port) it is a built nav2_costmap_2d::Layer "
-            "plugin, loaded and initialised in that branch's bring-up, and the three "
+            "and the layer is not loaded on Jazzy; from 2b96c25 (task-193, merged "
+            "into ros2_dev at 9f18765) it is a built nav2_costmap_2d::Layer "
+            "plugin, loaded and initialised in task-193's bring-up runs, and the three "
             "names below are declared by ContactSensorLayer::onInitialize() instead. "
             "dynamic_reconfigure has no Jazzy release either way, so the .cfg stays "
             "in the tree as the record."
