@@ -1,187 +1,187 @@
 // Copyright 2025 Andrey Styrizhkin
+//
+// ROS 2 / nav2 1.3.14 port (task-193). The plugin was excluded from the build on this
+// branch while the package built its interfaces only; the host it needs is now
+// nav2_costmap_2d::CostmapLayer. No dual-compat conditional (TEAM.md §7.1.1).
+
 #include <contact_sensor_layer/contact_sensor_layer.h>
-#include <boost/algorithm/string.hpp>
-#include <geometry_msgs/PointStamped.h>
-#include <pluginlib/class_list_macros.h>
+
 #include <angles/angles.h>
+#include <pluginlib/class_list_macros.hpp>
+
 #include <algorithm>
-#include <list>
+#include <cmath>
 #include <limits>
-#include <map>
+#include <list>
+#include <stdexcept>
 #include <string>
-#include <utility>
+#include <vector>
 
-PLUGINLIB_EXPORT_CLASS(contact_sensor_layer::ContactSensorLayer, costmap_2d::Layer)
+PLUGINLIB_EXPORT_CLASS(contact_sensor_layer::ContactSensorLayer, nav2_costmap_2d::Layer)
 
-using costmap_2d::NO_INFORMATION;
+using nav2_costmap_2d::NO_INFORMATION;
 
 namespace contact_sensor_layer
 {
 
-ContactSensorLayer::ContactSensorLayer() {}
+ContactSensorLayer::ContactSensorLayer() = default;
 
-ContactSensorLayer::~ContactSensorLayer() {
-  if (publisher_ != NULL) {
-    delete publisher_;
-  }
+ContactSensorLayer::~ContactSensorLayer() = default;
 
-  delete dsrv_;
+bool ContactSensorLayer::isClearable()
+{
+  return false;
 }
 
 void ContactSensorLayer::onInitialize()
 {
-  ros::NodeHandle nh("~/" + name_);
+  auto node = node_.lock();
+  if (!node) {
+    throw std::runtime_error{"Failed to lock node"};
+  }
+
   current_ = true;
   was_reset_ = false;
   buffered_readings_ = 0;
-  last_reading_time_ = ros::Time::now();
-  default_value_ = costmap_2d::FREE_SPACE;
+  last_reading_time_ = clock_->now();
+  default_value_ = nav2_costmap_2d::FREE_SPACE;
 
   matchSize();
   resetRange();
 
-  // Default topic names list contains a single topic: /bumper
-  // We use the XmlRpcValue constructor that takes a XML string and reading start offset
-  const char* xml = "<value><array><data><value>/bumper</value></data></array></value>";
-  int zero_offset = 0;
-  std::string topics_ns;
-  XmlRpc::XmlRpcValue topic_names(xml, &zero_offset);
+  // The three parameters cfg/ContactSensorLayer.cfg declared, with the same names and
+  // the same defaults, and WITHOUT bounds — the .cfg declared none, and plan §11.4 says
+  // adding bounds is a decision this port does not make.
+  declarePlain(node, "enabled", true, "Whether to apply this plugin or not");
+  node->get_parameter(name_ + "." + "enabled", enabled_);
 
-  nh.param("ns", topics_ns, std::string());
-  nh.param("topics", topic_names, topic_names);
+  declarePlain(node, "obstacle_radius", 0.5, "Obstacle circle radius, m");
+  node->get_parameter(name_ + "." + "obstacle_radius", obstacle_radius_);
 
-  nh.param("debug_publisher", debug_publisher_, false);
-  nh.param("transform_tolerance_", transform_tolerance_, 0.3);
+  declarePlain(node, "obstacle_forward_offset", 0.2, "Obstacle center offset, m");
+  node->get_parameter(name_ + "." + "obstacle_forward_offset", obstacle_forward_offset_);
 
-  // Validate topic names list: it must be a (normally non-empty) list of strings
-  if ((topic_names.valid() == false) || (topic_names.getType() != XmlRpc::XmlRpcValue::TypeArray))
-  {
-    ROS_ERROR("[contact_sensor_layer] Invalid topic names list: it must be a non-empty list of strings");
-    return;
+  // --- the reads that were bare nh.param() calls in the ROS 1 layer -----------------
+  // `ns` is GONE deliberately: a ROS 1 topic-namespace prefix hack. ROS 2 composes and
+  // remaps names at the node, and the live config (params/costmap_common_params.yaml)
+  // already gives the absolute topic name, so nothing in this tree used `ns`.
+
+  // `transform_tolerance_` (trailing underscore, under the layer namespace) was the ROS
+  // 1 name. nav2's layers read the COSTMAP-level `transform_tolerance`, which
+  // Costmap2DROS declares; reading the same name keeps one knob one knob. Nothing in
+  // this tree set the old name. Declared here only as a fallback for a host that does
+  // not declare it.
+  double transform_tolerance_seconds = 0.3;
+  nav2_util::declare_parameter_if_not_declared(
+    node, "transform_tolerance", rclcpp::ParameterValue(0.3));
+  node->get_parameter("transform_tolerance", transform_tolerance_seconds);
+  transform_tolerance_ = tf2::durationFromSec(transform_tolerance_seconds);
+
+  // Default topic name list: one topic, /bumper — the ROS 1 default, kept.
+  std::vector<std::string> topic_names{"/bumper"};
+  declarePlain(
+    node, "topics", topic_names,
+    "contact_sensor_layer/msg/Contact topics to subscribe to");
+  node->get_parameter(name_ + "." + "topics", topic_names);
+
+  if (topic_names.empty()) {
+    RCLCPP_WARN(
+      logger_, "Empty topic names list: contact sensor layer will have no effect on costmap");
   }
 
-  if (topic_names.size() < 1)
-  {
-    // This could be an error, but I keep it as it can be useful for debug
-    ROS_WARN("[contact_sensor_layer] Empty topic names list: range sensor layer will have no effect on costmap");
+  processContactMessageFunc_ = std::bind(
+    &ContactSensorLayer::processContactMsg, this, std::placeholders::_1);
+
+  for (auto & topic_name : topic_names) {
+    contact_subs_.push_back(
+      node->create_subscription<contact_sensor_layer::msg::Contact>(
+        topic_name, rclcpp::SensorDataQoS(),
+        std::bind(
+          &ContactSensorLayer::bufferIncomingContactMsg, this, std::placeholders::_1)));
+
+    RCLCPP_INFO(logger_, "subscribed to topic %s", contact_subs_.back()->get_topic_name());
   }
 
-  // Traverse the topic names list subscribing to all of them with the same callback method
-  for (int i = 0; i < topic_names.size(); i++)
-  {
-    if (topic_names[i].getType() != XmlRpc::XmlRpcValue::TypeString)
-    {
-      ROS_WARN("[contact_sensor_layer] Invalid topic names list: element %d is not a string, so it will be ignored", i);
-    }
-    else
-    {
-      std::string topic_name(topics_ns);
-      if ((topic_name.size() > 0) && (topic_name.at(topic_name.size() - 1) != '/'))
-        topic_name += "/";
-      topic_name += static_cast<std::string>(topic_names[i]);
+  // The ROS 1 layer set this in reconfigureCB, hard-coded, with no parameter behind it.
+  // There is no reconfigure callback any more, so it is set here, still hard-coded, and
+  // still not a parameter — turning it into one would be a decision this port does not
+  // make.
+  no_readings_timeout_ = 1.0;
 
-      processContactMessageFunc_ = boost::bind(&ContactSensorLayer::processContactMsg, this, _1);
-
-      contact_subs_.push_back(nh.subscribe(topic_name, 100, &ContactSensorLayer::bufferIncomingContactMsg, this));
-
-      ROS_INFO("[contact_sensor_layer] subscribed to topic %s", contact_subs_.back().getTopic().c_str());
-    }
-  }
-
-  dsrv_ = new dynamic_reconfigure::Server<contact_sensor_layer::ContactSensorLayerConfig>(nh);
-  dynamic_reconfigure::Server<contact_sensor_layer::ContactSensorLayerConfig>::CallbackType cb =
-    boost::bind(&ContactSensorLayer::reconfigureCB, this, _1, _2);
-  dsrv_->setCallback(cb);
   global_frame_ = layered_costmap_->getGlobalFrameID();
 
-  if (debug_publisher_) {
-    publisher_ = new costmap_2d::Costmap2DPublisher(&nh, this, global_frame_, "costmap",true);
-  }
 }
+
 
 double ContactSensorLayer::sensor_model(double r, double phi, double theta)
 {
-  if( phi <= r ){
+  (void)theta;
+  if (phi <= r) {
     return 1.0;
-  }else{
+  } else {
     return 0.0;
   }
 }
 
-void ContactSensorLayer::reconfigureCB(contact_sensor_layer::ContactSensorLayerConfig &config, uint32_t level)
+void ContactSensorLayer::bufferIncomingContactMsg(
+  const contact_sensor_layer::msg::Contact::SharedPtr contact_message)
 {
-  obstacle_radius_ = config.obstacle_radius;
-  obstacle_forward_offset_ = config.obstacle_forward_offset;
-  no_readings_timeout_ = 1.0;
-
-  if (enabled_ != config.enabled)
-  {
-    enabled_ = config.enabled;
-    current_ = false;
-  }
-}
-
-void ContactSensorLayer::bufferIncomingContactMsg(const contact_sensor_layer::ContactConstPtr& contact_message)
-{
-  contact_message_mutex_.lock();
+  std::lock_guard<std::mutex> guard(contact_message_mutex_);
   contact_msgs_buffer_.push_back(*contact_message);
-  contact_message_mutex_.unlock();
 }
 
 void ContactSensorLayer::updateCostmap()
 {
-  std::list<contact_sensor_layer::Contact> contact_msgs_buffer_copy;
+  std::list<contact_sensor_layer::msg::Contact> contact_msgs_buffer_copy;
 
-  contact_message_mutex_.lock();
-  contact_msgs_buffer_copy = std::list<contact_sensor_layer::Contact>(contact_msgs_buffer_);
-  contact_msgs_buffer_.clear();
-  contact_message_mutex_.unlock();
+  {
+    std::lock_guard<std::mutex> guard(contact_message_mutex_);
+    contact_msgs_buffer_copy = std::list<contact_sensor_layer::msg::Contact>(contact_msgs_buffer_);
+    contact_msgs_buffer_.clear();
+  }
 
-  //range_msgs_buffer_copy.sort(compare_range);
-  //if(!range_msgs_buffer_copy.empty()){
-  //  ROS_INFO("[contact_sensor_layer] %s processing %d messages with ranges %.2f-%.2f",name_.c_str(),(int)range_msgs_buffer_copy.size(),range_msgs_buffer_copy.front().range,range_msgs_buffer_copy.back().range);
-  //}
-  for (auto & range_msgs_it : contact_msgs_buffer_copy) {
-    processContactMessageFunc_(range_msgs_it);
+  for (auto & contact_msgs_it : contact_msgs_buffer_copy) {
+    processContactMessageFunc_(contact_msgs_it);
   }
 }
 
-void ContactSensorLayer::processContactMsg(contact_sensor_layer::Contact& contact_message)
+void ContactSensorLayer::processContactMsg(contact_sensor_layer::msg::Contact & contact_message)
 {
-  if(contact_message.is_active) {
+  if (contact_message.is_active) {
     updateCostmap(contact_message);
   } else {
     buffered_readings_++;
-    last_reading_time_ = ros::Time::now();
+    last_reading_time_ = clock_->now();
   }
 }
 
-void ContactSensorLayer::updateCostmap(contact_sensor_layer::Contact& contact_message)
+void ContactSensorLayer::updateCostmap(contact_sensor_layer::msg::Contact & contact_message)
 {
-  geometry_msgs::PointStamped in, out;
+  geometry_msgs::msg::PointStamped in, out;
   in.header.stamp = contact_message.header.stamp;
   in.header.frame_id = contact_message.header.frame_id;
 
-  ros::Duration transform_tolerance_duration(transform_tolerance_);
   if (!tf_->canTransform(
       in.header.frame_id, global_frame_,
-      in.header.stamp,
-      transform_tolerance_duration))
+      tf2_ros::fromMsg(in.header.stamp),
+      transform_tolerance_))
   {
-    ros::Time now = ros::Time::now();
-    ROS_ERROR_THROTTLE(1.0, "[contact_sensor_layer] can't transform from %s to %s at %f. Age is %fs",
-                       global_frame_.c_str(), in.header.frame_id.c_str(),
-                       in.header.stamp.toSec(),(now-in.header.stamp).toSec());
+    RCLCPP_ERROR_THROTTLE(
+      logger_, *clock_, 1000,
+      "can't transform from %s to %s at %f. Age is %fs",
+      global_frame_.c_str(), in.header.frame_id.c_str(),
+      rclcpp::Time(in.header.stamp).seconds(),
+      (clock_->now() - rclcpp::Time(in.header.stamp)).seconds());
     return;
   }
 
-  tf_->transform(in, out, global_frame_, transform_tolerance_duration);
+  tf_->transform(in, out, global_frame_, transform_tolerance_);
 
   double ox = out.point.x, oy = out.point.y;
 
   in.point.x = obstacle_forward_offset_;
 
-  tf_->transform(in, out, global_frame_, transform_tolerance_duration);
+  tf_->transform(in, out, global_frame_, transform_tolerance_);
 
   double tx = out.point.x, ty = out.point.y;
 
@@ -192,20 +192,20 @@ void ContactSensorLayer::updateCostmap(contact_sensor_layer::Contact& contact_me
   int bx0, by0, bx1, by1;
 
   // Bounds includes the origin
-  worldToMapNoBounds(tx-obstacle_radius_, ty-obstacle_radius_, bx0, by0);
-  touch(tx-obstacle_radius_, ty-obstacle_radius_, &min_x_, &min_y_, &max_x_, &max_y_);
+  worldToMapNoBounds(tx - obstacle_radius_, ty - obstacle_radius_, bx0, by0);
+  touch(tx - obstacle_radius_, ty - obstacle_radius_, &min_x_, &min_y_, &max_x_, &max_y_);
 
-  worldToMapNoBounds(tx+obstacle_radius_, ty+obstacle_radius_, bx1, by1);
-  touch(tx+obstacle_radius_, ty+obstacle_radius_, &min_x_, &min_y_, &max_x_, &max_y_);
+  worldToMapNoBounds(tx + obstacle_radius_, ty + obstacle_radius_, bx1, by1);
+  touch(tx + obstacle_radius_, ty + obstacle_radius_, &min_x_, &min_y_, &max_x_, &max_y_);
 
   // Limit Bounds to Grid
   bx0 = std::max(0, bx0);
   by0 = std::max(0, by0);
-  bx1 = std::max(0,std::min(static_cast<int>(size_x_), bx1));
-  by1 = std::max(0,std::min(static_cast<int>(size_y_), by1));
+  bx1 = std::max(0, std::min(static_cast<int>(size_x_), bx1));
+  by1 = std::max(0, std::min(static_cast<int>(size_y_), by1));
 
-  for (unsigned int x = bx0; x <= (unsigned int)bx1; x++) {
-    for (unsigned int y = by0; y <= (unsigned int)by1; y++) {
+  for (unsigned int x = bx0; x <= static_cast<unsigned int>(bx1); x++) {
+    for (unsigned int y = by0; y <= static_cast<unsigned int>(by1); y++) {
       double wx, wy;
       mapToWorld(x, y, wx, wy);
       update_cell(tx, ty, theta, obstacle_radius_, wx, wy, false);
@@ -213,25 +213,23 @@ void ContactSensorLayer::updateCostmap(contact_sensor_layer::Contact& contact_me
   }
 
   buffered_readings_++;
-  last_reading_time_ = ros::Time::now();
+  last_reading_time_ = clock_->now();
 }
 
 void ContactSensorLayer::update_cell(
   double tx, double ty, double ot, double r,
   double nx, double ny, bool clear)
 {
+  (void)clear;
   unsigned int x, y;
   if (worldToMap(nx, ny, x, y)) {
     double dx = nx - tx, dy = ny - ty;
     double theta = atan2(dy, dx) - ot;
     theta = angles::normalize_angle(theta);
     double phi = sqrt(dx * dx + dy * dy);
-    double sensor = 0.0;
-    if (!clear) {
-      sensor = sensor_model(r, phi, theta);
-    }
+    double sensor = sensor_model(r, phi, theta);
 
-    unsigned char c = sensor > 0.5 ? costmap_2d::LETHAL_OBSTACLE : getCost(x, y);
+    unsigned char c = sensor > 0.5 ? nav2_costmap_2d::LETHAL_OBSTACLE : getCost(x, y);
     setCost(x, y, c);
   }
 }
@@ -268,12 +266,13 @@ void ContactSensorLayer::updateBounds(
 
   if (buffered_readings_ == 0) {
     if (no_readings_timeout_ > 0.0 &&
-        (ros::Time::now() - last_reading_time_).toSec() > no_readings_timeout_)
+      (clock_->now() - last_reading_time_).seconds() > no_readings_timeout_)
     {
       //TODO: we should check for all expected frames
-      ROS_WARN_THROTTLE(2.0, "[contact_sensor_layer] No readings received for %.2f seconds, " \
-                        "while expected at least every %.2f seconds.",
-                        (ros::Time::now() - last_reading_time_).toSec(), no_readings_timeout_);
+      RCLCPP_WARN_THROTTLE(
+        logger_, *clock_, 2000,
+        "No readings received for %.2f seconds, while expected at least every %.2f seconds.",
+        (clock_->now() - last_reading_time_).seconds(), no_readings_timeout_);
       current_ = false;
     }
   } else {
@@ -281,7 +280,8 @@ void ContactSensorLayer::updateBounds(
   }
 }
 
-void ContactSensorLayer::updateCosts(costmap_2d::Costmap2D& master_grid, int min_i, int min_j, int max_i, int max_j)
+void ContactSensorLayer::updateCosts(
+  nav2_costmap_2d::Costmap2D & master_grid, int min_i, int min_j, int max_i, int max_j)
 {
   if (!enabled_) {
     return;
@@ -289,20 +289,20 @@ void ContactSensorLayer::updateCosts(costmap_2d::Costmap2D& master_grid, int min
 
   unsigned char * master_array = master_grid.getCharMap();
   unsigned int span = master_grid.getSizeInCellsX();
-  unsigned char clear = costmap_2d::FREE_SPACE, mark = costmap_2d::LETHAL_OBSTACLE;
+  unsigned char clear = nav2_costmap_2d::FREE_SPACE, mark = nav2_costmap_2d::LETHAL_OBSTACLE;
 
   for (int j = min_j; j < max_j; j++) {
     unsigned int it = j * span + min_i;
     for (int i = min_i; i < max_i; i++) {
       unsigned char prob = costmap_[it];
       unsigned char current;
-      if (prob == costmap_2d::NO_INFORMATION) {
+      if (prob == nav2_costmap_2d::NO_INFORMATION) {
         it++;
         continue;
       } else if (prob >= mark) {
-        current = costmap_2d::LETHAL_OBSTACLE;
+        current = nav2_costmap_2d::LETHAL_OBSTACLE;
       } else if (prob <= clear) {
-        current = costmap_2d::FREE_SPACE;
+        current = nav2_costmap_2d::FREE_SPACE;
       } else {
         it++;
         continue;
@@ -324,14 +324,11 @@ void ContactSensorLayer::updateCosts(costmap_2d::Costmap2D& master_grid, int min
     was_reset_ = false;
     current_ = true;
   }
-  if (debug_publisher_) {
-    publisher_->publishCostmap();
-  }
 }
 
 void ContactSensorLayer::reset()
 {
-  ROS_DEBUG("[contact_sensor_layer] reseting...");
+  RCLCPP_DEBUG(logger_, "reseting...");
   deactivate();
   resetMaps();
   was_reset_ = true;

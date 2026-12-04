@@ -1,8 +1,17 @@
-<package format="2">
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
   <name>range_sensor_layer</name>
   <version>0.5.0</version>
   <description>
-     Navigation Layer for Range sensors like sonar and IR
+     Navigation Layer for Range sensors like sonar and IR. This is the FORK's layer,
+     ported to nav2 1.3.14's nav2_costmap_2d::Layer; it is NOT nav2's shipped
+     nav2_costmap_2d::RangeSensorLayer, and the reason is a ruling, not an oversight
+     (plan §12.6, task-195 proposal f): the shipped layer is the stock model — 9 declared
+     parameters against this package's 14, one hard-coded gamma profile instead of two,
+     no decay, no NO_INFORMATION guard in update_cell, the 1.2*d update box — while the
+     live params/uss_costmap_params.yaml sets six parameters the shipped class does not
+     have.
   </description>
 
   <maintainer email="davidvlu@gmail.com">David V. Lu!!</maintainer>
@@ -12,19 +21,35 @@
 
   <url>http://wiki.ros.org/range_sensor_layer</url>
 
-  <buildtool_depend>catkin</buildtool_depend>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
   <depend>angles</depend>
-  <depend>costmap_2d</depend>
-  <depend>dynamic_reconfigure</depend>
   <depend>geometry_msgs</depend>
+  <depend>nav2_costmap_2d</depend>
+  <depend>nav2_util</depend>
+  <depend>nav_msgs</depend>
   <depend>pluginlib</depend>
-  <depend>roscpp</depend>
-  <depend>rospy</depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_lifecycle</depend>
   <depend>sensor_msgs</depend>
+  <depend>tf2</depend>
   <depend>tf2_geometry_msgs</depend>
-  <test_depend>roslint</test_depend>
+  <depend>tf2_ros</depend>
+
+  <!-- scripts/send_message.py, the manual "poke one sonar reading into the layer" aid. -->
+  <exec_depend>rclpy</exec_depend>
+
+  <!-- Dropped on this branch, with the reason recorded rather than left to look like an
+       oversight: `catkin`, `roscpp`, `rospy`, `dynamic_reconfigure` and the `roslint`
+       test_depend. dynamic_reconfigure has no Jazzy release at all (plan §4b) and the
+       layer's parameters are now declared on the node that owns the costmap; roscpp/rospy
+       are the ROS 1 client libraries. The ROS 1 manifest's
+       <export><costmap_2d plugin="${prefix}/costmap_plugins.xml"/></export> registration
+       is replaced by pluginlib_export_plugin_description_file(nav2_costmap_2d …) in
+       CMakeLists.txt, which writes the nav2_costmap_2d export into the installed
+       package.xml — that is why no <export> plugin line is hand-written here. -->
 
   <export>
-    <costmap_2d plugin="${prefix}/costmap_plugins.xml"/>
+    <build_type>ament_cmake</build_type>
   </export>
 </package>

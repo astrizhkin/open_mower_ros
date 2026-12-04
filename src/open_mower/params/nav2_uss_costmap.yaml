@@ -24,7 +24,9 @@
 # patched with a remap nobody has asked for.
 #
 # THE VALUES ARE THE TUNING, NOT PLACEHOLDERS. Every uss_layer value below is transcribed
-# from params/uss_costmap_params.yaml, including the sweep-derived gamma profiles. The
+# from params/uss_costmap_params.yaml EXCEPT gamma_exp and gamma_exp_clear, which are not
+# (task-193, see the note at their line: the ROS 1 file's values contradict the tuning
+# note in the same file, and the port carries the note's numbers). The
 # publish_frequency > update_frequency rule (uss_costmap_params.yaml:18-25, the costmap_2d
 # 1.17.3 publish-gate knife-edge measured on the 2026-09-06 sessions) is kept as a comment
 # because the nav2 publisher is a different implementation and that specific gate is not
@@ -61,11 +63,41 @@ uss_costmap:
       clear_on_max_reading: false
       clear_threshold: 0.60
       mark_threshold: 0.90
-      debug_publisher: true
+      # `debug_publisher` is GONE (task-226). The layer used to publish its own grid on
+      # <layer>/costmap when it was true; nav2's host publishes every layer's grid
+      # unconditionally, so the knob had nothing left to switch. What the host gives for
+      # this layer, measured on the bring-up graph: /uss_layer (the grid, scaled to
+      # 0-100), /uss_layer_raw, /uss_layer_updates, /uss_layer_raw_updates, and the
+      # raw-cost service /get_uss_layer. Nothing in this tree subscribed to the ROS 1
+      # name <layer>/costmap, and the layer's own copy was wrong for costs 128-252.
       min_obstacle_thickness: 0.2
       obstacle_center_offset: 0.35
-      gamma_exp: 1.5
-      gamma_exp_clear: 3.0
+      # NOT transcribed from the ROS 1 file, deliberately (task-193). The ROS 1
+      # uss_costmap_params.yaml sets gamma_exp 1.5 / gamma_exp_clear 3.0 while the
+      # tuning note in the SAME file says the opposite: "mark 2.0 + clear 2.0 -> mean
+      # 0.387 m / 8.8% of frames <0.20 m; clear 2.5 -> 0.409 m / 3.5% <0.20 m; clear 3.0
+      # -> catastrophic (footprint ringed by phantoms, 100% hard-stop frames). So: stock
+      # mark profile, clear 2.5". The values and the note cannot both be the tuning, and
+      # the note is the one with the measurement behind it (the 2026-09-05/06 sweeps on
+      # the real US geometry, record_2026-09-05-08-29-15), and it is the one the layer's
+      # own cfg/RangeSensorLayer.cfg agrees with — that file pins gamma_exp 2.0 and
+      # gamma_exp_clear 2.5 as the "tuned default (2026-09-06 sweep on real US
+      # geometry)". So the port carries 2.0 / 2.5: the note's numbers, which are also the
+      # declared defaults of the ported layer. 3.0 is the value the note itself calls
+      # catastrophic and is not carried forward; 1.5 has no measurement anywhere behind
+      # it. If the intent really was 1.5 / 3.0, that is a new sweep to run on the real US
+      # geometry, not a value to re-adopt from a file that contradicts itself.
+      gamma_exp: 2.0
+      gamma_exp_clear: 2.5
+      # `use_decay: false` next to a comment describing decay reads as a contradiction,
+      # and it is one — of the comment, not of the value. Both the .cfg default and the
+      # live ROS 1 file say false; the sweep tuning above was made with the fill/hold
+      # model, not the decay model. So the value stays false and the comment is corrected
+      # to describe what is actually running: the layer holds a cell while its sensor
+      # keeps seeing it, and a cell is freed when a later reading's clear cone covers it
+      # (which is why allow_clearing is true below). `use_decay: true` plus pixel_decay
+      # would add a second, time-based release on top of that; it is available, it is not
+      # enabled, and nothing on this branch has measured it.
       use_decay: false
       pixel_decay: 2.0
       # This layer is the ONLY layer of this costmap, so it must be allowed to clear master

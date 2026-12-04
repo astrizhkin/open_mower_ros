@@ -34,92 +34,130 @@
 
 #ifndef CONTACT_SENSOR_LAYER_CONTACT_SENSOR_LAYER_H_
 #define CONTACT_SENSOR_LAYER_CONTACT_SENSOR_LAYER_H_
-#include <list>
-#include <map>
-#include <string>
-#include <utility>
-#include <vector>
-#include <mutex>
-#include <tf2_geometry_msgs/tf2_geometry_msgs.h>
 
-#include <ros/ros.h>
-#include <costmap_2d/costmap_layer.h>
-#include <costmap_2d/layered_costmap.h>
-#include <costmap_2d/costmap_2d_publisher.h>
-#include <contact_sensor_layer/Contact.h>
-#include <contact_sensor_layer/ContactSensorLayerConfig.h>
-#include <dynamic_reconfigure/server.h>
+#include <functional>
+#include <list>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "contact_sensor_layer/msg/contact.hpp"
+#include "geometry_msgs/msg/point_stamped.hpp"
+#include "nav2_costmap_2d/costmap_layer.hpp"
+#include "nav2_costmap_2d/layered_costmap.hpp"
+#include "nav2_util/node_utils.hpp"
+#include "rcl_interfaces/msg/parameter_descriptor.hpp"
+#include "rclcpp/rclcpp.hpp"
+#include "rclcpp_lifecycle/lifecycle_node.hpp"
+#include "tf2/time.h"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 namespace contact_sensor_layer
 {
 
 /**
  * @class ContactSensorLayer
- * @brief Takes contatac signal populates in costmap
+ * @brief Takes a contact signal (bumper) and populates the costmap with it
+ *
+ * ROS 2 port (task-193, plan §11.4/§12.6). Until this port the package built its
+ * message interface ONLY, because the plugin's host — a costmap layer API — had no
+ * Jazzy equivalent in this tree. The host is now nav2 1.3.14's
+ * `nav2_costmap_2d::CostmapLayer`; the message on the wire is unchanged
+ * (`contact_sensor_layer/msg/Contact`), which is the whole reason the interfaces were
+ * built in the first place: the sim comms node publishes `mower/bumper` with that type.
+ *
+ * The parameter mechanism is the one §4b ruled for the whole tree: parameters are
+ * declared on the node that owns the costmap and read once in `onInitialize()`; the
+ * `dynamic_reconfigure` server is gone (no Jazzy release), and `cfg/ContactSensorLayer.cfg`
+ * stays in the tree as the record of the parameter set.
  */
-class ContactSensorLayer : public costmap_2d::CostmapLayer
+class ContactSensorLayer : public nav2_costmap_2d::CostmapLayer
 {
 public:
-
   /**
    * @brief A constructor
    */
   ContactSensorLayer();
-  ~ContactSensorLayer();
+
+  /**
+   * @brief A destructor
+   */
+  ~ContactSensorLayer() override;
 
   /**
    * @brief Initialization process of layer on startup
    */
-  virtual void onInitialize();
+  void onInitialize() override;
 
   /**
    * @brief Update the bounds of the master costmap by this layer's update dimensions
-   * @param robot_x X pose of robot
-   * @param robot_y Y pose of robot
-   * @param robot_yaw Robot orientation
-   * @param min_x X min map coord of the window to update
-   * @param min_y Y min map coord of the window to update
-   * @param max_x X max map coord of the window to update
-   * @param max_y Y max map coord of the window to update
    */
-  virtual void updateBounds(
+  void updateBounds(
     double robot_x, double robot_y, double robot_yaw,
-    double * min_x, double * min_y, double * max_x, double * max_y);
+    double * min_x, double * min_y, double * max_x, double * max_y) override;
 
   /**
    * @brief Update the costs in the master costmap in the window
-   * @param master_grid The master costmap grid to update
-   * @param min_x X min map coord of the window to update
-   * @param min_y Y min map coord of the window to update
-   * @param max_x X max map coord of the window to update
-   * @param max_y Y max map coord of the window to update
    */
-  virtual void updateCosts(
-    costmap_2d::Costmap2D& master_grid, int min_i, 
-    int min_j, int max_i, int max_j);
+  void updateCosts(
+    nav2_costmap_2d::Costmap2D & master_grid, int min_i,
+    int min_j, int max_i, int max_j) override;
 
   /**
    * @brief Reset this costmap
    */
-  virtual void reset();
+  void reset() override;
 
   /**
    * @brief Deactivate the layer
    */
-  virtual void deactivate();
+  void deactivate() override;
 
   /**
    * @brief Activate the layer
    */
-  virtual void activate();
-
-private:
-  void reconfigureCB(contact_sensor_layer::ContactSensorLayerConfig &config, uint32_t level);
+  void activate() override;
 
   /**
-   * @brief Handle an incoming Range message to populate into costmap
+   * @brief If clearing operations should be processed on this layer or not.
+   *
+   * False: this layer only ever fills unknown cells and raises them to LETHAL — it
+   * never lowers a cell that already has a value. (nav2 1.3.14's host does not call
+   * this; it is a leftover of the ROS 1 API where it gated track_unknown_space. It is
+   * stated here because the base class requires it and the answer is a fact about the
+   * layer, not a placeholder.)
    */
-  void bufferIncomingContactMsg(const contact_sensor_layer::ContactConstPtr& contact_message);
+  bool isClearable() override;
+
+private:
+  /**
+   * @brief Declare one parameter on the owning node, under this layer's name.
+   *
+   * The three parameters of cfg/ContactSensorLayer.cfg are declared WITHOUT bounds:
+   * the `.cfg` declared none for any of them, and plan §11.4 rules that "adding bounds
+   * is a decision for the layer-port task, not a transcription". This port does not
+   * make that decision; it transcribes.
+   */
+  template<typename ParameterT>
+  void declarePlain(
+    const rclcpp_lifecycle::LifecycleNode::SharedPtr & node,
+    const std::string & param_name,
+    const ParameterT & default_value,
+    const std::string & description)
+  {
+    rcl_interfaces::msg::ParameterDescriptor descriptor;
+    descriptor.name = param_name;
+    descriptor.description = description;
+    nav2_util::declare_parameter_if_not_declared(
+      node, getFullName(param_name), rclcpp::ParameterValue(default_value), descriptor);
+    local_params_.insert(param_name);
+  }
+
+  /**
+   * @brief Handle an incoming Contact message to populate into costmap
+   */
+  void bufferIncomingContactMsg(const contact_sensor_layer::msg::Contact::SharedPtr contact_message);
 
   /**
    * @brief Processes all sensors into the costmap buffered from callbacks
@@ -129,13 +167,12 @@ private:
   /**
    * @brief Update the actual costmap with the values processed
    */
-  void updateCostmap(contact_sensor_layer::Contact& contact_message);
+  void updateCostmap(contact_sensor_layer::msg::Contact & contact_message);
 
   /**
-   * @brief Process general incoming range sensor data. If min=max ranges,
-   * fixed processor callback is used, else uses variable callback
+   * @brief Process general incoming contact data.
    */
-  void processContactMsg(contact_sensor_layer::Contact& contact_message);
+  void processContactMsg(contact_sensor_layer::msg::Contact & contact_message);
 
   /**
    * @brief Reset the angle min/max x, and min/max y values
@@ -143,14 +180,9 @@ private:
   void resetRange();
 
   /**
-   * @brief Apply the sensor model of the layer for range sensors
+   * @brief Apply the sensor model of the layer for contact sensors
    */
   inline double sensor_model(double r, double phi, double theta);
-
-  /**
-   * @brief Get angles
-   */
-  inline void get_deltas(double angle, double * dx, double * dy);
 
   /**
    * @brief Update the cost in a cell with information
@@ -159,26 +191,31 @@ private:
     double ox, double oy, double ot,
     double r, double nx, double ny, bool clear);
 
-  std::function<void(contact_sensor_layer::Contact & contact_message)> processContactMessageFunc_;
+  std::function<void(contact_sensor_layer::msg::Contact & contact_message)> processContactMessageFunc_;
   std::mutex contact_message_mutex_;
-  std::list<contact_sensor_layer::Contact> contact_msgs_buffer_;
+  std::list<contact_sensor_layer::msg::Contact> contact_msgs_buffer_;
 
-  double obstacle_radius_,obstacle_forward_offset_;
+  double obstacle_radius_, obstacle_forward_offset_;
   std::string global_frame_;
 
   bool was_reset_;
 
-  double transform_tolerance_;
+  tf2::Duration transform_tolerance_;
   double no_readings_timeout_;
-  ros::Time last_reading_time_;
+  rclcpp::Time last_reading_time_;
   unsigned int buffered_readings_;
-  std::vector<ros::Subscriber> contact_subs_;
+  std::vector<rclcpp::Subscription<contact_sensor_layer::msg::Contact>::SharedPtr> contact_subs_;
   double min_x_, min_y_, max_x_, max_y_;
 
-  bool debug_publisher_;
-  
-  dynamic_reconfigure::Server<contact_sensor_layer::ContactSensorLayerConfig> *dsrv_;
-  costmap_2d::Costmap2DPublisher* publisher_;
+  // No `debug_publisher` knob and no layer-owned publisher here. nav2's host publishes
+  // every layer's grid unconditionally (`Costmap2DROS::layer_publishers_`,
+  // costmap_2d_ros.hpp:359): the bring-up graph carries /local_costmap/contact_layer and
+  // its _raw/_updates siblings although the shipped `debug_publisher` for this layer is
+  // false, so the host's publisher is gated by nothing we control — and the graph also
+  // carries a GetCostmap service per layer for the raw costs. The hand-built copy was a
+  // second way to be wrong and was wrong (its `static_cast<int8_t>` wraps costs 128-252
+  // negative, read by every consumer as unknown). Deleted, not repaired (task-226); the
+  // full note is in range_sensor_layer's header.
 
   /**
    * @brief Find the area of 3 points of a triangle
@@ -197,4 +234,4 @@ private:
   }
 };
 }  // namespace contact_sensor_layer
-#endif  // CONTACT_SENSOR_LAYER_CONTACT_SENSOR_LAYER_H
+#endif  // CONTACT_SENSOR_LAYER_CONTACT_SENSOR_LAYER_H_
