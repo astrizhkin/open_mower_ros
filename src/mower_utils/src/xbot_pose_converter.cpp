@@ -20,7 +20,11 @@ public:
     // topic: required, as in the ROS 1 original (which logged and exited 1 without it).
     // The error string is kept verbatim, typo included, so the package README's note
     // about it stays true.
-    declare_parameter("topic");
+    // The single-argument declare_parameter("topic") does not exist in rclcpp — the
+    // template cannot deduce a type from the name alone (measured: g++ error, Jazzy).
+    // Declaring with an explicit NOT_SET type is the dynamic-typing form: any override
+    // type is accepted, and get_parameter reports NOT_SET when none was given.
+    declare_parameter("topic", rclcpp::PARAMETER_NOT_SET);
     declare_parameter("frame", std::string("frame"));
 
     const auto topic_param = get_parameter("topic");
