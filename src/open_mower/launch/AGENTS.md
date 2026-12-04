@@ -30,9 +30,10 @@ ros2 launch open_mower open_mower.launch.py        # hardware variant: OM_HW_SIM
 from `/` fails, and a start that cannot resolve `open_mower` is a harness fault, not a tree fact —
 it would look exactly like the red below and name a different package.
 
-**`ros2 launch`'s exit code is never the verdict.** The start is red at the SHA on the last line of this
-file, and the marker is a property of **that commit**, not of the epic: on a different branch the same
-command names a different package. Record the commit with the marker every time you quote it.
+**`ros2 launch`'s exit code is never the verdict.** The start is red at `e4ece25` (branch
+`ros2_dev` — the tip the transcripts beside the two markers were run at), and the marker is a
+property of **that commit**, not of the epic: on a different branch the same command names a
+different package. Record the commit with the marker every time you quote it.
 
 The variant switches this tree reads: `OM_HW_SIMULATION` (simulation vs hardware), `OM_TELEOP_ENABLED`,
 and `OM_DRIVE_ESC_TYPE` ∈ {`hoverboard4x4`, `odrive_can4x4`} — the last one selects an include file by
@@ -126,36 +127,83 @@ python3 -B src/open_mower/launch/tools/env_parity.py check \
 # VERDICT: PASS — same name set, 0 renamed, 0 dropped. 14 kind-set difference(s) listed; 0 of them change whether a name is hard-required, and those are the ones to read.
 # transcript: raw/03-gates-e4ece25-dev-204-2026-12-03.log
 
-python3 src/open_mower/launch/tools/stub_node.py \
-    --from-manifest src/open_mower/launch/tools/EXPECTED_NODES.simulation.txt &
+ros2 launch src/open_mower/launch/tools/stub_graph.launch.py \
+    manifest:=src/open_mower/launch/tools/EXPECTED_NODES.simulation.txt &
 sleep 20                                   # the stubs need a moment to register on the graph
 python3 -B src/open_mower/launch/tools/ready_gate.py \
     --manifest src/open_mower/launch/tools/EXPECTED_NODES.simulation.txt --stubs
-# exit 0 — but only because the stub nodes above were started from the SAME manifest the gate
-# reads. The "AGAINST STUBS" clause is part of the line, not a footnote:
-# VERDICT: PASS — 15 of 15 nodes present, 7 publisher expectations met (AGAINST STUBS — test instruments, not product nodes)
-# transcript: raw/06c-ready-gate-simulation-pass-e4ece25-dev-204-2026-12-03.log
+# exit 0 — but only because the stub graph above was started from the SAME manifest the gate
+# reads: `manifest:=` is required and has no default. The launcher names what it started, and
+# the "AGAINST STUBS" clause is part of the gate's line, not a footnote:
+# [stub_graph] manifest src/open_mower/launch/tools/EXPECTED_NODES.simulation.txt — 15 rows, 15 stub nodes to start (TEST INSTRUMENT, not product nodes)
+# VERDICT: PASS — 15 of 15 nodes present, 8 publisher expectations met (AGAINST STUBS — test instruments, not product nodes)
+# transcript: raw/07-sim-green-launcher-eee9aad-arch-240-2026-12-04.log
+# This block is verified at task/209-union-list-not-gate-input @ eee9aad (branch
+# task/209-union-list-not-gate-input — not yet an ancestor of ros2_dev). At ros2_dev @
+# d7ca4b7 — this page's own tip — the launcher still declares `manifest` and ignores it
+# (launch/tools/ is byte-identical between d7ca4b7 and 5b649fe, where the pre-change
+# lines below were re-measured); the pre-change stub start that runs green there is
+# named in the section below.
 ```
 
-**The gate refuses the committed union manifest, and that is the instrument working:**
+**The gate refuses the committed union manifest, and that is the instrument working.** At
+`task/209-union-list-not-gate-input @ eee9aad` (branch `task/209-union-list-not-gate-input`; not
+yet an ancestor of `ros2_dev`) the refusal reads the file's own header, not its symptoms:
+
+```
+MANIFEST ERROR: src/open_mower/launch/tools/EXPECTED_NODES.txt carries the header `NOT A GATE INPUT` — it is the union of the two mutually exclusive variants, a review aid, not a gate input.
+```
+
+exit **2** — a manifest error, not a verdict; the full message names both gate inputs
+(`EXPECTED_NODES.simulation.txt    EXPECTED_NODES.hardware.txt`). The union file now declares its
+own status (the `# NOT A GATE INPUT` line) and every consumer — `ready_gate.py`, `stub_node.py`,
+`stub_graph.launch.py` — refuses it by reading that header, so a renamed copy is still refused.
+The launcher refuses it too, before any process starts, and refuses to start anything without an
+explicit manifest:
+
+```
+[ERROR] [launch]: Caught exception in launch (see debug for traceback): stub_graph.launch.py refuses src/open_mower/launch/tools/EXPECTED_NODES.txt: it carries the header `NOT A GATE INPUT` — the union of the two mutually exclusive variants, a review aid.
+```
+
+```
+[ERROR] [launch]: Caught exception in launch (see debug for traceback): stub_graph.launch.py needs manifest:=<pinned variant list> — there is no default on purpose, because the gate's green only means something when the stub graph and ready_gate.py read the SAME list. Gate inputs, generated by `expected_nodes.py --evaluate`: EXPECTED_NODES.simulation.txt  EXPECTED_NODES.hardware.txt.
+```
+
+exit **1** each. Transcripts: `raw/05-union-refused-gate-eee9aad-arch-240-2026-12-04.log`,
+`raw/06-launcher-refusals-eee9aad-arch-240-2026-12-04.log`.
+
+**Pre-change behaviour, at `ros2_dev @ d7ca4b7`** — this page's own branch tip; re-measured by
+me on 2026-12-04 at `5b649fe`, its direct parent, whose `launch/tools/` and `launch/ros2/` are
+byte-identical at `d7ca4b7` (`git diff --name-only 5b649fe d7ca4b7 -- src/open_mower/launch/tools
+src/open_mower/launch/ros2` prints nothing): the union file there carries no header and the gate
+catches it by its duplicate names —
 
 ```
 MANIFEST ERROR: these node names appear in more than one row: joy_teleop, mower_comms
 ```
 
-exit **2** — a manifest error, not a verdict. `EXPECTED_NODES.txt` names `mower_comms` and
-`joy_teleop` twice (one row per mutually exclusive branch), so one live node would satisfy two
-rows and the count would rise without the graph changing. It is a review aid, not a gate input.
-And it is **not a superset** of the variant lists at this commit: it omits `joy`, which the
-simulation variant starts, so pairing `stub_graph.launch.py` — which always builds from the union
-file — with a variant manifest reports a truthful FAIL:
+exit **2**. The launcher's `manifest` argument is declared and ignored there: started with no
+manifest it builds the union graph — rclpy logs `Publisher already registered for node name:
+'mower_comms'`, which only a union-built graph produces — and pairing that graph with the
+simulation manifest reports a truthful FAIL:
 
 ```
-VERDICT: FAIL — 14 of 15 nodes present, 7 publisher expectations met (AGAINST STUBS — test instruments, not product nodes)
+VERDICT: FAIL — 14 of 15 nodes present, 8 publisher expectations met (AGAINST STUBS — test instruments, not product nodes)
 ```
 
-exit **1**. That FAIL is a stale derived artifact, not a product failure: regenerate the union list
-or stop reading it, but do not "fix" the gate.
+exit **1**, `MISSING  joy`: the union at that tip omits `joy`, which the simulation variant
+starts. This page used to quote that FAIL with **7** publisher expectations — the simulation list
+gained a publisher row at `542ad10` (branch `ros2_dev`), an ancestor of both tips, so the pairing
+prints **8** at either tip. The stub start that runs green at this tip starts `stub_node.py`
+directly from the variant manifest
+(`--from-manifest src/open_mower/launch/tools/EXPECTED_NODES.simulation.txt`), and the gate then
+prints `VERDICT: PASS — 15 of 15 nodes present, 8 publisher expectations met (AGAINST STUBS — test instruments, not product nodes)`,
+exit **0**. Transcripts: `raw/02-union-refused-5b649fe-arch-240-2026-12-04.log`,
+`raw/04-old-pairing-fail-5b649fe-arch-240-2026-12-04.log`,
+`raw/03-sim-green-stubnode-5b649fe-arch-240-2026-12-04.log`. That FAIL is a stale derived
+artifact, not a product failure: on the gate branch the pairing itself is gone — the launcher
+takes an explicit `manifest:=` and refuses the union — so regenerate the union list or stop
+reading it, but do not "fix" the gate.
 
 The gate needs a graph in the same container (no host networking under the guard), so the stub
 process and the gate share one `docker run`. `--stubs` is not decoration — it is what makes the
@@ -168,9 +216,13 @@ verdict say it was measured against test instruments.
   own.
 - **The gate's green is a green against stubs.** It proves the gate works and the expected-node list is
   real. It proves nothing about the product graph, which does not come up yet.
-- **`stub_graph.launch.py` always builds its nodes from `EXPECTED_NODES.txt`** — the union list. The
-  per-variant lists are the product gate inputs and cannot be satisfied until the product nodes exist;
-  pairing a variant manifest with the stub graph tests a graph the stubs do not start.
+- **`stub_graph.launch.py` has no default manifest** — at `task/209-union-list-not-gate-input @
+  eee9aad` it requires `manifest:=<variant list>` and refuses the union file, so the stubs and
+  `ready_gate.py` always read the same list. At `ros2_dev @ d7ca4b7` the argument is still declared
+  and ignored — the launcher builds the union graph whatever you pass (measured at `5b649fe`,
+  byte-identical instruments, above). The
+  per-variant lists are the product gate inputs and cannot be satisfied until the product nodes
+  exist.
 - **`dep_crosscheck.py` cross-checks three statements of the package graph** — the launch tree, the
   manifests' `exec_depend`s, and the pinned node lists. It says nothing about the container image, the
   recipe, or whether a node actually runs.
@@ -186,4 +238,20 @@ every command above was run against: branch `task/204-agents-wave1`, cut from
 only, so every instrument above is byte-identical at both. · evidence:
 `team/epic/epic-1-ros2/artifacts/task-204/e846077-developer-agents-verify-2026-12-03.md`
 Re-verified cold from the page text alone at 1c00501982c0871459d106c60fe6a95d1b8c4b7b on 2026-12-03: the gates block — the four gates plus the stub start and its `sleep` — was extracted from this page and run in a fresh container starting at `/`, with no `cd` added by hand: all exit 0, and the four proving lines those commands print matched byte-for-byte in that one transcript. **Not in that pass, and not covered by that sentence:** the product-form start (it needs the build) and the two recorded reds — the manifest-error refusal and the 14-of-15 FAIL — which come from the separate runs named beside their own quoted lines (`raw/06-ready-gate-stubs-e4ece25-dev-204-2026-12-03.log`, `raw/06b-ready-gate-union-refused-and-simulation-pass-e4ece25-dev-204-2026-12-03.log`). **Who ran it: me, this page's author.** The independent pass is QA's — `team/epic/epic-1-ros2/acceptance/task-213/run.md` (session `qa-213`, 2026-12-03) ran the pages' own blocks verbatim at `task/204-agents-wave1 @ e3f4ddb`, in its own scratch copies, and reported 15 non-build command lines all exit 0 and 29 quoted output lines with 0 unmatched. That pass, not mine, is what the non-build claims on these pages rest on: a command verified only by the person who wrote the sentence about it is not verified. QA reproduced both reds independently, and ran the control the page states — the gate with no stub graph reports `VERDICT: FAIL — 0 of 15 nodes present, 0 publisher expectations met (AGAINST STUBS — test instruments, not product nodes)` (`team/epic/epic-1-ros2/acceptance/task-213/logs/Q08-gate-no-stubs.log`) — so the green here is not free. Evidence: `team/epic/epic-1-ros2/artifacts/task-212/1c00501-cold-reader-reverify-2026-12-03.md`.
+
+**task-240 addendum (arch-240, architect, 2026-12-04):** the union-manifest and stub-pairing
+passages were rewritten on a branch cut from `ros2_dev @ d7ca4b7` (forge-confirmed at run time by
+anonymous-HTTPS `git ls-remote`), markdown only. The pre-change runs were taken at `5b649fe`, the
+tip when this task started and the direct parent of `d7ca4b7`; the merge between them touches
+`CMakeLists.txt` and two markdown files, so every instrument and manifest these lines quote is
+byte-identical at both. What I ran myself, each case in a fresh container from image id
+`sha256:14ec69b28c4ef3efb9af320af97da0d1dffc7ae7d2c9f19f4971d064dd5c88bc`, linux/amd64,
+`docker run --rm` + bind mount — transcripts in
+`team/epic/epic-1-ros2/artifacts/task-240/raw/`:
+- the four gates at `5b649fe`: all exit **0**, every proving line above byte-identical to what the commands printed (`raw/01-gates-5b649fe-arch-240-2026-12-04.log`);
+- the sim green in the page's then-current `stub_node.py` form: exit **0**, printing **8** publisher expectations — the quoted PASS line now says 8 because that is what the command prints at this tip; the simulation list gained a publisher row at `542ad10` (branch `ros2_dev`), an ancestor of `5b649fe` (`raw/03-sim-green-stubnode-5b649fe-arch-240-2026-12-04.log`);
+- the pre-change union refusal (exit **2**) and the pre-change 14-of-15 pairing (exit **1**) at `5b649fe` — and the pairing's line prints **8** publishers too, so the old quote's 7 was stale in the failure line as well as the PASS line (`raw/02-union-refused-5b649fe-arch-240-2026-12-04.log`, `raw/04-old-pairing-fail-5b649fe-arch-240-2026-12-04.log`);
+- the launcher-form stub start with its own count line (gate exit **0**), the header refusal (exit **2**), and both launcher refusals (exit **1**) at `task/209-union-list-not-gate-input @ eee9aad` — a branch that was **not** an ancestor of `ros2_dev` when I checked (`git merge-base --is-ancestor eee9aad ros2_dev` → NO), which is why every clause on this page names the tree it holds on (`raw/05-union-refused-gate-eee9aad-arch-240-2026-12-04.log`, `raw/06-launcher-refusals-eee9aad-arch-240-2026-12-04.log`, `raw/07-sim-green-launcher-eee9aad-arch-240-2026-12-04.log`).
+
+**Not re-run by this pass:** the product-form start (it needs the build; its two markers stay quoted at `e4ece25`, branch `ros2_dev`, the tip their transcripts were run at), the `colcon test` pair, arm64. By this page's own bar — a command verified only by the person who wrote the sentence about it is not verified — the rewritten blocks are verified by their current editor and **still wait for a stranger's cold pass**: QA's task-213 pass covered the pre-change text, not the launcher form. The SHAs this page cites — `e846077`, `1c00501`, `e3f4ddb` (on `task/204-agents-wave1`, reachable from `ros2_dev`), `e4ece25`, `542ad10` (on `ros2_dev`) — were re-checked reachable on 2026-12-04 with `git branch --contains`; none is orphaned.
 
