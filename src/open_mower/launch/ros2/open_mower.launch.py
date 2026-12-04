@@ -53,7 +53,10 @@ def generate_launch_description():
     if om_env.flag("OM_TELEOP_ENABLED", "True"):
         ld.add_action(_include("_teleop.launch.py"))
 
-    relative = om_env.required("OM_USE_RELATIVE_POSITION")
+    # `OM_USE_RELATIVE_POSITION` is a switch the deployment sends as text (`False`), and the
+    # XML tested that text with if=/unless=. `truthy(required(...))` is the tree's one way to
+    # read such a name — see the table in om_env.py.
+    relative = om_env.truthy(om_env.required("OM_USE_RELATIVE_POSITION"))
     map_params = [{"map_filename": om_env.required("OM_MAP_FILENAME"),
                    "mode": "relative" if relative else "absolute"}]
     if not relative:

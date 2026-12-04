@@ -12,6 +12,22 @@ missing `OM_BODY` would boot quietly on defaults instead of refusing to start.
 | `$(optenv NAME default)`  | uses the default               | `defaulted(NAME, default)`  |
 | `$(optenv NAME)`          | empty string, silently         | `optional(NAME)` returns "" **and logs** |
 | `$(eval env('X') == …)`   | guard reads the variable       | `flag(NAME, default)` / `raw(NAME)` |
+| `if="$(env NAME)"` / `unless="$(env NAME)"` | roslaunch substitutes the text and tests **the text** | `truthy(required(NAME))` |
+
+**Every guard goes through `truthy()`, and `truthy()` is the only place a deployment string is
+compared.** An environment value reaches this process as text, and the text the shipped
+`striga.env` sends for a switch is the literal `False` — a non-empty string, therefore truthy in
+Python. `if om_env.required("X")` is not a guard, it is a constant: it starts what the operator
+turned off and never starts what they turned on. roslaunch never had that behaviour, because its
+`if=`/`unless=` tests the substituted text, not a Python object. So:
+
+* a name with a default used as a guard -> `flag(NAME, default)`;
+* a hard-required name used as a guard -> `truthy(required(NAME))` — `required()` keeps the abort
+  on an unset name (and keeps the name visible to `env_parity.py` as hard-required in this file),
+  `truthy()` does the comparison.
+
+Do not re-decide the comparison at a call site, and do not write `in ("True", "true", …)` inline:
+that is how a second, slightly different truth test appears in the next launch file.
 
 Every call is recorded in `AUDIT`, so a launch run can print which path each name took.
 That is what makes "the behaviour change was handled" a demonstrated fact rather than a
@@ -98,7 +114,14 @@ def optional(name):
 
 
 def truthy(value):
-    """roslaunch's truth test for `if=`/`unless=` on a string value."""
+    """roslaunch's truth test for `if=`/`unless=` on a string value.
+
+    The one place a deployment string is compared. roslaunch's own test is
+    `roslaunch.loader.convert_value(value, 'bool')`: `true`/`1` (any case) is True,
+    `false`/`0` is False, anything else is an error. The shipped `striga.env` sends the literal
+    text `False` for its switches, so a bare Python truth test on that value is always True —
+    which is how a port came to start a network client the deployment had turned off.
+    """
     return str(value).strip() in TRUE_WORDS
 
 
