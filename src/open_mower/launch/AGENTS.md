@@ -52,8 +52,9 @@ docker run --rm --platform linux/amd64 \
     -v "$WS/striga-container/mower_params:/data/mower_params:ro" \
     <image-ref> \
     bash -lc 'cd /ws && source install/setup.bash && ros2 launch open_mower open_mower.launch.py'
-# exit 1. the marker — the package the launch dies naming — copied from the transcript:
-#    [ERROR] [launch]: Caught exception in launch (see debug for traceback): "package 'joy' not found, searching: ['/ws/install', '/opt/ros/jazzy']"
+# exit 1. the marker — the package the launch dies naming — copied from the transcript
+# (the transcript records it as a grep hit, `11:[ERROR] …`; the grep prefix is not part of the line):
+# [ERROR] [launch]: Caught exception in launch (see debug for traceback): "package 'joy' not found, searching: ['/ws/install', '/opt/ros/jazzy']"
 # transcript: raw/12-product-start-sim-bf1a47d-arch-245-2026-12-04.log
 ```
 
@@ -66,10 +67,11 @@ at `ros2_dev @ bf1a47d` (branch `ros2_dev`), and it is only quotable under it.
 ```bash
 # hardware variant: the same command with `-e OM_HW_SIMULATION=True` removed, as striga.env ships it.
 # exit 1. marker:
-#    [ERROR] [launch]: Caught exception in launch (see debug for traceback): "package 'mower_comms' not found, searching: ['/ws/install', '/opt/ros/jazzy']"
-# no process is started at all — this variant dies at resolution, before the first Node spawns
-# (launch lifetime 605 ms).
+# [ERROR] [launch]: Caught exception in launch (see debug for traceback): "package 'mower_comms' not found, searching: ['/ws/install', '/opt/ros/jazzy']"
+# launch_lifetime_ms=605
 # transcript: raw/13-product-start-hardware-bf1a47d-arch-245-2026-12-04.log
+# No process is started at all — this variant dies at resolution, before the first Node spawns.
+# The lifetime line above is what the harness recorded; the sentence is the page's reading of it.
 ```
 
 **What the red is red *for*, at `ros2_dev @ bf1a47d` (branch `ros2_dev`).** The two variants are red
@@ -283,12 +285,14 @@ The reason is in the launcher's own source at this tip: it declares `manifest` w
 `default_value=EXPECTED_NODES.txt` and then hard-codes that same path in its `ExecuteProcess` cmd, so
 the `manifest:=` you pass is **ignored** and the graph it starts is the **union** — which omits `joy`
 while the simulation list requires it. A union-built graph says so itself, and this run printed both
-warnings:
+warnings — in full, because an abbreviated warning is not a quote of anything:
 
 ```
-[stub_graph-1] [WARN] … Publisher already registered for node name: 'mower_comms'. …
-[stub_graph-1] [WARN] … Publisher already registered for node name: 'joy_teleop'. …
+[stub_graph-1] [WARN] [1796365544.691623607] [rcl.logging_rosout]: Publisher already registered for node name: 'mower_comms'. If this is due to multiple nodes with the same name then all logs for the logger named 'mower_comms' will go out over the existing publisher. As soon as any node with that name is destructed it will unregister the publisher, preventing any further logs for that name from being published on the rosout topic.
+[stub_graph-1] [WARN] [1796365544.750033778] [rcl.logging_rosout]: Publisher already registered for node name: 'joy_teleop'. If this is due to multiple nodes with the same name then all logs for the logger named 'joy_teleop' will go out over the existing publisher. As soon as any node with that name is destructed it will unregister the publisher, preventing any further logs for that name from being published on the rosout topic.
 ```
+Transcript: `raw/21-launcher-form-bf1a47d-arch-245-2026-12-04.log`. The clock stamps are part of the
+lines; they are the only part of these two lines that differs from run to run.
 
 The launcher was still running when the gate spoke; I killed it and it exited **143**, which is not a
 verdict — the same rule as the product start above.
@@ -328,8 +332,12 @@ and at this tip no file under `launch/tools/` mentions that marker at all:
 
 ```bash
 grep -c "NOT A GATE INPUT" src/open_mower/launch/tools/EXPECTED_NODES.txt
-# exit 1, prints 0. `grep -c` exits 1 when it finds nothing — the 0 is the answer, not a broken tool.
+# 0
+# GREP_RC=1
 # transcript: raw/19-union-refused-bf1a47d-arch-245-2026-12-04.log
+# exit 1, prints 0. `grep -c` exits 1 when it finds nothing — the 0 is the answer, not a broken tool.
+# The transcript labels the section `== marker grep on the union file ==` instead of echoing the
+# command, so the two quoted lines are the answer and the recorded return code, copied as printed.
 ```
 
 The same command at `eee9aad` prints **1**, exit **0**. The union file's *status* is the same on both
@@ -345,9 +353,11 @@ someone else owns:
 cd /ws
 python3 -B src/open_mower/launch/tools/ready_gate.py \
     --manifest src/open_mower/launch/tools/EXPECTED_NODES.txt --stubs
-# exit 2 — the refusal reads the file's own marker, not its symptoms:
+# exit 2 — the refusal reads the file's own marker, not its symptoms, and the full message ends by
+# naming both gate inputs:
 # MANIFEST ERROR: src/open_mower/launch/tools/EXPECTED_NODES.txt carries the header `NOT A GATE INPUT` — it is the union of the two mutually exclusive variants, a review aid, not a gate input.
-# the full message names both gate inputs: EXPECTED_NODES.simulation.txt    EXPECTED_NODES.hardware.txt
+#   Gate inputs, generated by `expected_nodes.py --evaluate`:
+#     EXPECTED_NODES.simulation.txt    EXPECTED_NODES.hardware.txt
 # transcript: raw/06-launcher-refusals-eee9aad-arch-245-2026-12-04.log
 
 ros2 launch src/open_mower/launch/tools/stub_graph.launch.py \
@@ -522,3 +532,21 @@ through a root container. `df /`: **3.7 G free** when the worktree was cut, **3.
 peak, **3.8 G** after cleanup — the after figure is the one that describes the state the host was left
 in, and it moves because other sessions are working on the same disk. No containers left behind; the
 owner's `striga-container/` files and `mower_params/` were read, never written.
+
+**task-250 addendum (arch-250, architect, 2026-12-04):** six quoted spans on this page, at five
+places, were re-anchored to what the transcripts they name actually print — markdown only, at
+`ros2_dev @ df367c4` (branch `ros2_dev`; the tip read from the forge over anonymous HTTPS
+`git ls-remote --heads` at run time, not taken from any task text). `tools/quote_gate.py` reported
+all six as fabricated quotes, and in every case the evidence exists and the page was mis-quoting
+it: the simulation-start marker carried a three-space indent the transcript line does not have; a
+sentence about the launch lifetime sat in the position the gate reads as a proving comment; the two
+union-graph warnings were abbreviated with an ellipsis, which matches no log line; the marker-grep
+block quoted a sentence where the log prints the answer and the recorded return code; and the
+union-refusal block paraphrased a line the refusal message itself prints. Five spans now carry the
+instrument's own line byte for byte; the sixth — the lifetime sentence — is prose, because it always
+was prose. The hardware-variant marker was de-indented the same way although the gate did not flag
+it, so the two markers quote alike. No citation was dropped, no quote was deleted to make a failure
+disappear, and no run was repeated: each restored line was found in the log this page already names.
+Gate transcripts before and after: `team/epic/epic-1-ros2/artifacts/task-250/raw/`. **Not re-run by
+this pass:** anything — the fixes are text-only, and the runs behind the quotes are the ones already
+named beside them.
