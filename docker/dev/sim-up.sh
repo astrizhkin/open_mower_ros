@@ -24,6 +24,12 @@
 # ROS_HOME, RECORDINGS_PATH and ROS_LOG_DIR are not bind-mounted, because a test run
 # that writes into the owner's ros_home/ is a harness defect (TEAM.md §4.3: a task-2
 # run overwrote the owner's autoload.bag / autoload.geojson / checkpoint.bag that way).
+# The one owner-owned directory that IS bind-mounted, mower_params/, is mounted :ro:
+# every consumer of PARAMS_PATH in the launch tree is a reader (rosparam
+# command="load" / --params-file) and nothing in the stack writes there. The
+# deployed-params freshness gate (task-244, runner step 9) exists to detect those
+# files changing under us; a harness that could write to them would be both suspect
+# and witness (task-247).
 #
 # No `set -u`: the ROS setup scripts read variables they do not define.
 set -o pipefail
@@ -128,7 +134,7 @@ docker create --name "$NAME" --network "$NET" \
     -e OM_MQTT_PUBLISH_JSON=True \
     -e OM_MQTT_HOSTNAME="$BROKER" -e OM_MQTT_PORT=1883 \
     -v "$REPO:/opt/open_mower_ros" \
-    -v "$WS/striga-container/mower_params:/data/mower_params" \
+    -v "$WS/striga-container/mower_params:/data/mower_params:ro" \
     --entrypoint bash "$IMAGE" -c '
         mkdir -p /tmp/ros
         [ -f /tmp/seed_map.geojson ]      && cp /tmp/seed_map.geojson      /tmp/ros/map.geojson

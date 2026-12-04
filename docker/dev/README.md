@@ -231,6 +231,15 @@ hit it is named in the observation table above or in `team/acceptance/T1.3/`.
   `ROS_HOME`, and `mower_map_service` / `MowingBehavior` write there. A previous run
   that bind-mounted the owner's `ros_home` overwrote their `autoload.bag`,
   `autoload.geojson` and `checkpoint.bag`.
+- **`mower_params/` is mounted `:ro`, and must stay that way.** Until task-247 this
+  harness mounted the owner's parameter directory **read-write** — a ROS 1-era line,
+  and the only harness path anywhere in `docker/` that could change the deployed
+  parameter files under us. Nothing in the stack writes there: every consumer of
+  `PARAMS_PATH` is a reader (`rosparam command="load"` / `--params-file`), and the
+  deployed-params freshness gate (task-244, runner step 9) exists to detect exactly
+  such a change — a harness that could write those files was both suspect and
+  witness. If a future run needs to change a parameter, it copies the file inside
+  the container and edits the copy; it does not re-open this mount for writing.
 - **The map fixture must be seeded.** `mower_map_service` resolves the map filename
   against the node cwd; with no `map.geojson` in `/tmp/ros` the run fails as a
   mowing-path failure when it is really a harness gap.
