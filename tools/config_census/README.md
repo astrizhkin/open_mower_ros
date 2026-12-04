@@ -7,8 +7,11 @@ and changes none of them.
 python3 tools/config_census/census.py            # per-file table + both reported totals
 python3 tools/config_census/census.py --expect   # the check: 0 clean · 1 drift · 2 malformed fixture
 python3 tools/config_census/census.py --json tools/config_census/census.json
-python3 tools/config_census/check_drift.py --selftest          # prove the checker can fail
-python3 tools/config_census/check_drift.py --node mower_logic  # live graph (never run yet - see Status)
+# check_drift.py is not in this directory any more (task-256, TEAM.md §5 rule 19: the runner invokes
+# it at no step). It lives in the harness area and names the tree's census.json explicitly:
+python3 team/tools/config_census/check_drift.py --selftest \
+    --census-json wt-<id>/tools/config_census/census.json   # prove the checker can fail
+python3 team/tools/config_census/check_drift.py --node mower_logic  # live graph (never run yet - see Status)
 ```
 
 Stdlib-only Python. No pip, no rospy — the live path shells out to `rosparam`.
@@ -577,6 +580,6 @@ tree can print the same figure — which is exactly why the tree belongs in the 
 | [`fixture.py`](fixture.py) | **the pin, and the only place it exists**: per file, a migration `state` (`live-dr` / `migrated` + the named port / `absent`) and the pinned parameter **name set**. `census.py` and `plain_reads.py` both import it. If the tree disagrees, **the tree is reported**; changing a name set or a state is a deliberate act that must be justified in a commit message |
 | [`census.py`](census.py) | the generator and the two-pin check. `--expect` exits 0 clean, 1 drift, 2 malformed fixture. Since `9f46e70` it also runs the **artifact gate**: the committed `census.json` must match what the tool generates now, else `STALE ARTIFACT …` exit 1 — staleness only, never fabrication (see the trust chain above). Totals are printed, never asserted |
 | [`census.json`](census.json) | the generated fixture: `pinned` (state + port + names per file), `totals_reported` (live vs record), and 134 record entries with name, type, default, min/max, level, description, the `.cfg` it came from and which generator added it. Its `plain_reads_measured` block is **derived from the pins** since `9f46e70` (task-230), not hand-typed |
-| [`check_drift.py`](check_drift.py) | live-vs-fixture diff: missing, extra, type drift, value drift, plus default-vs-set provenance. Reads `parameters` / `total_parameters` from `census.json` |
+| `check_drift.py` — **not in this directory** (harness area, `team/tools/config_census/`) | live-vs-fixture diff: missing, extra, type drift, value drift, plus default-vs-set provenance. Reads `parameters` / `total_parameters` from the `census.json` you name with `--census-json`; with no census to read it exits **2**, it does not report a clean tree |
 | [`plain_reads.py`](plain_reads.py) | counts the parameters the layers read **outside** a `.cfg`, and asserts the combined per-layer figure **of the tree it is run on** — `17 + 10 = 27` at `ros2_dev @ 9f46e70` (and at `e4ece25`, `4f61083`), `17 + 6 = 23` at `task/193-costmap-layer-port @ f7873ee` and at the tip `ros2_dev @ bf1a47d` (and at `863d133`;
 all re-measured 2026-12-04) — with the `.cfg` half read from `fixture.py`, not re-derived from discovery. Since task-167 it also runs **the same whole-fixture check `census.py --expect` runs** (`census.check()`), so it refuses a malformed fixture with exit 2 instead of reporting name-set drift as if it were a verdict |

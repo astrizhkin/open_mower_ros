@@ -95,9 +95,11 @@ Four rules this page owns:
   root, [../AGENTS.md](../AGENTS.md). This page owns the *form*; the runner is not repeated here.
 - **The dev image build is not here.** It lives in
   [dev/ros2/AGENTS.md](dev/ros2/AGENTS.md), and rebuilding needs the coordinator's authorisation.
-- **The launch-side instruments are not here.** `dep_crosscheck.py`, `expected_nodes.py`,
-  `env_parity.py`, `ready_gate.py` live under `src/open_mower/launch/tools/` and are owned by
-  [../src/open_mower/launch/AGENTS.md](../src/open_mower/launch/AGENTS.md).
+- **The launch-side instruments are not here.** `dep_crosscheck.py` and `deployed_params_check.py` live
+  under `src/open_mower/launch/tools/` and are owned by
+  [../src/open_mower/launch/AGENTS.md](../src/open_mower/launch/AGENTS.md); the instruments that read
+  the live graph (`expected_nodes.py`, `env_parity.py`, `ready_gate.py`) are not in this repository at
+  all — they live in the harness area at `team/tools/launch/` (task-256, `TEAM.md` §5 rule 19).
 - **The guard's rules are not here** — what a container may and may not do is `TEAM.md` §1.2. Nothing
   on this page works around it, and `docker exec` into a container you did not start through the guard
   is not available on this host: use `docker run --rm` plus a bind mount.

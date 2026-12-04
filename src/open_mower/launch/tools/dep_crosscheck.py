@@ -35,7 +35,8 @@ is itself a failure: an allow-list entry that explains nothing is a comment that
 about the tree, and comments are what this checker replaced.
 
 Standing checker rule (plan §5.1): print the count examined, fail on zero examined,
-name the root scanned. Exit split matches the sibling gates (env_parity, ready_gate):
+name the root scanned. Exit split matches the sibling gates (env_parity and ready_gate, which since
+task-256 live outside this repository at team/tools/launch/):
 0 pass · 1 the answer is no · 2 could not ask (missing input, zero examined).
 
 The Node scan is a balanced-paren walk of each `Node(` call block, not a one-line
@@ -244,10 +245,11 @@ def main():
     print("  U union file    %s — %d rows, %d distinct names, declares NOT A GATE INPUT: %s"
           % (union_path, len(u_rows), len(u_names), "yes" if u_doc else "NO"))
     if not u_doc:
-        print("CHECKER ERROR: %s exists but does not declare itself not-a-gate-input. The gate"
-              " and the stub instruments refuse the union list by reading that header, so an"
-              " unmarked union file is a file they will accept. Regenerate it with"
-              " `expected_nodes.py --union`, or delete it." % union_path)
+        print("CHECKER ERROR: %s exists but does not declare itself not-a-gate-input. The readiness"
+              " gate (team/tools/launch/ready_gate.py, outside this repository) refuses the union"
+              " list by reading that header, so an"
+              " unmarked union file is a file it will accept. Regenerate it with"
+              " `team/tools/launch/expected_nodes.py --union`, or delete it." % union_path)
         print("root scanned: %s" % root)
         return 2
 
@@ -292,7 +294,7 @@ def main():
         union_drift.append(("gate-input-starts-a-node-the-union-omits", name))
     for direction, name in union_drift:
         print("  [UNEXPLAINED] %-8s %-26s the review aid and the gate inputs disagree about a"
-              " node name — regenerate the union with `expected_nodes.py --union`"
+              " node name — regenerate the union with `team/tools/launch/expected_nodes.py --union`"
               % (direction, name))
 
     print("DEP CROSS-CHECK: examined L=%d E=%d P=%d ; differences %d (explained %d, "
