@@ -21,6 +21,25 @@ install(
   # tree; if it ever needs to run from an installed prefix, that is a decision to make
   # explicitly, not one to take quietly here.
   PATTERN "tools" EXCLUDE
+  # The *.launch files under launch/ are the ROS 1 roslaunch tree (24 files: launch/*.launch,
+  # launch/include/*.launch, launch/debug/*.launch). This branch is ROS 2 only (§7.1.1): the
+  # product start is launch/ros2/open_mower.launch.py, and no ROS 2 launch file includes a
+  # *.launch — a grep of launch/ros2/ finds one, and it is a comment at
+  # ros2/move_around.launch.py:23. They stay in the tree as the migration reference that the
+  # env-contract tables in launch/README.md and launch/ros2/om_env.py are transcribed from, but
+  # they are not product and must not be installed, for two reasons that are one defect:
+  #   1. `ros2 launch <pkg> <name>` resolves the name by exact match over the whole share
+  #      directory with no extension appended (ros2launch/api/api.py,
+  #      get_share_file_path_from_package), so an installed launch/open_mower.launch is what the
+  #      start command reaches — ahead of launch/ros2/open_mower.launch.py.
+  #   2. launch/include/_move_base.launch:18 and :21 load params/move_base_flex.yaml and
+  #      params/global_planner_params.yaml, which this branch deleted in 72eaacd. An installed
+  #      launch file naming files the package does not ship is a graph that cannot start, and a
+  #      grep for move_base_flex finds it looking live.
+  # PATTERN matches complete names at the end of the full path, so "*.launch" excludes exactly
+  # those 24 files and no *.launch.py. Deleting the ROS 1 tree from the branch is the end state
+  # and is a separate task; it must land before any final port is cut into WORKING_BRANCH.
+  PATTERN "*.launch" EXCLUDE
 )
 
 ament_package()

@@ -39,6 +39,62 @@ and `OM_DRIVE_ESC_TYPE` ∈ {`hoverboard4x4`, `odrive_can4x4`} — the last one 
 name, so a typo is a hard error, not a default. `launch/README.md` owns the full env matrix; it is not
 repeated here, and a second copy of that table in this repository is a known twice-seen failure mode.
 
+## What the package installs — and the probe that proves it
+
+`../CMakeLists.txt` installs `launch params rviz config` into `share/open_mower`. It excludes `tools/`
+(test scaffolding) and, since task-223, every `*.launch`: the ROS 1 roslaunch tree is not product on this
+branch and must not be reachable by a start command. `ros2 launch <pkg> <name>` matches file names
+**exactly**, over the whole share directory, with no extension appended — so an installed
+`launch/open_mower.launch` is what `ros2 launch open_mower open_mower.launch` reaches, ahead of the
+product file `launch/ros2/open_mower.launch.py`. The ROS 1 tree is still in the source tree as the
+migration reference [`README.md`](README.md) is transcribed from; it is simply not installed.
+
+```bash
+cd /ws                                     # the image's shell starts at /
+source install/setup.bash
+find install/share/open_mower -name '*.launch' -print
+# exit 0, no output — no ROS 1 roslaunch file from this package is installed.
+find install -name '_move_base.launch'      # exit 0, no output.
+find install -name '*.launch.py' | wc -l    # exit 0, prints 24
+find install/share/open_mower/launch -maxdepth 1 -type f | sort
+# exit 0, exactly two files: AGENTS.md  README.md
+```
+
+**Two probe forms that lie, both seen while writing this block.** The install-wide `find install -name
+'*.launch'` is **not** this package's probe: it returns
+`install/share/mower_simulation/launch/_mower_simulation.launch`, a second package's ROS 1 file with its
+own install rule and its own task. And the glob `'_move_base.launch*'` is **not** the discriminator the
+task's acceptance line suggests — it matches the **ROS 2** file
+`install/share/open_mower/launch/ros2/include/_move_base.launch.py`, which is installed and should be. Use
+the exact name.
+
+**Measured at `task/223-ros1-launch-install @ 653e66c` on 2026-12-04**, in the container
+(`--platform linux/amd64`, image `sha256:14ec69b28c4ef3efb9af320af97da0d1dffc7ae7d2c9f19f4971d064dd5c88bc`),
+immediately after `./docker/branch-check.sh --image <the same ref>` printed
+`BRANCH CHECK PASSED: 8 steps, every one exit 0.` and step 6 printed
+`Summary: 9 packages finished [2min 33s]`. Every line above printed exactly what its comment says.
+Transcripts: `raw/01-branch-check-653e66c-dev-223-2026-12-04.log` and
+`raw/02-install-probes-653e66c-dev-223-2026-12-04.log`, under
+`team/epic/epic-1-ros2/artifacts/task-223/`. **Who ran it: me, this page's author** — so by this
+repository's own migration rule, a command verified only by the person who wrote the sentence about it is
+not yet verified, and an independent re-run is what closes that.
+
+**The same run settled the name question.** With the overlay sourced,
+`ros2launch.api.get_share_file_path_from_package(package_name='open_mower', file_name='open_mower.launch')`
+raises `FileNotFoundError: file 'open_mower.launch' was not found in the share directory of package
+'open_mower' which is at '/ws/install/share/open_mower'`, while `open_mower.launch.py` resolves to
+`/ws/install/share/open_mower/launch/ros2/open_mower.launch.py`. So the ROS 1 file no longer shadows the
+product start — and the `CMD ["ros2","launch","open_mower","open_mower.launch"]` in `docker/Dockerfile` and
+`docker/Dockerfile.proxy` now fails outright instead of loading a ROS 1 graph. **That CMD is production
+image surface, owned by devops, and needs `.py`; nothing on this page fixes it.**
+
+**Do not score `grep -rn move_base_flex install/` as a pass/fail line:** it printed **47** lines after this
+change and is not expected to reach zero — it survives in ROS 2 launch files, in nav2 and
+`ftc_local_planner` parameter provenance comments that name the deleted files *as deleted*, in six rviz
+configs, and in this package's own two markdown files. The claim the probes above exist to test is
+narrower: **no installed file carries a live `file=` / `rosparam` reference to a parameter file this branch
+deleted** — measured: 0.
+
 ## The launch-side gates
 
 These four live in `launch/tools/`, so they are owned **here**, not by

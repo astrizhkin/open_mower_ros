@@ -199,6 +199,51 @@ no longer a plan, so it gets a factual description rather than a wish:
 - **What is still not true.** The product start does not come up on this branch: the transcription names
   packages the branch does not build. A green gate against stubs is not a bring-up.
 
+### What the package installs, and what it stopped installing
+
+`../CMakeLists.txt` installs `launch params rviz config` into `share/open_mower`. Until task-223 the only
+thing it left out was `tools/`, so **the ROS 1 XML tree rode into the ROS 2 package's install space**:
+24 `.launch` files, `share/open_mower/launch/open_mower.launch` among them. That is not a cosmetic
+problem. `ros2 launch <pkg> <name>` resolves the name by **exact match over the whole share directory,
+with no extension appended** (`ros2launch/api/api.py`, `get_share_file_path_from_package`), so the
+command `ros2 launch open_mower open_mower.launch` — which is the `CMD` in both `docker/Dockerfile` and
+`docker/Dockerfile.proxy` — reached the **ROS 1 XML**, not `launch/ros2/open_mower.launch.py`. And
+`launch/include/_move_base.launch:18` and `:21` load `params/move_base_flex.yaml` and
+`params/global_planner_params.yaml`, which this branch deleted in `72eaacd`: an installed launch file
+naming files the package does not ship.
+
+**Before** (rule: `DIRECTORY launch params rviz config` + `PATTERN "tools" EXCLUDE`): 51 files under
+`share/open_mower/launch/` — 24 ROS 1 XML, 24 `.launch.py`, `om_env.py`, and this page plus `AGENTS.md`.
+
+**After** (same rule plus `PATTERN "*.launch" EXCLUDE`): **27** — 24 `.launch.py`, `om_env.py`, and the
+two markdown files. `PATTERN` matches complete names at the end of the full path, so `*.launch` excludes
+exactly the 24 ROS 1 files at any depth and no `.launch.py`. The acceptance line is the narrow one: **no
+installed file carries a live `file=` / `rosparam` reference to a parameter file this branch deleted.**
+`grep -rn move_base_flex install/` does **not** go to zero and is not the test — the string survives in
+ROS 2 launch files (`ros2/include/_record.launch.py:22`, `ros2/uss_slowdown_sim.launch.py:48-49`), in the
+nav2 parameter files' provenance comments, which name the deleted files *as deleted*, and in six rviz
+configs.
+
+**What did not change.** The ROS 1 XML tree is still in the source tree, and this page still owns it: the
+switch tables above, and the abort / default / empty contract `om_env.py` reproduces, are transcribed
+from those files line by line. §7.3.2 allows migration material on the integration branch and forbids it
+crossing into `WORKING_BRANCH`, so the tree stays here and is **not installed**; deleting it from the
+branch is a separate task, and it must land before any final port is cut. Two related items are recorded
+and not fixed here: `params/costmap_common_params.yaml`, `params/local_costmap_params.yaml` and
+`params/global_costmap_params.yaml` are still installed although only the ROS 1 tree reads them, and
+`src/mower_simulation/CMakeLists.txt` installs its own ROS 1 `launch/_mower_simulation.launch` from a
+package this branch does build.
+
+**Status of the numbers above:** the 51 was a reading of the rule; the 27 has been measured. A
+`colcon build --merge-install` on `task/223-ros1-launch-install @ 653e66c` installed **27** files under
+`share/open_mower/launch/` and **no `*.launch` from this package**, and the branch-verification runner on
+that branch printed `BRANCH CHECK PASSED: 8 steps, every one exit 0.` with step 6
+`Summary: 9 packages finished [2min 33s]`. The probe forms, the two that mislead, and the transcripts are in
+[`AGENTS.md`](AGENTS.md). One correction that only a run could make: the install-wide
+`find install -name '*.launch'` is not this package's probe — it still returns
+`install/share/mower_simulation/launch/_mower_simulation.launch`, the second package's ROS 1 file, which is
+a separate task.
+
 ### What still has to change in the port
 
 - **`$(env)` has no direct equivalent in a Python launch file.** The seam has to be rebuilt as launch *arguments*
