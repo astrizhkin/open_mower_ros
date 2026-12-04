@@ -33,7 +33,8 @@ copy it into another page.
 
 ```bash
 export WS=/home/andy/Projects/dsh/dsh-workspace/striga     # the docker-daemon view, TEAM.md §1.1
-docker run --rm --platform linux/amd64 -v "$WS/wt-<id>":/ws <image-ref> \
+docker run --rm --platform linux/amd64 -v "$WS/wt-<id>":/ws \
+  -v "$WS/striga-container/mower_params:/data/mower_params:ro" <image-ref> \
   bash -lc 'cd /ws && ./docker/branch-check.sh --image <the same ref>'
 # exit 0. proving line, copied from the transcript:
 # BRANCH CHECK PASSED: 8 steps, every one exit 0.
@@ -43,9 +44,23 @@ docker run --rm --platform linux/amd64 -v "$WS/wt-<id>":/ws <image-ref> \
 # the build summary quoted under *Build and test* below — cold, fresh tree, native amd64.
 # BRANCH CHECK PASSED: 8 steps, every one exit 0.
 # transcript: raw/08-branch-check-89ed705-arch-240-2026-12-04.log
+# The 8-step line above is the pre-task-244 text, true at its trees (e4ece25, 89ed705, and QA's
+# 8/8 at 863d133 on 2026-12-04). From task-244 (branch task/244-deployed-params-ros2) the runner
+# declares **9 steps** — step 9 is `deployed_params_check.py`, and the ro-mount in the line above
+# is **its host dependency, not decoration**: without it step 9 exits **2 — could not ask — and
+# stops the run** (measured: `BRANCH CHECK STOPPED: step 9 (deployed params vs wraps) exit 2`,
+# transcript: raw/08-branch-check-no-mount-rc2-7dc93a3-dev-244-2026-12-04.log). The mounted
+# directory is the owner's deployed parameter data (`striga-container/mower_params/`, read-only,
+# exists on this host only); the step never writes to it.
+# Re-quoted from dev-244's own run at 7dc93a3 (this branch, cut from ros2_dev @ 863d133,
+# forge-confirmed by anonymous-HTTPS ls-remote at run time), cold fresh tree native amd64,
+# step 6 `Summary: 9 packages finished [2min 48s]`, step 9 `examined 2 wraps … VERDICT: PASS`:
+# BRANCH CHECK PASSED: 9 steps, every one exit 0.
+# transcript: raw/07-branch-check-9steps-7dc93a3-dev-244-2026-12-04.log
 ```
 
-`docker/branch-check.sh` runs 8 steps in order and **the first non-zero step ends the run**, exiting
+`docker/branch-check.sh` runs 9 steps in order (8 at every tree before task-244; the 8-step lines
+above keep their own trees) and **the first non-zero step ends the run**, exiting
 with that step's own code — so `1` (the answer is no) stays distinguishable from `2` (could not ask).
 **It runs no tests.** If you add a checker, add it to the runner: a check nobody runs is not a gate.
 **Read the counts, not just the code:** the runner's own summary line names what it examined, and a
@@ -98,8 +113,9 @@ it as root.
 
 ## What this page does not cover
 
-- **No tests run inside the runner.** Steps 1–8 are manifests, ignore markers, the config census, the
-  recipe check, the build, package state, and the dependency cross-check. `colcon test` is a separate
+- **No tests run inside the runner.** Steps 1–9 are manifests, ignore markers, the config census, the
+  recipe check, the build, package state, the dependency cross-check, and the deployed-params wrap
+  freshness check. `colcon test` is a separate
   command, run separately, and its verdict comes from `colcon test-result`.
 - **The build is not the product working.** A green runner means the instruments agree with the tree.
   The product-form start is red on this branch — see

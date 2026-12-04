@@ -11,7 +11,7 @@
 # So this is not a refactor of an existing gate: **it is the first runner.** An instrument
 # nobody invokes is not a gate (TEAM.md §3).
 #
-# WHAT IT RUNS, IN THIS ORDER — 8 steps
+# WHAT IT RUNS, IN THIS ORDER — 9 steps
 #   1 tools/check_manifests.py                      pre-build: every package.xml must parse
 #   2 docker/gen-colcon-ignore.sh                   the marker set, derived from the tree
 #   3 tools/config_census/census.py --expect        the config surface: state + name sets
@@ -20,6 +20,15 @@
 #   6 colcon build --merge-install                  the build itself
 #   7 tools/package_state.py check                  post-build: state list vs tree
 #   8 src/open_mower/launch/tools/dep_crosscheck.py launch tree vs manifest vs pinned lists
+#   9 src/open_mower/launch/tools/deployed_params_check.py
+#                                                 params/deployed/ wraps vs the deployed files
+#
+# Step 9 is task-244's, and it carries the runner's only HOST dependency: it reads the
+# machine's deployed parameter directory, so the invocation must bind-mount it read-only
+# (`-v $WS/striga-container/mower_params:/data/mower_params:ro` — the root AGENTS.md runner
+# block owns the line). Without the mount the step exits **2 — could not ask — and stops the
+# run**: a runner that passed because the owner's directory was not mounted would be a green
+# coat, not a gate. The step never writes to the deployed side.
 #
 # Steps 1, 2 and 7 are the ones TEAM.md §2.2 already named, in the same positions: the
 # manifest check and the ignore generator BEFORE the build, the package-state check AFTER
@@ -48,8 +57,11 @@
 # the evidence names what it measured.
 #
 # Usage (from the host, under the guard):
-#   docker run --rm --platform linux/amd64 -v $WS/wt/<tree>:/ws <image> \
+#   docker run --rm --platform linux/amd64 -v $WS/wt/<tree>:/ws \
+#     -v $WS/striga-container/mower_params:/data/mower_params:ro <image> \
 #     bash -lc 'cd /ws && ./docker/branch-check.sh'
+# (the mower_params ro-mount is required by step 9; without it step 9 exits 2 — could not
+#  ask — which is the honest red, not a skip. The canonical line is owned by root AGENTS.md.)
 #
 # WHICH IMAGE step 5 compares against — and why no id is written in this file
 # TEAM.md §1.3 carries no image id on purpose: ids change on every rebuild and a stale id in
@@ -130,6 +142,7 @@ run_step 5 "image recipe vs image"  python3 -B tools/image_recipe_check.py "${RE
 run_step 6 "colcon build --merge-install" colcon build --merge-install
 run_step 7 "package_state check"    python3 -B tools/package_state.py check
 run_step 8 "dep_crosscheck"         python3 -B src/open_mower/launch/tools/dep_crosscheck.py
+run_step 9 "deployed params vs wraps" python3 -B src/open_mower/launch/tools/deployed_params_check.py --deployed /data/mower_params
 
 printf '\nBRANCH CHECK PASSED: %d steps, every one exit 0.\n' "$STEPS"
 exit 0
