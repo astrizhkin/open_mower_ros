@@ -12,13 +12,15 @@ What is here, in one line each:
 | `package_state.py` (+ `PACKAGE_STATE.txt`) | does the committed per-package state list match the tree, and is any package both "built" and excluded? |
 | `image_recipe_check.py` | does the dev image recipe declare packages that the image it runs in actually has? |
 | `config_census/` | is the recorded dynamic-reconfigure / plain-parameter surface still true, file by file? |
-| `mqtt_fixture/` | is the outbound MQTT/BSON topic contract still the shape the app consumes? |
-| `quote_gate.py` | do the agent pages quote only lines that appear in the transcripts **they themselves name** — and which transcripts does no page cite? |
 
-They are deliberately **not** the launch-side instruments: `dep_crosscheck.py`, `expected_nodes.py`,
-`env_parity.py` and `ready_gate.py` live in
-[`src/open_mower/launch/tools/`](../src/open_mower/launch/tools/) because they read the launch tree and
-the live ROS graph, and ownership follows the directory the file lives in.
+They are deliberately **not** the launch-side instruments: `dep_crosscheck.py` and
+`deployed_params_check.py` live in
+[`src/open_mower/launch/tools/`](../src/open_mower/launch/tools/) because they read the launch tree,
+and ownership follows the directory the file lives in. Instruments that read the **live ROS graph** or
+the agent pages are not in this repository at all (`TEAM.md` §5 rule 19, task-256): `expected_nodes.py`,
+`env_parity.py`, `ready_gate.py`, `config_census/check_drift.py` and the MQTT fixture live in the
+harness area at `team/tools/`, and are passed between roles as artifacts rather than shipped as files
+nobody runs.
 
 Every one of them prints **how much it examined**, not only what it found, and they share one exit
 convention: **0 green · 1 the answer is no · 2 could not ask**. A check that examined nothing is not a
@@ -30,13 +32,7 @@ How to run them, with the exit code and the output line that proves each one wor
 **Which of them run automatically is a specific answer, not "all of them".** `docker/branch-check.sh`
 runs five of the instruments on this page — `check_manifests.py`, `config_census/census.py --expect`,
 `config_census/plain_reads.py --expect`, `image_recipe_check.py`, `package_state.py check` — at steps
-1, 3, 4, 5 and 7, between the ignore generator and the build. **`mqtt_fixture/` is run by nothing in
-this tree**: no script, no workflow, no runner step invokes it, so a green branch check says nothing
-at all about the MQTT contract. Treat that directory as a tool you run yourself, or not at all.
-
-**`quote_gate.py` is run by nothing either, deliberately** — and unlike `mqtt_fixture/` that is not an
-oversight to fix: it reads the agent pages **and** the epic's transcripts, which live in `team/`,
-outside the repository, while the runner mounts only the tree. It is the one instrument here that does
-not read the tree at all: it checks that the pages' quotes trace to the transcripts the pages name, in
-both directions. The invocation, the failure shapes and the limit (string agreement, not causation) are
-in [AGENTS.md](AGENTS.md).
+1, 3, 4, 5 and 7, between the ignore generator and the build. **Every instrument this page lists is one
+of those five.** Anything else the team runs — the census drift diff, the MQTT contract check, the
+graph gates — was moved out of the repository by task-256 precisely because no runner step invokes it;
+its command lines live with it in `team/tools/README.md`, outside the product tree.

@@ -78,164 +78,31 @@ malformed fixture is refused with **exit 2** by both, so a broken instrument can
 a regression test. Quoting the pinned total as "the configuration surface" is wrong — the live surface
 is a different number and both are printed.
 
-## The quote gate — pages ↔ transcripts, both directions
+## The quote gate — retired, not relocated
 
-`quote_gate.py` (task-218, on `ros2_dev` since `715b738`) checks the **pages**, not the tree: it
-enumerates every quoted output line in the agent pages it is pointed at — by default the wave-1 set
-named in the script, replaced with `--pages` — fence lines, `# ` proving comments, inline output spans
-— and traces each to the transcript **the page itself names**, then reports transcripts no page cites.
-The old quote check ran one direction only — "is this hand-typed string in some transcript?"
-— which could never ask whether the page actually contains what it claims, so a fabricated quote passed,
-and it confirmed generic lines against unrelated logs.
+There used to be a section here owning `tools/quote_gate.py`, the instrument that checked whether the
+agent pages quote only lines that appear in the transcripts they name. **It is gone** (`TEAM.md` §5
+rule 19, task-256): the runner invokes it at no step, so it was never a gate — it was a file somebody
+maintained by hand and nobody ran — and it read `team/`, which is outside the repository the runner
+mounts. Its history stays in the dated addenda below (task-218, -231, -243, -249, -250, -251, -252):
+those records say what it reported at the trees it was run at, and they are not commands to copy.
 
-```bash
-# run from the WORKSPACE root — the directory holding BOTH the repo checkout and `team/`:
-# the transcripts are not in the repo, so this instrument cannot run from /ws alone
-python3 -B wt-<id>/tools/quote_gate.py --tree wt-<id> \
-  --artifacts team/epic/epic-1-ros2/artifacts/task-204/raw \
-  --artifacts team/epic/epic-1-ros2/artifacts/task-223/raw \
-  --artifacts team/epic/epic-1-ros2/artifacts/task-231/raw \
-  --artifacts team/epic/epic-1-ros2/artifacts/task-240/raw \
-  --artifacts team/epic/epic-1-ros2/artifacts/task-243/raw \
-  --artifacts team/epic/epic-1-ros2/artifacts/task-244/raw \
-  --artifacts team/epic/epic-1-ros2/artifacts/task-245/raw \
-  --artifacts team/epic/epic-1-ros2/artifacts/task-250/raw \
-  --artifacts team/epic/epic-1-ros2/artifacts/task-251/raw \
-  --artifacts team/epic/epic-1-ros2/artifacts/task-252/raw \
-  --artifacts team/epic/epic-1-ros2/acceptance/task-213/logs
-# exit 0. proving lines (measured 2026-12-04 by task-250, native, at ros2_dev @ fab5a59 (branch
-# ros2_dev) on the page state this block was written into — the counts belong to the page state they
-# were measured on and move as pages gain or lose quoted lines):
-# examined quotes: 64  (fence 9 / proving-comment 37 / inline 18)
-# attributed to a named transcript: 51   unattributed (existence-checked only): 13   failures: 0
-# VERDICT: PASS — every quoted line traced to a transcript; both directions reported. exit 0
-# transcript: raw/10-quote-gate-token-fixed-11dirs-fab5a59-arch-250-2026-12-04.log
-# Green — and green only because of two changes outside this block, one to a page and one to the
-# instrument, each with its own before/after run:
-#   the root page gave the runner's step-9 could-not-ask line its own proving-comment line
-#     (task-251, commit 6809438; before raw/01-quote-gate-before-b6dd138-arch-251-2026-12-04.log,
-#     after raw/02-quote-gate-after-6809438-arch-251-2026-12-04.log);
-#   the citation regex gained a boundary assertion after the log-file extension (task-252, commit
-#     6087671; before raw/01-quote-gate-before-b6dd138-dev-252-2026-12-04.log, after
-#     raw/02-quote-gate-after-6087671-dev-252-2026-12-04.log, with real citations proven unaffected by
-#     raw/04-control-real-citations-unaffected-6087671-dev-252-2026-12-04.log and a planted dangling
-#     citation still failing in raw/05-control-planted-dangling-still-fails-6087671-dev-252-2026-12-04.log).
-# The instrument fix left a residue this page had to remove, and the residue is the part worth
-# keeping. While describing that false citation this page wrote the invented transcript name as a
-# bare word — and a standalone token ending in the log-file extension is exactly what a citation
-# looks like to the regex, so the page documenting the defect was generating a fresh instance of it
-# and the fixed instrument reported it (raw/08-quote-gate-tip-fab5a59-derived-9dirs-arch-250-2026-12-04.log).
-# The instrument was not widened to stop matching that word; the page stopped writing it. Same class
-# as prose dressed as output: the instrument reads the shape of the text, not its intent.
-# Why this block may cite its own run and a red one may not: the line quoted above is a PASS line,
-# which carries no count, so quoting it cannot change what the run reports. A counted FAIL line can:
-# quote 2 and the run reports 3, quote 3 and it reports 2 — no self-consistent number exists, and
-# run 04 demonstrates the cycle, two passes, both reporting 3. So a red block quotes a run taken
-# before the block existed and names the reproducing run outside the fence; a green block may cite its
-# own run, but only one that already exists when the block is run — which is why the transcript named
-# above was taken before this text was written, and the confirmation run at the block's final state is
-# named in this page's task-250 addendum instead of cited inside the fence.
-# History, kept at the states that printed it. This command at the page state one edit before this
-# one: failures 1 — the residue above — verdict FAIL — 1
-# (raw/09-quote-gate-tip-fab5a59-11dirs-with-clearing-runs-arch-250-2026-12-04.log). At ros2_dev @
-# df367c4, with the ten-directory list this block carried then: 64 / 51 / 13 / 1, verdict FAIL — 2,
-# both failures named (raw/03-quote-gate-launch-fixed-10dirs-cf92f3c-arch-250-2026-12-04.log); the
-# same command with the seven-directory list before that: 26 Direction-A failures plus 34 dangling
-# citations, total 47 (raw/01-quote-gate-block-verbatim-df367c4-arch-250-2026-12-04.log).
-# The figures this block quoted before — 49 (fence 10 / proving-comment 24 / inline 15), 42
-# attributed, 7 unattributed, 0 failures, exit 0 — stay true at the page state that printed them:
-# ros2_dev @ f175945, task-243's run, raw/quote-gate-pass1-f175945-arch-243-2026-12-04.log.
-```
-
-**The `--artifacts` list is part of the command, not optional decoration: it must cover every transcript
-directory the pages cite.** Drop one and a correctly traced quote fails anyway: measured 2026-12-04,
-dropping `acceptance/task-213/logs` turned the launch page's `Q08`-attributed quote into
-`FAIL-DANGLING-CITATION ... the page names a transcript that is not among the loaded files:
-team/epic/epic-1-ros2/acceptance/task-213/logs/Q08-gate-no-stubs.log`, exit **1**. That is positional
-attribution working as designed — the gate refuses to confirm a quote against a transcript it was never
-given — but it reads like the instrument being wrong when the truth is the caller is short one argument.
-(The instrument's author warns this shape can also surface as a false `FAIL-FABRICATED`; which label
-appears depends on whether the named file is unloaded or the line is simply in no loaded log.)
-
-**The list is derived at run time, not remembered from the last run.** The pages gain citations every
-time an agent runs something, so the list is recomputed, never carried forward: take every `.log` token
-in the pages the gate is pointed at, resolve each against the epic tree, and load the directories that
-answer. Measured at `df367c4` by task-250: 52 distinct cited basenames, every one present somewhere
-under the epic — no page points at evidence that has gone — resolving in exactly the ten directories
-the block then named: the seven it carried, plus task-244's and task-245's logs, which had joined the
-pages without joining the command, plus this block's own transcript directory, because a block that
-cites its own run must load that run or it dangles by its own rule. Re-derived at `fab5a59`: 66 distinct
-cited basenames, none of them absent from the epic, resolving in exactly the eleven directories the
-block names now — task-251's and task-252's logs joined, and `task-212/raw` **left** the list because
-no page citation resolves there any more. Leaving it out was checked, not assumed: the same run with
-that directory added back answers identically — same quotes, same citations, same verdict — and only
-the count of transcripts cited by no page moves, which is Direction B reporting, not a failure
-(`raw/12-control-task-212-dropped-from-list-fab5a59-arch-250-2026-12-04.log`). **A citation the command
-does not load is a failure the command invents about a page that did nothing wrong.** When the list
-moves, the proving lines move with it: re-run and re-quote, never extend the command and keep the old
-output.
-
-**A verdict is quoted with its names, not just its count — red or green.** While the block was red it
-named both failures and the board task owning each; now that it is green it names what made it green,
-one page fix and one instrument fix, each with the run before and the run after. Either way the
-sequence stays on the page, because a reader who cannot see what changed cannot tell a fixed defect
-from a smoothed one. A page massaged to green by deleting the quote, the citation or the argument that
-exposes a defect has destroyed the finding, not the defect.
-
-**Exit convention as everywhere on this page: 0 traced · 1 the answer is no · 2 could not ask** (no
-transcripts loaded, a page missing, or zero quotes examined). The failure names, exit 1:
-
-- **`FAIL-WRONG-EVIDENCE`** — the quote exists, but not in the transcript the page names; it was found
-  in a different one.
-- **`FAIL-FABRICATED`** — the quote is in no loaded transcript at all.
-- **`FAIL-DANGLING-CITATION` / `DANGLING-CITATION`** — the page cites a transcript that is not loaded:
-  either the evidence is gone or an `--artifacts` directory was omitted.
-- **`UNATTRIBUTED-OK`** — the quote exists somewhere but the page names no source: reported, not
-  silently passed.
-
-Direction B reports, it does not fail: transcripts cited by **no** page are listed with counts — a
-transcript is not required to be quoted.
-
-**What it cannot see — state it, do not lean past it:** whether a quoted line was actually **produced by
-the command the page claims**. It proves page↔named-transcript **string agreement, not causation** — a
-transcript can contain the same line from an echo, another command, or the harness. An instrument that
-checks text cannot certify history. Attribution is positional (same fence / within 3 lines of it / same
-line), and matching is substring (`grep -F` semantics), so a fragment of a longer transcript line
-matches.
-
-**One hazard the `--artifacts` list itself creates, measured by task-250.** A previous quote-gate run
-echoes the pages' own quoted strings into its own transcript, so loading a quote-gate log — the list
-has carried one since task-243 — can make a string look evidenced when no instrument ever printed it.
-Run against a scratch copy of the six pages exactly as committed at `df367c4`, with and without
-`artifacts/task-250/raw` in the list: an attributed span that no real transcript contains moved from
-`FAIL-FABRICATED` to `FAIL-WRONG-EVIDENCE`, found in this task's own two earlier transcripts and
-still counted as a failure — **an attributed quote cannot be laundered into a pass this way**. An
-*unattributed* one would move from `FAIL-FABRICATED` to `UNATTRIBUTED-OK`, which is not a pass but is
-no longer a failure; the echo is truncated at 70 characters, so a longer quote cannot be laundered at
-all. Read `UNATTRIBUTED-OK` as *the string appears somewhere in the loaded set*, never as *the page
-named its source*. Control transcript:
-`team/epic/epic-1-ros2/artifacts/task-250/raw/05-selfecho-control-prefix-pages-df367c4-arch-250-2026-12-04.log`.
-
-**It is deliberately not wired into `docker/branch-check.sh`, and nobody should "fix" that:** the
-transcripts live in `team/`, outside the repository, and the runner mounts only the tree; and the
-runner's declared step count is pinned by other branches' evidence. It is a standing instrument **you**
-run, not a gate that runs you.
-
-**Where the planted failures went:** the task-218 author keeps `wt-218` because the reproduction commands
-in its evidence page reference it, and the plant trees are reproducible from a committed script —
-`team/epic/epic-1-ros2/artifacts/task-218/raw/plant-red-proof-9f46e70-dev-218-2026-12-04.sh` — not left
-on disk. If a reader wonders where a planted failure is, the answer is in the evidence page
-(`team/epic/epic-1-ros2/artifacts/task-218/9f46e70-developer-quote-gate-bidirectional-2026-12-04.md`),
-not in `scratch/`.
+The pages it policed are being rewritten to a shape that does not depend on it: a page carries the
+instrument's own line beside the command that printed it, and the transcript sits with the evidence,
+not in the repository. It was **deleted, not moved** — unlike the census and launch instruments, which
+were relocated to `team/tools/` because someone still runs them. Nobody ran this one, and the rule that
+removed it does not preserve a tool for a reader who might want it.
 
 ## What this page does not cover
 
-- **The launch-side instruments are not here and not runnable from here.** `dep_crosscheck.py`,
-  `expected_nodes.py`, `env_parity.py` and `ready_gate.py` live in
+- **The launch-side instruments are not here and not runnable from here.** `dep_crosscheck.py` and
+  `deployed_params_check.py` live in
   [`../src/open_mower/launch/tools/`](../src/open_mower/launch/tools/) and are owned by
   [../src/open_mower/launch/AGENTS.md](../src/open_mower/launch/AGENTS.md). Ownership follows the
   directory the file lives in; a page claiming all of them is how the same commands get several
-  owners and start drifting.
+  owners and start drifting. The instruments that read the **live graph** (`ready_gate.py`,
+  `expected_nodes.py`, `env_parity.py`) left the repository with task-256 and live in the harness area
+  at `team/tools/launch/`; their command lines are in `team/tools/README.md`, not on any page here.
 - **`image_recipe_check.py` compares exactly one recipe.** It reads the `--dockerfile` you hand it, and
   the branch-verification runner hands it `docker/dev/ros2/Dockerfile`. **The production recipe
   `docker/Dockerfile.proxy` is checked by nothing.** It also asserts only one direction —
@@ -244,8 +111,10 @@ not in `scratch/`.
 - **`check_manifests.py` proves manifests parse, not that they are correct**, and
   `package_state.py check` proves the state list matches the tree, not that the classification is
   right.
-- **`tools/mqtt_fixture/` is not exercised here.** It checks the outbound MQTT/BSON contract against a
-  broker; nothing in the branch-verification runner runs it.
+- **The MQTT contract check is not here and not in this repository.** `tools/mqtt_fixture/` was moved
+  to the harness area at `team/tools/mqtt_fixture/` by task-256: nothing in the branch-verification
+  runner runs it, so a green branch check says nothing about the outbound MQTT/BSON contract. Its
+  command lines live with it in `team/tools/README.md`.
 - **The runner's ordering is not here.** Which of these run automatically, and in what order, is the
   root page's: [../AGENTS.md](../AGENTS.md).
 

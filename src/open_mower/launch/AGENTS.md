@@ -32,8 +32,10 @@ OM_HW_SIMULATION=True ros2 launch open_mower open_mower.launch.py
 **The environment is part of the command, so it is printed as part of it.**
 `launch/ros2/open_mower.launch.py` reads its configuration through `om_env.required(...)`, which
 reproduces roslaunch's `$(env NAME)`: an unset name raises before any process starts, deliberately — a
-mower that boots on a default here is a mower configured wrong. `launch/tools/OM_ENV_NAMES.txt` records
-which names are `required`, `defaulted` or `optional`, and `launch/README.md` owns the matrix. The
+mower that boots on a default here is a mower configured wrong. The pinned record of which names are
+`required`, `defaulted` or `optional` is `OM_ENV_NAMES.txt`, which since task-256 lives in the harness
+area at `team/tools/launch/` (it is the input of `env_parity.py`, an instrument CI does not invoke),
+and `launch/README.md` owns the matrix. The
 container form — bind source, `--platform`, entrypoint, cleanup — is owned by
 [../../../docker/AGENTS.md](../../../docker/AGENTS.md); what belongs **here** is the env contract,
 because the launch tree is what demands it.
@@ -213,10 +215,21 @@ deleted** — measured: 0.
 
 ## The launch-side gates
 
-These five live in `launch/tools/`, so they are owned **here**, not by
-[../../../tools/AGENTS.md](../../../tools/AGENTS.md). Run them from the **repository root inside the
-container, `/ws`** — the image's shell starts at `/`, and from there `python3` cannot open the file
-and exits **2**, the instruments' own *"could not ask"* code, for a non-defect.
+Two instruments live in `launch/tools/`, so they are owned **here**, not by
+[../../../tools/AGENTS.md](../../../tools/AGENTS.md): `dep_crosscheck.py` (runner step 8) and
+`deployed_params_check.py` (runner step 9), plus the pinned node lists they read. Run them from the
+**repository root inside the container, `/ws`** — the image's shell starts at `/`, and from there
+`python3` cannot open the file and exits **2**, the instruments' own *"could not ask"* code, for a
+non-defect.
+
+Three more used to sit in that directory and no longer do (`TEAM.md` §5 rule 19, task-256):
+`expected_nodes.py`, `env_parity.py` and `ready_gate.py` are instruments nothing in CI invokes, so
+they live in the harness area at `team/tools/launch/`, **outside the product repository**. Mount it
+alongside the tree (`-v "$WS/team":/team`) and run them against it; `ready_gate.py` imports
+`gate_manifest.py` from the tree, because that file is a runner dependency and stays. Their
+`stub_node.py` and `stub_graph.launch.py` partners were **deleted**: their only job was to stand up
+a graph, and test scaffolding does not ship in the product tree. The stub-graph and stub-node runs
+quoted below keep the trees they were measured at — they are history, not commands to copy.
 
 ```bash
 cd /ws                                     # the image's shell starts at /
@@ -229,30 +242,47 @@ python3 -B src/open_mower/launch/tools/dep_crosscheck.py
 # A stale allow-list entry is a failure, not a comment: an entry that explains nothing is a
 # statement about the tree that has stopped being true.
 
-python3 -B src/open_mower/launch/tools/expected_nodes.py --evaluate \
+python3 -B /team/tools/launch/expected_nodes.py --evaluate \
     src/open_mower/launch/ros2 open_mower.launch.py --variant simulation
 # exit 0. proving line:
 # # distinct node names: 15 ; rows: 15 ; duplicated names: none
 # transcript: raw/18-gates-tip-bf1a47d-arch-245-2026-12-04.log
+# re-run from the harness area at task-256's tip with `-v "$WS/team":/team` added to the container:
+# same 15 names, same 15 rows, exit 0
+# transcript: team/epic/epic-1-ros2/artifacts/task-256/raw/regen-node-lists-dev-256-2026-12-04.log
 
-python3 -B src/open_mower/launch/tools/expected_nodes.py --evaluate \
+python3 -B /team/tools/launch/expected_nodes.py --evaluate \
     src/open_mower/launch/ros2 open_mower.launch.py --variant hardware
 # exit 0. proving line:
 # # distinct node names: 19 ; rows: 19 ; duplicated names: none
 # transcript: raw/18-gates-tip-bf1a47d-arch-245-2026-12-04.log
 # Both lists are DERIVED artifacts: a hand-edited list stops being a check. Any change under
 # launch/ros2/** is not done until this has run and the lists have been regenerated.
+# The generator lives outside the product tree now; the lists it writes stay in it, because
+# runner step 8 reads them. `--names-file <path>` overrides the pinned OM_* list.
 
-python3 -B src/open_mower/launch/tools/env_parity.py check \
-    src/open_mower/launch src/open_mower/launch/ros2
+python3 -B /team/tools/launch/env_parity.py check \
+    src/open_mower/launch src/open_mower/launch/ros2 /team/tools/launch/OM_ENV_NAMES.txt
 # exit 0. proving line:
 # VERDICT: PASS — same name set, 0 renamed, 0 dropped. 14 kind-set difference(s) listed; 0 of them change whether a name is hard-required, and those are the ones to read.
 # transcript: raw/18-gates-tip-bf1a47d-arch-245-2026-12-04.log
+# re-run from the harness area at task-256's tip, native, from the workspace root — same verdict:
+# python3 -B team/tools/launch/env_parity.py check wt-<id>/src/open_mower/launch \
+#     wt-<id>/src/open_mower/launch/ros2 team/tools/launch/OM_ENV_NAMES.txt
+# transcript: team/epic/epic-1-ros2/artifacts/task-256/raw/moved-tools-native-dev-256-2026-12-04.log
 ```
 
-**At this tip the green stub start is `stub_node.py`, not the launcher.** The gate needs a graph in the
-same container (no host networking under the guard), so the stub process and the gate share one
-`docker run`:
+### The stub-graph runs — historical, not runnable at this tip
+
+`stub_node.py` and `stub_graph.launch.py` were deleted by task-256 (`TEAM.md` §5 rule 19: test
+scaffolding whose only job is to stand up a graph does not ship in the product tree). The blocks
+below are kept **as the record of the runs that were taken**, at the trees named beside them; the
+commands in them cannot be copied at this tip because the files they name no longer exist. The
+readiness gate they fed still exists — it is `team/tools/launch/ready_gate.py`, run from the
+harness area against the tree — and its green was always a green **against stubs**.
+
+The gate needs a graph in the same container (no host networking under the guard), so the stub
+process and the gate shared one `docker run`:
 
 ```bash
 python3 -B src/open_mower/launch/tools/stub_node.py --from-manifest \
@@ -265,9 +295,9 @@ python3 -B src/open_mower/launch/tools/ready_gate.py \
 # transcript: raw/20-stub-green-bf1a47d-arch-245-2026-12-04.log
 ```
 
-**The same pairing through the launcher is red at this tip, and the launcher — not the gate — is what is
-wrong.** An earlier version of this page printed that pairing with `# exit 0`. Copied verbatim at this
-tip it exits **1**:
+**The same pairing through the launcher was red at `bf1a47d`, and the launcher — not the gate — was what
+was wrong.** An earlier version of this page printed that pairing with `# exit 0`. Copied verbatim at
+that tip it exits **1**:
 
 ```bash
 ros2 launch src/open_mower/launch/tools/stub_graph.launch.py \
@@ -281,11 +311,11 @@ python3 -B src/open_mower/launch/tools/ready_gate.py \
 # transcript: raw/21-launcher-form-bf1a47d-arch-245-2026-12-04.log
 ```
 
-The reason is in the launcher's own source at this tip: it declares `manifest` with
-`default_value=EXPECTED_NODES.txt` and then hard-codes that same path in its `ExecuteProcess` cmd, so
-the `manifest:=` you pass is **ignored** and the graph it starts is the **union** — which omits `joy`
-while the simulation list requires it. A union-built graph says so itself, and this run printed both
-warnings — in full, because an abbreviated warning is not a quote of anything:
+The reason was in the launcher's own source at that tip: it declared `manifest` with
+`default_value=EXPECTED_NODES.txt` and then hard-coded that same path in its `ExecuteProcess` cmd, so
+the `manifest:=` you passed was **ignored** and the graph it started was the **union** — which omits
+`joy` while the simulation list requires it. A union-built graph says so itself, and this run printed
+both warnings — in full, because an abbreviated warning is not a quote of anything:
 
 ```
 [stub_graph-1] [WARN] [1796365544.691623607] [rcl.logging_rosout]: Publisher already registered for node name: 'mower_comms'. If this is due to multiple nodes with the same name then all logs for the logger named 'mower_comms' will go out over the existing publisher. As soon as any node with that name is destructed it will unregister the publisher, preventing any further logs for that name from being published on the rosout topic.
@@ -297,18 +327,19 @@ lines; they are the only part of these two lines that differs from run to run.
 The launcher was still running when the gate spoke; I killed it and it exited **143**, which is not a
 verdict — the same rule as the product start above.
 
-**The control that makes the green cost something** — the identical gate command, no graph in the
-container:
+**The control that made that green cost something** — the identical gate command, no graph in the
+container (the gate itself still runs, from the harness area; only the stub start is gone):
 
 ```bash
-python3 -B src/open_mower/launch/tools/ready_gate.py \
+python3 -B /team/tools/launch/ready_gate.py \
     --manifest src/open_mower/launch/tools/EXPECTED_NODES.simulation.txt --stubs
 # exit 1:
 # VERDICT: FAIL — 0 of 15 nodes present, 0 publisher expectations met (AGAINST STUBS — test instruments, not product nodes)
 # transcript: raw/22-no-stub-control-bf1a47d-arch-245-2026-12-04.log
 ```
 
-**The gate refuses the committed union manifest at this tip too — by its symptoms, not its label.**
+**The gate refuses the committed union manifest.** At `bf1a47d` it refused it **by its symptoms** —
+the duplicate names — because the committed union file carried no marker line then:
 
 ```bash
 python3 -B src/open_mower/launch/tools/ready_gate.py \
@@ -317,6 +348,17 @@ python3 -B src/open_mower/launch/tools/ready_gate.py \
 # MANIFEST ERROR: these node names appear in more than one row: joy_teleop, mower_comms
 #   refusing to report a verdict — one live node would satisfy every copy.
 # transcript: raw/19-union-refused-bf1a47d-arch-245-2026-12-04.log
+```
+
+At task-256's tip the same instrument, run from the harness, refuses it **by the marker the file
+carries**, which is the mechanism `gate_manifest.py` owns:
+
+```bash
+python3 -B team/tools/launch/ready_gate.py \
+    --manifest wt-<id>/src/open_mower/launch/tools/EXPECTED_NODES.txt
+# exit 2 — refused before the graph was asked anything, naming both gate inputs:
+# MANIFEST ERROR: wt-<id>/src/open_mower/launch/tools/EXPECTED_NODES.txt carries the header `NOT A GATE INPUT` — it is the union of the two mutually exclusive variants, a review aid, not a gate input.
+# transcript: team/epic/epic-1-ros2/artifacts/task-256/raw/moved-tools-native-dev-256-2026-12-04.log
 ```
 
 **Precision an earlier version of this page got wrong.** The union file at this tip is **not**
@@ -440,22 +482,26 @@ the epic has now three times been bitten by an artifact nobody regenerates or co
 - **The start is red, and nothing here makes it green.** A red gate on a known-red tree is honest; a
   page that quietly omits the red is how the next agent mistakes someone else's known failure for their
   own.
-- **The gate's green is a green against stubs.** It proves the gate works and the expected-node list is
-  real. It proves nothing about the product graph, which does not come up yet.
-- **`stub_graph.launch.py` takes `manifest:=` and ignores it at this tip** — at `ros2_dev @ bf1a47d` it
-  declares the argument with `default_value=EXPECTED_NODES.txt` and hard-codes that same path in its
-  `ExecuteProcess` cmd, so every launcher-form stub start builds the union graph whatever you pass
-  (measured above: the 14-of-15 FAIL and both `Publisher already registered` warnings). At
-  `task/209-union-list-not-gate-input @ eee9aad` it requires `manifest:=<variant list>` and refuses the
-  union file, so the stubs and `ready_gate.py` always read the same list. The per-variant lists are the
-  product gate inputs and cannot be satisfied until the product nodes exist.
+- **The readiness gate's green was a green against stubs.** It proved the gate works and the
+  expected-node list is real. It proved nothing about the product graph, which does not come up yet.
+  The stub instruments that produced it no longer ship in the product tree (task-256); the gate is
+  `team/tools/launch/ready_gate.py`.
+- **`stub_graph.launch.py` took `manifest:=` and ignored it at `bf1a47d`** — it declared the argument
+  with `default_value=EXPECTED_NODES.txt` and hard-coded that same path in its `ExecuteProcess` cmd,
+  so every launcher-form stub start built the union graph whatever you passed (measured above: the
+  14-of-15 FAIL and both `Publisher already registered` warnings). At
+  `task/209-union-list-not-gate-input @ eee9aad` it required `manifest:=<variant list>` and refused
+  the union file. Both files were deleted by task-256 as test scaffolding. The per-variant lists are
+  the product gate inputs and cannot be satisfied until the product nodes exist.
 - **`dep_crosscheck.py` cross-checks three statements of the package graph** — the launch tree, the
   manifests' `exec_depend`s, and the pinned node lists. It says nothing about the container image, the
   recipe, or whether a node actually runs.
 - **`env_parity.py` compares name sets and kinds between the two launch trees.** It does not check that
-  any name has a *value*, and it does not run anything.
+  any name has a *value*, and it does not run anything. It lives in `team/tools/launch/` now, with its
+  pinned `OM_ENV_NAMES.txt` beside it.
 - **`expected_nodes.py` derives its list by executing the launch definition**, not by observing a live
-  graph; the `publishes=` column is read from source, not observed.
+  graph; the `publishes=` column is read from source, not observed. It lives in `team/tools/launch/`
+  now; the lists it writes stay in `launch/tools/`.
 
 Verified at e84607731405f71ff57a713f0ee109cc851ac06e on 2026-12-03 · linux/amd64 · image
 `sha256:14ec69b28c4ef3efb9af320af97da0d1dffc7ae7d2c9f19f4971d064dd5c88bc` — that SHA is the tree
@@ -536,7 +582,8 @@ owner's `striga-container/` files and `mower_params/` were read, never written.
 **task-250 addendum (arch-250, architect, 2026-12-04):** six quoted spans on this page, at five
 places, were re-anchored to what the transcripts they name actually print — markdown only, at
 `ros2_dev @ df367c4` (branch `ros2_dev`; the tip read from the forge over anonymous HTTPS
-`git ls-remote --heads` at run time, not taken from any task text). `tools/quote_gate.py` reported
+`git ls-remote --heads` at run time, not taken from any task text). the documentation quote checker (then `tools/quote_gate.py`, retired by task-256 — the pages it
+policed are being rewritten to a form that carries no quoted run output) reported
 all six as fabricated quotes, and in every case the evidence exists and the page was mis-quoting
 it: the simulation-start marker carried a three-space indent the transcript line does not have; a
 sentence about the launch lifetime sat in the position the gate reads as a proving comment; the two
