@@ -19,12 +19,22 @@ Two honesty rules:
   * It never reports a partial graph as a pass: if the graph query itself fails, that is
     exit 1, not an empty list.
 
+A third, added by task-209: **the manifest declares what it is.** A list carrying the header
+line `# NOT A GATE INPUT` — the union of the two mutually exclusive variants, which is a
+review aid — is refused before the graph is asked anything, with the gate inputs named in the
+message. The gate used to catch that file only by its duplicate node names, which is a
+symptom: a union list with the duplicates merged away would still describe a graph that
+cannot exist. `gate_manifest.py` owns the rule, so the gate, the stub graph and the launcher
+all refuse it in the same words.
+
 Exit: 0 all present and all publisher expectations met; 1 otherwise; 2 usage/graph error.
 """
 import argparse
 import subprocess
 import sys
 import time
+
+from gate_manifest import read_manifest, refusal_lines
 
 
 CMD_TIMEOUT = 180.0   # QEMU: `ros2 node list` did not finish inside 60 s with a 26-node graph
@@ -231,13 +241,22 @@ def main():
                          "(negative-control runs; a declaration, not a pass)")
     args = ap.parse_args()
 
-    rows = []
-    for line in open(args.manifest, encoding="utf-8"):
-        if line.startswith("#") or not line.strip():
-            continue
-        parts = line.rstrip("\n").split("\t")
-        if len(parts) >= 5:
-            rows.append(parts)
+    rows, is_doc, err = read_manifest(args.manifest)
+    if err:
+        print("MANIFEST ERROR: %s" % err)
+        return 2
+    if is_doc:
+        # Refused before the graph is asked anything: a manifest that says it cannot be
+        # satisfied is not a question about the robot.
+        print("MANIFEST ERROR: %s carries the header `NOT A GATE INPUT` — it is the union of"
+              " the two mutually exclusive variants, a review aid, not a gate input."
+              % args.manifest)
+        for line in refusal_lines():
+            print(line)
+        print("  No verdict, exit 2. The duplicate-name check below would also refuse this"
+              " file, but it is a symptom: a union with the duplicates merged away still"
+              " describes a graph that cannot exist.")
+        return 2
 
     expected = [(p[0], p[3]) for p in rows]
     must_be_absent = [n for n in args.expect_absent.split(",") if n]
