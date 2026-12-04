@@ -1,6 +1,6 @@
 # open_mower_ros — agent guide
 
-The ROS 2 (ament / colcon) workspace for the Striga mower: **29 packages in the tree, 8 built on this
+The ROS 2 (ament / colcon) workspace for the Striga mower: **29 packages in the tree, 9 built on this
 branch, the rest excluded from the build on purpose.** What the system *is* and how it meets its five
 neighbours: [README.md](README.md). The MQTT topic contract: [MQTT.md](MQTT.md).
 
@@ -38,6 +38,10 @@ docker run --rm --platform linux/amd64 -v "$WS/wt-<id>":/ws <image-ref> \
 # exit 0. proving line, copied from the transcript:
 # BRANCH CHECK PASSED: 8 steps, every one exit 0.
 # transcript: raw/02-branch-check-e4ece25-dev-204-2026-12-03.log
+# re-run by a stranger on 2026-12-04 at 89ed705 (branch task/240-agents-page-refresh, cut from
+# ros2_dev @ d7ca4b7): same line, steps 1-8 each EXIT=0, step 2 `kept (ament -> built by colcon):
+# 9`, step 6 `Summary: 9 packages finished [2min 49s]` — cold, fresh tree, native amd64.
+# transcript: raw/08-branch-check-89ed705-arch-240-2026-12-04.log
 ```
 
 `docker/branch-check.sh` runs 8 steps in order and **the first non-zero step ends the run**, exiting
@@ -53,8 +57,12 @@ green exit code from a step that examined nothing is not a pass — see the same
 cd /ws                                     # the image's shell starts at / — see above
 colcon build --merge-install
 # exit 0. the proving line is colcon's own — quote it, never a hand-timed number:
-# Summary: 8 packages finished [2min 51s]
-# transcript: raw/01-colcon-build-cold-e4ece25-dev-204-2026-12-03.log
+# Summary: 9 packages finished [2min 49s]
+# transcript: raw/08-branch-check-89ed705-arch-240-2026-12-04.log
+# That line is step 6 of the runner block above — the same command, run cold in a fresh tree at
+# 89ed705 (branch task/240-agents-page-refresh, cut from ros2_dev @ d7ca4b7). The 8-package line
+# this page used to quote was colcon's summary at e4ece25 (branch ros2_dev), before the costmap
+# layer port merged at 9f18765 (branch ros2_dev) and made the kept count 9.
 
 colcon test --merge-install --packages-select <pkg>   # NOT the verdict — see the trap below
 colcon test-result --verbose             # the verdict's exit code is THIS one's
@@ -75,8 +83,10 @@ with no tests, or a test step that never ran, is indistinguishable from a passin
 count, not just the code.**
 
 **A duration without its kind of run is not evidence.** The line above is colcon's own summary from a
-**cold** build in a fresh tree, native amd64, at the SHA on the last line of this file. Incremental
-builds of the same tree are several times faster and must never be quoted as the cost of a build.
+**cold** build in a fresh tree, native amd64, at `89ed705` (branch `task/240-agents-page-refresh`,
+cut from `ros2_dev @ d7ca4b7` — forge-confirmed by anonymous-HTTPS `git ls-remote` at run time).
+Incremental builds of the same tree are several times faster and must never be quoted as the cost
+of a build.
 
 **`.gitignore` in this repository predates colcon and does not cover the build.** It ignores `build/`
 and `devel/` — the catkin names — and **not `install/` or `log/`**, which is what `colcon build
@@ -119,4 +129,6 @@ every command above was run against: branch `task/204-agents-wave1`, cut from
 only, so every instrument above is byte-identical at both. · evidence:
 `team/epic/epic-1-ros2/artifacts/task-204/e846077-developer-agents-verify-2026-12-03.md`
 Re-verified cold from page text alone at 1c00501982c0871459d106c60fe6a95d1b8c4b7b on 2026-12-03. **What that pass ran, block by block:** the ignore-generator dry run from [docker/AGENTS.md](docker/AGENTS.md); the five instruments from [tools/AGENTS.md](tools/AGENTS.md); the four gates and the stub start from [src/open_mower/launch/AGENTS.md](src/open_mower/launch/AGENTS.md); and the `cd /ws` lines those pages carry — **15 commands in total, all exit 0**, every proving line those blocks claim present byte-for-byte in one transcript. **This page's own two commands were not in it.** The only line `AGENTS.md` contributed to that pass is its `cd /ws`. The runner line and the `colcon build` / `colcon test` pair were verified **by me, this page's author, at `e846077`** — and by this migration's own rule a command verified only by the person who wrote the sentence about it is not verified, so **the runner line is still waiting for a stranger to re-run it**, and the build pair additionally needs a built workspace that the cold pass did not have. Read no part of this page as covered by the cold pass. **Who ran it: me, this page's author.** The independent pass is QA's — `team/epic/epic-1-ros2/acceptance/task-213/run.md` (session `qa-213`, 2026-12-03) ran the pages' own blocks verbatim at `task/204-agents-wave1 @ e3f4ddb`, in its own scratch copies, and reported 15 non-build command lines all exit 0 and 29 quoted output lines with 0 unmatched. That pass, not mine, is what the non-build claims on these pages rest on: a command verified only by the person who wrote the sentence about it is not verified. Evidence: `team/epic/epic-1-ros2/artifacts/task-212/1c00501-cold-reader-reverify-2026-12-03.md`.
+
+**task-240 addendum (arch-240, architect, 2026-12-04):** the package count above is now **9**, and the build-summary line is my own run. `./docker/branch-check.sh --image <id>` in a fresh container (image id `sha256:14ec69b28c4ef3efb9af320af97da0d1dffc7ae7d2c9f19f4971d064dd5c88bc`, `--platform linux/amd64`, `docker run --rm` + bind mount of my own worktree) at `89ed705` (branch `task/240-agents-page-refresh`, cut from `ros2_dev @ d7ca4b7`, forge-confirmed): `BRANCH CHECK PASSED: 8 steps, every one exit 0.`, steps 1–8 each `EXIT=0`, step 2 `kept (ament -> built by colcon): 9`, step 6 `Summary: 9 packages finished [2min 49s]` — cold, fresh tree, native amd64. Transcript: `team/epic/epic-1-ros2/artifacts/task-240/raw/08-branch-check-89ed705-arch-240-2026-12-04.log`. That is the stranger's re-run the paragraph above says the runner line was waiting for: I did not write this page (its author is dev-204), and it ran at a different tip than the page was verified at — the runner's declared step count is still 8 at `d7ca4b7`. The ninth built package arrived with the costmap layer port merge `9f18765` (branch `ros2_dev`); the old `Summary: 8 packages finished [2min 51s]` line stays true where it was measured (`e4ece25`, branch `ros2_dev`) and has been replaced, not kept unlabelled. **Not re-run by this pass:** the `colcon test` pair — the `Summary: 11 tests` line stays quoted at `e4ece25` and is **not** re-verified at the current tip (the vendored layer packages that carry the ninth built package declare no test hooks in their `CMakeLists.txt` — checked by reading, not by running — so 11 is plausible but unmeasured here); the product-form start; arm64. Build output (`build 213M`, `install 81M`, `log 1.5M`) removed through a root container; `df /` before the run and after cleanup both `97% used, ~3.8 G free`. The SHAs cited in this addendum — `d7ca4b7`, `9f18765`, `e4ece25`, `e846077`, `1c00501`, `e3f4ddb` — are all reachable from `ros2_dev` (`git merge-base --is-ancestor`, 2026-12-04).
 
