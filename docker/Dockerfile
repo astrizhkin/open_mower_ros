@@ -104,8 +104,12 @@ COPY ./docker/openmower_entrypoint.sh /openmower_entrypoint.sh
 RUN chmod +x /openmower_entrypoint.sh
 
 ENTRYPOINT ["/openmower_entrypoint.sh"]
-# The product launch tree (open_mower, mower_logic, mower_comms, ...) is still catkin and is excluded,
-# so this image cannot run the mower. The old CMD was `roslaunch open_mower open_mower.launch`; it is
-# replaced with a ros2 form that fails with "package not found" rather than pretending to start a
-# machine that has no nodes in it. Replace it when open_mower is ported.
-CMD ["ros2", "launch", "open_mower", "open_mower.launch"]
+# `ros2 launch <pkg> <name>` matches the name EXACTLY over the whole share dir, no extension
+# appended (ros2launch/api/api.py get_share_file_path_from_package, quoted in task-236), so the
+# name must be the installed file's exact name: launch/ros2/open_mower.launch.py installs as
+# `open_mower.launch.py`. The bare `open_mower.launch` form reached the ROS 1 XML while task-223
+# still installed it and now fails with FileNotFoundError - measured at ros2_dev @ f175945.
+# Naming the right file makes the start command correct, not the graph green: the hardware
+# variant still dies naming `mower_comms` (not ported), and the entrypoint sources a
+# devel/setup.bash that colcon never produces - that defect is tracked as its own task.
+CMD ["ros2", "launch", "open_mower", "open_mower.launch.py"]
