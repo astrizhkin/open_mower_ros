@@ -7,9 +7,15 @@ Three artifacts state the same fact and, until this file, nothing compared them
   L — the launch tree:   every `Node(package="…")` under `launch/ros2/**`
   E — the manifest:      every `<exec_depend>` in `src/open_mower/package.xml`
   P — the pinned lists:  the package column of `EXPECTED_NODES.hardware.txt` and
-                         `EXPECTED_NODES.simulation.txt` — the gate inputs. The union
-                         file `EXPECTED_NODES.txt` is a review aid of mutually exclusive
-                         variants and is deliberately NOT compared.
+                         `EXPECTED_NODES.simulation.txt` — the gate inputs.
+
+  U — the union file `EXPECTED_NODES.txt` is **not** a fourth statement of the package
+      graph: it is documentation, and its package column holds `|`-joined alternatives, so
+      its packages are never compared. It IS checked two ways (task-209), because a review
+      aid that drifts from the gate inputs is a statement about the tree that has stopped
+      being true: it must carry the header `NOT A GATE INPUT` — so every instrument can
+      refuse it by reading the file rather than remembering its name — and its node-name set
+      must equal the union of the two gate inputs' name sets.
 
 A package launched but not declared is an image that builds green and fails at runtime.
 A package declared but never launched is dead weight that survives review. Both were
@@ -47,6 +53,8 @@ Usage:
 import os
 import re
 import sys
+
+from gate_manifest import read_manifest
 
 DEPEND_RE = re.compile(r"<(exec_depend|depend)>([^<]+)</\1>")
 # `LifecycleNode(` must be scanned too, not just `Node(`. task-181 put nav2's
@@ -167,8 +175,11 @@ def scan_manifest(manifest_path):
 
 
 def scan_pinned_lists(list_paths):
-    """P: the package column (field 2) of the pinned variant lists. Returns (pkgs, rows, per-file)."""
-    pkgs, rows, per_file = set(), 0, []
+    """P: the package column (field 2) and node-name column (field 1) of the gate inputs.
+
+    Returns (pkgs, names, rows, per-file); on a malformed row, (None, err, None, None).
+    """
+    pkgs, names, rows, per_file = set(), set(), 0, []
     for path in list_paths:
         n = 0
         for line in open(path, encoding="utf-8"):
@@ -176,12 +187,13 @@ def scan_pinned_lists(list_paths):
                 continue
             fields = line.rstrip("\n").split("\t")
             if len(fields) < 2:
-                return None, "malformed row (fewer than 2 tab-separated fields) in %s: %r" % (path, line)
+                return None, "malformed row (fewer than 2 tab-separated fields) in %s: %r" % (path, line), None, None
             pkgs.add(fields[1])
+            names.add(fields[0])
             n += 1
         per_file.append((os.path.basename(path), n))
         rows += n
-    return pkgs, rows, per_file
+    return pkgs, names, rows, per_file
 
 
 def main():
@@ -202,9 +214,9 @@ def main():
 
     L, l_files, l_blocks, l_missing = scan_launch_tree(launch_dir)
     E = scan_manifest(manifest)
-    P, p_rows, p_per_file = scan_pinned_lists(lists)
+    P, p_names, p_rows, p_per_file = scan_pinned_lists(lists)
     if P is None:
-        print("CHECKER ERROR: %s" % p_rows)  # p_rows carries the error string
+        print("CHECKER ERROR: %s" % p_names)  # p_names carries the error string
         print("root scanned: %s" % root)
         return 2
 
@@ -217,8 +229,30 @@ def main():
     print("  P pinned lists  %s — %d rows, %d distinct packages"
           % (", ".join("%s (%d)" % (a, b) for a, b in p_per_file), p_rows, len(P)))
 
+    # U — the union file. Not a fourth statement of the package graph (its package column
+    # holds `|`-joined alternatives), but it is checked, because a review aid that drifts
+    # from the gate inputs is a statement about the tree that has stopped being true, and
+    # because its status has to live in the file: every instrument refuses it by reading the
+    # `NOT A GATE INPUT` header rather than by remembering its name (task-209).
+    union_path = os.path.join(tools_dir, "EXPECTED_NODES.txt")
+    u_rows, u_doc, u_err = read_manifest(union_path)
+    if u_err:
+        print("CHECKER ERROR: %s" % u_err)
+        print("root scanned: %s" % root)
+        return 2
+    u_names = {r[0] for r in u_rows}
+    print("  U union file    %s — %d rows, %d distinct names, declares NOT A GATE INPUT: %s"
+          % (union_path, len(u_rows), len(u_names), "yes" if u_doc else "NO"))
+    if not u_doc:
+        print("CHECKER ERROR: %s exists but does not declare itself not-a-gate-input. The gate"
+              " and the stub instruments refuse the union list by reading that header, so an"
+              " unmarked union file is a file they will accept. Regenerate it with"
+              " `expected_nodes.py --union`, or delete it." % union_path)
+        print("root scanned: %s" % root)
+        return 2
+
     # Zero examined is an unrun test wearing a green coat (plan §5.1).
-    zero = [n for n, s in (("L", L), ("E", E), ("P", P)) if not s]
+    zero = [n for n, s in (("L", L), ("E", E), ("P", P), ("U", u_names)) if not s]
     if zero:
         print("CHECKER ERROR: examined zero in %s — refusing to report a result"
               % ", ".join(zero))
@@ -248,11 +282,25 @@ def main():
                 print("  [STALE]       %-8s %-26s allow-list entry explains nothing anymore — "
                       "the asymmetry is gone, remove the entry" % (direction, pkg))
 
+    # The review aid must describe the same node names the gate inputs do. This is not a
+    # package comparison — the union's package column holds `|`-joined alternatives by
+    # design — it is the drift check that keeps `EXPECTED_NODES.txt` worth reading.
+    union_drift = []
+    for name in sorted(u_names - p_names):
+        union_drift.append(("union-names-a-node-no-gate-input-starts", name))
+    for name in sorted(p_names - u_names):
+        union_drift.append(("gate-input-starts-a-node-the-union-omits", name))
+    for direction, name in union_drift:
+        print("  [UNEXPLAINED] %-8s %-26s the review aid and the gate inputs disagree about a"
+              " node name — regenerate the union with `expected_nodes.py --union`"
+              % (direction, name))
+
     print("DEP CROSS-CHECK: examined L=%d E=%d P=%d ; differences %d (explained %d, "
           "unexplained %d, stale allow-list %d)"
           % (len(L), len(E), len(P),
              sum(len(v) for v in diffs.values()), explained, len(unexplained), len(stale)))
-    if unexplained or stale:
+    print("DEP CROSS-CHECK: union file U=%d names ; drift %d" % (len(u_names), len(union_drift)))
+    if unexplained or stale or union_drift:
         print("VERDICT: FAIL — the three statements of the product graph's packages disagree")
         return 1
     print("VERDICT: PASS — every difference between the three statements is explained")
