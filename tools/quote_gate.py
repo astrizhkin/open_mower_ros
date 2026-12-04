@@ -76,7 +76,7 @@ DEFAULT_PAGES = [
 ]
 
 # a citation: any path-like token ending in .log (raw/… or a full team/… path)
-CITE_RE = re.compile(r"[A-Za-z0-9._/-]+\.log")
+CITE_RE = re.compile(r"[A-Za-z0-9._/-]+\.log(?![A-Za-z0-9])")
 # inline span candidates: >= 12 chars, must contain a space. Spans are taken by ALTERNATION
 # (split on backticks, odd segments are inside a span): a length-limited regex pairs the
 # closing tick of a short span with the opening tick of the next and captures the prose
