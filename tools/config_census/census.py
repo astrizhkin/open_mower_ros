@@ -344,11 +344,80 @@ def print_table(rows, totals):
           "and the per-file name set.")
 
 
+def plain_reads_measured():
+    """The navigation-layer plain-read block of the artifact, DERIVED (task-230).
+
+    Before task-230 this block was hand-typed: census.py restated `17 + 10 = 27` and
+    `22` as literals, so regeneration reproduced the literals forever and the artifact
+    could contradict the instrument that prints the same figures - on
+    task/193-costmap-layer-port the instrument prints `17 + 6 = 23` while the artifact
+    kept saying 27. A restated number the generator never computes is a fabrication
+    the artifact-vs-generator gate cannot see: both sides agree on the wrong literal.
+    That gate catches staleness, not fabrication - see the README.
+
+    Now every figure in the block is computed from the single sources of truth:
+      * cfg_half                - fixture.py's pinned name sets, summed over the
+                                  packages plain_reads.py declares in TARGETS;
+      * plain_read_half         - plain_reads.py's EXPECTED_TOTAL pin;
+      * slots                   - the sum of the two;
+      * unique_plain_read_names - plain_reads.py's own scan of the two onInitialize()
+                                  bodies (the pins hold per-file counts, not names).
+    The pins are asserted against the tree by `plain_reads.py --expect` (exit 1 when
+    the tree disagrees), so this block matches that instrument's printed figures
+    exactly when that instrument is green. What NEITHER this generator nor the
+    artifact gate can certify is that the pins are true of the tree - that is
+    plain_reads.py's job, and it is a step of the runner.
+
+    The import is lazy on purpose: plain_reads imports census at module level, so a
+    top-level import here would be circular.
+    """
+    import plain_reads  # noqa: E402  lazy: plain_reads imports census (circular at import)
+    cfg_files = [f for f in plain_reads.cfg_scope()
+                 if fixture.state(f) != fixture.ABSENT]
+    cfg_half = sum(len(fixture.names(f)) for f in cfg_files)
+    plain_half = plain_reads.EXPECTED_TOTAL
+    slots = cfg_half + plain_half
+    data = plain_reads.scan()
+    unique = sorted({r["name"] for d in data.values() for r in d["reads"]})
+    both = sorted(set.intersection(
+        *[{r["name"] for r in data[t]["reads"]} for t in plain_reads.TARGETS]))
+    cfg_names = set()
+    for f in cfg_files:
+        cfg_names |= set(fixture.names(f))
+    distinct_names = len(cfg_names | set(unique))
+    return {
+        "navigation_layers_per_layer_slots": slots,
+        "cfg_half": cfg_half,
+        "plain_read_half": plain_half,
+        "unique_plain_read_names": len(unique),
+        "command": "python3 tools/config_census/plain_reads.py --expect",
+        "provenance": (
+            "DERIVED at generation time, not hand-typed (task-230): cfg_half is "
+            "fixture.py's pinned name sets summed over the two layer packages, "
+            "plain_read_half is plain_reads.py's EXPECTED_TOTAL pin, and "
+            "unique_plain_read_names plus the both-layers list come from "
+            "plain_reads.py's own scan of the two onInitialize() bodies. "
+            "%d counts PER-LAYER SLOTS, not unique names: %s are read by both "
+            "layers, so the unique-name figure across the two packages is %d, not "
+            "%d. Quoting %d as a count of distinct parameters would be wrong. The "
+            "pins are asserted against the tree by `plain_reads.py --expect` "
+            "(exit 1 when the tree disagrees), so this block matches that "
+            "instrument's printed figures exactly when that instrument is green; "
+            "neither this generator nor the artifact gate can certify the pins "
+            "themselves."
+            % (slots, ", ".join(both), distinct_names, slots, slots)),
+        "added_by": "task-105, 2026-12-02; re-pointed at fixture.py by task-155; "
+                    "derived from the pins by task-230 (was a hand-typed literal "
+                    "that regeneration reproduced forever)",
+    }
+
+
 def build_fixture(parsed, totals):
     """The generated artifact's content, built once so `--json` and the staleness
     check in `--expect` cannot drift from each other (task-227).
     """
     params = [p for f in sorted(parsed) for p in parsed[f]]
+    pr = plain_reads_measured()
     fixture_out = {
         "kind": "dynamic_reconfigure parameter census (two pins: name sets + state)",
         "tier": "contract",
@@ -385,12 +454,14 @@ def build_fixture(parsed, totals):
             "statement": "This is a FLOOR, not a count of the configuration surface. "
                          "It pins the dynamic_reconfigure surface only, and it pins "
                          "it as name sets + state, not as a total.",
-            "undercounted": "packages that mix a reconfigure server with plain nh.param "
-                            "reads are undercounted. For the two navigation layers this is "
-                            "MEASURED, not asserted: 17 (.cfg) + 10 (plain nh.param reads) "
-                            "= 27 per-layer parameter slots, produced by "
-                            "`python3 tools/config_census/plain_reads.py --expect`. See "
-                            "plain_reads.py for what that pattern would miss.",
+            "undercounted": ("packages that mix a reconfigure server with plain nh.param "
+                             "reads are undercounted. For the two navigation layers this is "
+                             "MEASURED, not asserted: %d (.cfg) + %d (plain nh.param reads) "
+                             "= %d per-layer parameter slots, produced by "
+                             "`python3 tools/config_census/plain_reads.py --expect`. See "
+                             "plain_reads.py for what that pattern would miss."
+                             % (pr["cfg_half"], pr["plain_read_half"],
+                                pr["navigation_layers_per_layer_slots"])),
             "invisible": "packages with no .cfg at all are not represented here",
             "invisible_packages": NO_CFG_PACKAGES,
             "no_spawner": "no dynamic_reconfigure spawner exists anywhere in the launch "
@@ -414,22 +485,7 @@ def build_fixture(parsed, totals):
                           "False); a fourth is commented out at "
                           "mower_simulation/launch/_mower_simulation.launch:12.",
         },
-        "plain_reads_measured": {
-            "navigation_layers_per_layer_slots": 27,
-            "cfg_half": 17,
-            "plain_read_half": 10,
-            "unique_plain_read_names": 6,
-            "command": "python3 tools/config_census/plain_reads.py --expect",
-            "provenance": "MEASURED, not asserted. Pinned by hand-reading both "
-                          "onInitialize() bodies end to end, then machine-checked. "
-                          "27 counts PER-LAYER SLOTS, not unique names: ns, topics, "
-                          "debug_publisher and transform_tolerance_ are read by both "
-                          "layers, so the unique-name figure across the two packages is "
-                          "22, not 27. Quoting 27 as a count of distinct parameters "
-                          "would be wrong. The .cfg half is read from fixture.py, the "
-                          "same pin census.py checks - it is not a second copy.",
-            "added_by": "task-105, 2026-12-02; re-pointed at fixture.py by task-155",
-        },
+        "plain_reads_measured": pr,
         "classification_column": {
             "writer_reader_both": None,
             "note": "LEFT EMPTY ON PURPOSE. This column is filled by task-35 when the "
