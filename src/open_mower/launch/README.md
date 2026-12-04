@@ -234,9 +234,15 @@ and not fixed here: `params/costmap_common_params.yaml`, `params/local_costmap_p
 `src/mower_simulation/CMakeLists.txt` installs its own ROS 1 `launch/_mower_simulation.launch` from a
 package this branch does build.
 
-**Status of the numbers above:** the counts are a reading of the install rule applied to the source tree,
-not an install run — the build lock was held when this changed. The install listing and
-`docker/branch-check.sh` on the changed branch are still owed; see [`AGENTS.md`](AGENTS.md).
+**Status of the numbers above:** the 51 was a reading of the rule; the 27 has been measured. A
+`colcon build --merge-install` on `task/223-ros1-launch-install @ 653e66c` installed **27** files under
+`share/open_mower/launch/` and **no `*.launch` from this package**, and the branch-verification runner on
+that branch printed `BRANCH CHECK PASSED: 8 steps, every one exit 0.` with step 6
+`Summary: 9 packages finished [2min 33s]`. The probe forms, the two that mislead, and the transcripts are in
+[`AGENTS.md`](AGENTS.md). One correction that only a run could make: the install-wide
+`find install -name '*.launch'` is not this package's probe — it still returns
+`install/share/mower_simulation/launch/_mower_simulation.launch`, the second package's ROS 1 file, which is
+a separate task.
 
 ### What still has to change in the port
 
