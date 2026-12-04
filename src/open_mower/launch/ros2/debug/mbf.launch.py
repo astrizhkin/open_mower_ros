@@ -15,7 +15,8 @@ from om_env import LAUNCH_DIR
 
 
 def generate_launch_description():
-    relative = om_env.required("OM_USE_RELATIVE_POSITION")
+    # A switch read as text, as roslaunch's if=/unless= tested it — see the table in om_env.py.
+    relative = om_env.truthy(om_env.required("OM_USE_RELATIVE_POSITION"))
     params = [{"mode": "relative" if relative else "absolute",
                "map_filename": "my-apr2025-edit1.geojson"}]
     if not relative:
