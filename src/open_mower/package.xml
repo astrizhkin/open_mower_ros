@@ -44,6 +44,14 @@
   <exec_depend>nav2_controller</exec_depend>
   <exec_depend>nav2_planner</exec_depend>
   <exec_depend>nav2_costmap_2d</exec_depend>
+  <!-- ros2_control's controller_manager: the hardware graph starts its `spawner`
+       executable as `controller_spawner` when include/_comms.launch.py selects the
+       ESC include by OM_DRIVE_ESC_TYPE (striga.env:92 ships odrive_can4x4). task-260
+       added this after the node lists were pinned from the shipped environment —
+       before that, no pinned list named the package, so nothing in CI asked for it.
+       It is an external (distro) package, not an in-tree one; the apt package behind
+       it also has to be declared in the image recipe (devops, task-258). -->
+  <exec_depend>controller_manager</exec_depend>
   <exec_depend>slic3r_coverage_planner</exec_depend>
   <exec_depend>robot_state_publisher</exec_depend>
   <exec_depend>twist_mux</exec_depend>
