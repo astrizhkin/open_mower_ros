@@ -65,8 +65,8 @@ colcon build --merge-install
 
 colcon test --merge-install --packages-select <pkg>   # NOT the verdict — see the trap below
 colcon test-result --verbose             # the verdict's exit code is THIS one's
-# exit 0. proving line — read the count:
-# Summary: 11 tests, 0 errors, 0 failures, 0 skipped
+# exit 0. proving line — read the count, and do not copy it out of a previous run either:
+# Summary: <n> tests, 0 errors, 0 failures, 0 skipped
 ```
 
 **The trap, stated next to the command:** `colcon test` exits **0** even when a package reports test
