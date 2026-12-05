@@ -1,0 +1,37 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>slic3r_wrapper</name>
+  <version>1.3.0</version>
+  <description>
+    ament_cmake build wrapper around the vendored Slic3r fork checked out at
+    src/lib/Slic3r (git submodule, pinned at 48ab075c). It builds libslic3r and the
+    geometry libraries that fork bundles with it — its own Clipper 6.4.2, admesh, BSpline,
+    expat, polypartition, poly2tri, ZipArchive, miniz — and exports them as the CMake
+    package slic3r_wrapper so a consumer can find_package() it and link
+    slic3r_wrapper::slic3r_wrapper. The Slic3r application and its GUI are not built.
+  </description>
+  <maintainer email="astrizhkin@biarum.com">Andrey Strizhkin</maintainer>
+  <author email="astrizhkin@biarum.com">Andrey Strizhkin</author>
+
+  <!-- The licence of what this package BUILDS, stated once and not editorialised. The
+       vendored Slic3r fork is AGPL-3.0 (src/lib/Slic3r/LICENSE) and was already vendored
+       on the ROS 1 line; this package restores that build, it does not change the
+       licence position. See README.md in this directory. -->
+  <license>AGPL-3.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <!-- libslic3r calls boost::filesystem (IO.cpp, Model.cpp, Print.cpp, IO/AMF.cpp) and
+       boost::thread. The dev image carries libboost-system-dev and libboost-thread-dev
+       but NOT libboost-filesystem-dev, so it is declared here rather than assumed.
+       The rosdep key resolves to the apt package of the same name (measured:
+       `rosdep resolve libboost-filesystem-dev` -> apt libboost-filesystem-dev). -->
+  <build_depend>libboost-filesystem-dev</build_depend>
+  <build_depend>libboost-system-dev</build_depend>
+  <build_depend>libboost-thread-dev</build_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

@@ -5,18 +5,20 @@ hands over a polygon plus holes and gets back a list of poses. Everything downst
 the ExePath goals, [`ftc_local_planner`](../ftc_local_planner/README.md) — consumes what this node returns, so
 the shape of that answer is a contract even though it is implemented in 832 lines of one file.
 
-Two packages are documented here, because the second exists only to serve the first:
+Three packages are documented here, because the other two exist only to serve the first:
 
 | | |
 |---|---|
 | `src/lib/slic3r_coverage_planner/` | the ROS node: one service, one message, one service type, ~850 lines of our code |
-| `src/lib/Slic3r/` | **a git submodule**, not a vendored directory — the catkin wrapper around `libslic3r`, package name `slic3r_wrapper` |
+| `src/lib/slic3r_wrapper/` | the **ament_cmake build wrapper** this branch builds: compiles `libslic3r` and the geometry libraries the fork bundles, and exports the CMake package `slic3r_wrapper` with the target `slic3r_wrapper::slic3r_wrapper`. Its own page: [`../slic3r_wrapper/README.md`](../slic3r_wrapper/README.md) |
+| `src/lib/Slic3r/` | **a git submodule**, not a vendored directory — the fork itself, plus the **catkin** wrapper the fork carries (package name `slic3r_wrapper`), which this branch does not build |
 
 > **The submodule is not a folder in this repo.** `git ls-files -s src/lib/Slic3r` returns mode `160000`
 > (a gitlink) pinned at `48ab075c`, and [`.gitmodules`](../../../.gitmodules) points it at
 > `https://github.com/astrizhkin/Slic3r` — our fork of `slic3r/Slic3r`. So there is no page to write *inside*
 > `src/lib/Slic3r/` from this repository: a file there belongs to the fork, and the parent would have to move
-> the gitlink. Everything the wrapper needs to have written down is written down here instead.
+> the gitlink. What this repository can write down is the page for the package that **builds** it —
+> [`../slic3r_wrapper/README.md`](../slic3r_wrapper/README.md) — and the dependency facts restated below.
 
 ## The seam: a service, not an action
 
@@ -88,15 +90,28 @@ start of an outline path to help the approach
 | | |
 |---|---|
 | subscribes | **nothing** |
-| publishes | `slic3r_coverage_planner/path_marker_array` — `visualization_msgs/MarkerArray`, **latched**, and only when `visualize_plan` ([`:823-826`](src/coverage_planner.cpp#L823)); the first marker is a `DELETEALL` ([`:796-804`](src/coverage_planner.cpp#L796)) |
-| service | `slic3r_coverage_planner/plan_path` ([`:828`](src/coverage_planner.cpp#L828)) |
-| parameters | **one**: `visualize_plan`, private, default **`true`** ([`:821`](src/coverage_planner.cpp#L821)) |
+| publishes | `slic3r_coverage_planner/path_marker_array` — `visualization_msgs/msg/MarkerArray`, published with a **`transient_local` QoS profile** (the ROS 2 equivalent of ROS 1's latched advertise, `rclcpp::QoS(100).transient_local()` in `main`), and only when `visualize_plan`; the first marker is a `DELETEALL` |
+| service | `slic3r_coverage_planner/plan_path` — created in `main` with the name spelled into it, so the fully-qualified name is unchanged from the ROS 1 line |
+| parameters | **one**: `visualize_plan`, default **`true`**, declared on the node (`declare_parameter` in `main`). ROS 1 read it through a private `NodeHandle`; ROS 2 has no private namespace, so it is now `/slic3r_coverage_planner/visualize_plan` |
 | `dynamic_reconfigure` | none — this is a plain node, not a plugin, and not configurable at runtime |
-| hard-coded | frame `map` ([`:677`](src/coverage_planner.cpp#L677)), `header.seq = 0` ([`:678`](src/coverage_planner.cpp#L678)), marker namespace `mower_map_service_lines` ([`:152`](src/coverage_planner.cpp#L152)) |
+| hard-coded | frame `map` (in `planPath` and throughout `createMarkers`), marker namespace `mower_map_service_lines`. **`header.seq` is gone**: `std_msgs/msg/Header` has no `seq` field in ROS 2, so the ROS 1 assignment was deleted rather than replaced |
 
 Launched in the product at [`open_mower.launch:83`](../../open_mower/launch/open_mower.launch#L83) and in the
 simulation at [`sim_mower_logic.launch:17`](../../open_mower/launch/sim_mower_logic.launch#L17) (there
-`required="true"`, so a planner that dies takes the sim down).
+`required="true"`, so a planner that dies takes the sim down). **Both of those are ROS 1-line launch files,
+kept in the tree as a porting reference**; on this branch the node is started as
+`ros2 run slic3r_coverage_planner slic3r_coverage_planner`, and the ROS 2 launch tree does not yet reference
+it.
+
+To run it by itself, in a workspace that built this package:
+
+```bash
+colcon build --merge-install --packages-up-to slic3r_coverage_planner
+ros2 run slic3r_coverage_planner slic3r_coverage_planner &
+ros2 service list | grep plan_path
+# proving line — the service name is unchanged from the ROS 1 line:
+# /slic3r_coverage_planner/plan_path
+```
 
 ## What the planner does — the behaviour a replacement must reproduce
 
@@ -147,7 +162,9 @@ generates 3D-print toolpaths, pointed at a lawn.
 
 - **It is a fork, pinned by commit.** Submodule at `48ab075c` ("wrap as catkin package"), remote
   `https://github.com/astrizhkin/Slic3r`, upstream `slic3r/Slic3r`. The checkout is a **detached HEAD**, so a
-  reproducible build depends on that commit still existing on the fork.
+  reproducible build depends on that commit still existing on the fork. It does: the fork's `master` is at
+  `48ab075c` and the repository is public, so `git submodule update --init` works over anonymous HTTPS with
+  no credential — measured, not assumed.
 - **It is old.** `slic3r_wrapper` declares version **1.3.0** ([`../Slic3r/package.xml`](../Slic3r/package.xml))
   — the 2016-era Slic3r line, whose geometry engine we depend on.
 - **It is AGPL-3.0**, and so is the planner: `package.xml:7` of this package says `AGPLv3` and
@@ -157,24 +174,31 @@ generates 3D-print toolpaths, pointed at a lawn.
   a migration task.
 - **The build cost is real.** `xs/src` holds **278 tracked files and 102,472 lines** of C/C++, of which 35,545
   are `libslic3r` proper; the rest is bundled geometry — `clipper`, `expat`, `poly2tri`, `polypartition`,
-  `admesh`, `BSpline`, `miniz`, `ZipArchive`, `exprtk`, plus `boost/nowide` headers. The wrapper builds **nine
-  static libraries** (`SLIC3R_STATIC ON` at [`../Slic3r/src/CMakeLists.txt:7`](../Slic3r/src/CMakeLists.txt#L7);
-  the library list at [`../Slic3r/CMakeLists.txt:16-25`](../Slic3r/CMakeLists.txt#L16)), and the header install
-  is admittedly crude — it copies `xs/src/` wholesale to `${CATKIN_PACKAGE_INCLUDE_DESTINATION}/..`
-  ([`../Slic3r/CMakeLists.txt:43-56`](../Slic3r/CMakeLists.txt#L43)); the wrapper's own two-line README says
-  *"Install phase for headers looks dirty"*.
-- **A clean build needs the network.** Every build path runs `git submodule update --init --recursive`
-  ([`docker/Dockerfile:29`](../../../docker/Dockerfile#L29), and the same in `Dockerfile.incremental:11`,
-  `Dockerfile.proxy:39`, `Dockerfile.omdebug:33`). Without it, `slic3r_wrapper` is an empty directory and the
-  workspace cannot configure.
-- **The version string comes from git.** The wrapper's build runs `git rev-parse --short HEAD`
-  ([`../Slic3r/src/CMakeLists.txt:55`](../Slic3r/src/CMakeLists.txt#L55)), so building from a tarball or a
-  git-less checkout silently changes it.
-- **This package's own build** links `${catkin_LIBRARIES} ${Boost_LIBRARIES}`
-  ([`CMakeLists.txt:217`](CMakeLists.txt#L217)) — the nine static libraries arrive transitively through
-  `slic3r_wrapper`'s `catkin_package(LIBRARIES …)` — and `find_package(Boost REQUIRED COMPONENTS system
-  thread)` at [`:23`](CMakeLists.txt#L23). The `-std=c++11` line is commented out at
-  [`:6`](CMakeLists.txt#L6), one of the packages with no declared standard.
+  `admesh`, `BSpline`, `miniz`, `ZipArchive`, `exprtk`, plus `boost/nowide` headers. The build produces **nine
+  static libraries** (`SLIC3R_STATIC ON` in the fork's `src/CMakeLists.txt`), and the header install is
+  admittedly crude — it copies `xs/src/` wholesale, which is what the fork's own catkin wrapper did and what
+  [`slic3r_wrapper/CMakeLists.txt`](../slic3r_wrapper/CMakeLists.txt) still does, into
+  `include/slic3r_wrapper/`; the fork's own two-line README says *"Install phase for headers looks dirty"*.
+  The library compiles against the dev image's g++ 13 / CMake 3.28 **without touching the fork**. The fork's
+  **application** does not: `src/slic3r.cpp` uses `std::ifstream` without including `<fstream>`, and that is
+  reported rather than patched — the wrapper adds the fork's subdirectory `EXCLUDE_FROM_ALL`, so the
+  application is never compiled here.
+- **A clean build needs the network.** A build of this package requires
+  `git submodule update --init src/lib/Slic3r`; without it the submodule directory is empty and
+  `slic3r_wrapper` refuses to configure with a message naming that remedy. **On this branch the image recipe
+  does not yet do the submodule step for Slic3r** — the stage that built the planner was commented out during
+  the conversion — so the recipe change is DevOps work, and until it lands the planner builds in a workspace
+  that initialised its submodules, not in the shipped image.
+- **The version string comes from git.** The fork's build runs `git rev-parse --short HEAD`, so building from a
+  tarball or a git-less checkout silently changes it.
+- **This package's own build** is `ament_cmake`: `find_package(slic3r_wrapper REQUIRED)` and
+  `target_link_libraries(coverage_planner_node … slic3r_wrapper::slic3r_wrapper Boost::system Boost::thread)`.
+  The nine static libraries arrive transitively through that target, and `find_package(Boost REQUIRED
+  COMPONENTS system thread)` is declared explicitly because ROS 2 does not hand boost over through `rclcpp`
+  either. The CMake **target** is `coverage_planner_node`, not the project name —
+  `rosidl_generate_interfaces()` already owns a target called `slic3r_coverage_planner` — but its
+  `OUTPUT_NAME` is the project name, so the installed executable is still
+  `lib/slic3r_coverage_planner/slic3r_coverage_planner`.
 
 ### The fact that changes the migration decision
 
