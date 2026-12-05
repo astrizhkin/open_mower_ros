@@ -186,7 +186,7 @@ RUN apt-get update && \
       done ; \
     fi ; \
     sed --expression '1d' /rosdep-sim.txt | sort | tr -d '\n' | sed --expression 's/  apt-get install//g' > /apt-install_list ; \
-    if [ ! -s /apt-install_list ]; then echo "FATAL: the resolved apt closure of the kept packages is empty. Every kept package declares system dependencies, so an empty list means the kept set was not seen - and apt-get install with no arguments exits 0, which would hide it."; exit 1; fi ; \
+    if [ ! -s /apt-install_list ]; then echo "FATAL: the resolved apt closure of the kept packages is empty. This guard is a HEURISTIC, not a diagnosis: an empty list is also what a correct kept set produces when every system dependency it declares is already installed in the base image, so read the kept list printed above before reading this as a missing-declaration fault. It is here because apt-get install with no arguments exits 0, which would turn a kept set nobody saw into a silent no-op."; exit 1; fi ; \
     rm -rf /var/lib/apt/lists/*
 
 
