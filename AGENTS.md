@@ -43,7 +43,8 @@ docker run --rm --platform linux/amd64 -v "$WS/wt-<id>":/ws \
 
 The runner's steps, in order: manifests, the ignore-marker dry run, the config census pair, the dev
 recipe-vs-image check, the **production recipes vs configure-time source paths** check, the
-vendored-Slic3r submodule precondition, the build, package state, the dependency cross-check, the
+gitlink preconditions (every submodule the tree declares: populated, and marked if its own manifest
+is catkin), the build, package state, the dependency cross-check, the
 deployed-params wrap freshness check. **The first non-zero step ends the run**,
 exiting with that step's own code, so `1` (the answer is no) stays distinguishable from `2` (could
 not ask). **It runs no tests.** The last step is the runner's only host dependency: it reads the
@@ -53,24 +54,30 @@ that step exits **2 — could not ask — and stops the run**
 deployed side. If you add a checker, add it to the runner: a check nobody runs is not a gate.
 **Read the counts, not just the code:** a green exit from a step that examined nothing is not a pass.
 
-**The submodule rule, one sentence: the vendored Slic3r fork has to be populated before the runner
-can answer anything about the build, and the runner says so instead of working around it.** Run
-`git submodule update --init src/lib/Slic3r` first. With the submodule empty the runner's submodule
-step exits **2 — could not ask** and prints that exact command, rather than skipping: a step that
-quietly passes where its subject is absent is not a gate, and the answer must not depend on
-incidental tree state. With the submodule populated the same step creates
-`src/lib/Slic3r/COLCON_IGNORE` — the fork carries its own catkin manifest whose `<name>` is
-`slic3r_wrapper`, the same package name as `src/lib/slic3r_wrapper`, and without the marker colcon
-dies with `Duplicate package names not supported` before a single package is built. That marker
-**cannot be committed**: a file inside a submodule belongs to the fork. `./docker/gen-colcon-ignore.sh
---apply` must not be pointed at it either — that writes into a submodule and reports the
-superproject as modified; the runner creates the marker itself.
+**The submodule rule, one sentence: every gitlink this tree declares has to be populated before the
+runner can answer anything about the build, and the runner says so instead of working around it.**
+Run `git submodule update --init <path>` for each path the step names. With one empty the step exits
+**2 — could not ask** and prints that exact command, rather than skipping: a step that quietly passes
+where its subject is absent is not a gate, and the answer must not depend on incidental tree state.
+With each one populated the same step creates a `COLCON_IGNORE` **inside** every submodule whose own
+manifest is catkin, printing one line per gitlink and then a count line
+(`== gitlink preconditions: <n> examined, <n> marked …, <n> not marked`). It covers every gitlink, not
+one named path, because the two ways a fetched submodule stops the build are different and both are
+live on this branch: the Slic3r fork's manifest declares the same package name as
+`src/lib/slic3r_wrapper`, so colcon dies with `Duplicate package names not supported`; the
+`ntrip_client` submodule's manifest is catkin, so colcon configures it and dies at
+`find_package(catkin)`. A gitlink whose manifest is **not** catkin is printed and left unmarked —
+whether such a submodule should be built is a decision, and the printed line is where a reader sees
+that nobody made one. Those markers **cannot be committed**: a file inside a submodule belongs to the
+fork. `./docker/gen-colcon-ignore.sh --apply` must not be pointed at them either — that writes into a
+submodule and reports the superproject as modified; the runner creates them itself, and the production
+recipes create their own in the stage that fetches.
 
 **What the clean-tree stamp reads in a populated tree:** once the runner has run, `git status
---porcelain` shows exactly one source-level dirty line, ` M src/lib/Slic3r`, and that line *is* the
-marker. `git checkout -- src/lib/Slic3r` does not remove it and the next runner run puts it back, so
-take the stamp either before the runner or expecting that one line. Build output is a separate
-matter — see the `.gitignore` note under Build and test.
+--porcelain` shows one source-level dirty line per marked submodule, ` M src/lib/<submodule>`, and
+those lines *are* the markers. `git checkout -- src/lib/<submodule>` does not remove one and the next
+runner run puts it back, so take the stamp either before the runner or expecting those lines. Build
+output is a separate matter — see the `.gitignore` note under Build and test.
 
 ## Build and test
 

@@ -76,14 +76,27 @@ python3 -B tools/recipe_source_delete_check.py
 # exit 1 = the answer is no, and every failure line names the recipe FILE, the LINE and the PATH:
 # FAIL R1 docker/Dockerfile.proxy:108 — deletes the source path 'src/lib/Slic3r' (/opt/open_mower_ros/src/lib/Slic3r) while no stage copies it and builds it into an install prefix the main build copies in; the packages that need it at configure time are slic3r_wrapper
 # FAIL R2 docker/Dockerfile.proxy:108 — deletes the source path 'src/lib/Slic3r' (...) while the main build still builds package 'slic3r_wrapper', which resolves that path in src/lib/slic3r_wrapper/CMakeLists.txt:43 (a relative hop into it); exclude it from the main build (--packages-ignore slic3r_wrapper) or stop deleting the path
-# FAIL R3 docker/Dockerfile:87 — the main build sees the submodule 'src/lib/Slic3r' populated and unignored; it declares the package name 'slic3r_wrapper' (src/lib/Slic3r/package.xml), which this repository also declares at 'slic3r_wrapper', so colcon dies with 'Duplicate package names not supported' before building anything — delete the tree after the layer that needs it is built, or create src/lib/Slic3r/COLCON_IGNORE at build time
+# FAIL R3 docker/Dockerfile:87 — the main build sees the submodule 'src/lib/Slic3r' populated and unignored; its own manifest declares the catkin build system (src/lib/Slic3r/package.xml), which this recipe does not build at all, so colcon configures it and the build dies at find_package(catkin); it declares the package name 'slic3r_wrapper' (src/lib/Slic3r/package.xml), which this repository also declares at 'slic3r_wrapper', so colcon dies with 'Duplicate package names not supported' before building anything — delete the tree after the stage that needs it is built, or create src/lib/Slic3r/COLCON_IGNORE at build time
 # exit 2 = CANNOT ASK: a named recipe is unreadable, or the tree declares no gitlink so the question has no subject.
-# R3 answers only where the submodule was FETCHED: in an unfetched tree the instrument prints
-# `NOT EXAMINED` for that path and counts it, because the package name the fork declares is
-# unreadable there. A green with `not examined:` lines is a green that did not look — fetch
-# `git submodule update --init src/lib/Slic3r` and re-run. Verified at `dbad7750b249` (2026-12-05):
-# red on the shipped tip recipes (R1+R2 at `Dockerfile.proxy:108`, R3 at `Dockerfile:87`), green
-# with nothing unexamined on the fixed recipes, and red again on three planted inconsistencies.
+# R3 has TWO failure modes, and knowing only one of them is a gap: a fetched submodule whose own
+# manifest is catkin stops the build at `find_package(catkin)` even when no package of this
+# repository shares its name, and the duplicate-name case stops it before anything is configured.
+# Both are live on this branch, on different submodules.
+# A build-time marker counts wherever the main build inherits it: created in the main stage, or in the
+# stage the main stage copies its whole workspace from. Marking in the fetch stage is what makes the
+# fetched tree buildable for every later stage, so a check that looked only at the main stage would
+# report a false red against a recipe that fixed the defect one stage earlier.
+# R3 answers only where a submodule was FETCHED: in an unfetched tree the instrument prints
+# `NOT EXAMINED` for that path and counts it, because the manifest it carries is unreadable there. A
+# green with `not examined:` lines is a green that did not look — fetch every submodule the runner
+# names, then re-run.
+# Verified 2026-12-05 at the integration tip with both submodules fetched: red on the recipes as
+# merged — 5 findings across the two production recipes, including R3 on the catkin submodule an
+# earlier version of this check passed over — green with nothing unexamined on the fixed recipes, and
+# red on four of five planted inconsistencies. The fifth plant is green because a fetch-stage marker
+# makes it a correct recipe; that is recorded with its reason in the transcripts, because a negative
+# control that stops being negative when the recipe around it changes is how a gate quietly stops
+# guarding.
 # Transcripts: `team/epic/epic-1-ros2/artifacts/task-276/raw/`.
 ```
 
