@@ -66,7 +66,8 @@ mode, which is what the runner uses. At the SHA below it reported, verbatim:
 
 transcript: `raw/03-gates-e4ece25-dev-204-2026-12-03.log` — the same line is in the runner's own step
 5, `raw/02-branch-check-e4ece25-dev-204-2026-12-03.log`. **That line belongs to the 14-package recipe
-and the image built from it**; the recipe grew, and the same instrument at the footer SHA reports:
+and the image built from it**; the recipe grew, and the same instrument at the footer image
+(`fafec8ff5400`, measured 2026-12-04 — kept as history, not the current line) reported:
 
 ```
    ASSERTED  every declared package is installed in the image: 26 of 26 found, 0 missing
@@ -77,11 +78,27 @@ transcript: `team/epic/epic-1-ros2/artifacts/task-258/raw/recipe-check-AFTER-sel
 (exit 0), with the same numbers from the host side in
 `…/recipe-check-AFTER-host-mode-new-image-devops-2026-12-04.log`.
 
+The recipe grew again — it now declares `ros-jazzy-controller-manager` — and the same instrument, in
+its own container's mode, at `ros2_dev @ 5144bc579b27` in image
+`sha256:adfb93c00231fb256b8cda39b67053305add89a7615afc544d01cd376e842606` reported (measured
+2026-12-05):
+
+```
+   ASSERTED  every declared package is installed in the image: 27 of 27 found, 0 missing
+   counts — recipe: 27 declared | image: 1088 installed | missing: 0 | undeclared: 1061
+```
+
+transcript: `team/epic/epic-1-ros2/artifacts/task-267/raw/01-before-instrument-runs-267-dev-2026-12-05.log`
+(exit 0; installed-set fingerprint `sha256:2f94336362615d5bafe89d5227a45a31ab3709268b81855a83cc9ff8e0ed5811`).
+**Each block above names the recipe size and the image it was measured against — quote the block whose
+tree and image match yours, never a bare count.**
+
 **What that check cannot see, stated where the check is quoted:** it asserts **declared ⊆ installed**.
 A package the launch graph needs that no recipe line declares is invisible to it by construction, and
-the reverse direction (1020 of 1046 installed but undeclared here — the base image plus apt's closure)
-is reported, never asserted. So a green step 5 is not a statement that the image can start the graph;
-the graph-side check is `dep_crosscheck`, which reads manifests and launch trees, not the image.
+the reverse direction (the `undeclared:` count printed beside each block above — the base image plus
+apt's closure) is reported, never asserted. So a green step 5 is not a statement that the image can
+start the graph; the graph-side check is `dep_crosscheck`, which reads manifests and launch trees, not
+the image.
 
 ## What this page does not cover
 
