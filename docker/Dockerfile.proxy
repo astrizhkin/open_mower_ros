@@ -76,17 +76,23 @@ RUN touch /opt/slic3r_workspace/src/lib/Slic3r/COLCON_IGNORE
 WORKDIR /opt/slic3r_workspace
 
 # The layer resolves its OWN dependencies, as the ROS 1 stage did, so its apt step caches on the
-# dependency list rather than on every commit. The path is the wrapper package, not `src`: rosdep
-# does not honour COLCON_IGNORE, and the fork's manifest asks for the `catkin` key, which has no
-# rosdep rule on this distro (measured in the pinned dev image: `rosdep resolve catkin --rosdistro
-# jazzy` -> `ERROR: no rosdep rule for 'catkin'`; the whole-tree form prints that error and still
-# exits 0, which is a warning nobody reading a build log would trust, so the layer asks for exactly
-# what it builds).
-RUN rosdep install --from-paths src/lib/slic3r_wrapper --ignore-src --rosdistro ${ROS_DISTRO} -r --simulate | \
-    sed --expression '1d' | sort | tr -d '\n' | sed --expression 's/  apt-get install//g' > apt-install_list && \
-    cat apt-install_list && \
-    apt-get update && apt-get install --no-install-recommends --yes $(cat apt-install_list) && \
-    rm -rf /var/lib/apt/lists/* apt-install_list
+# dependency list rather than on every commit. The path is the wrapper package, NOT `src`, and that
+# is a measured difference from the ROS 1 shape: rosdep does not honour COLCON_IGNORE, and the fork's
+# manifest carries the SAME package name as the wrapper, so the whole-tree form resolves the fork's
+# `catkin` key and never sees the wrapper's boost dependencies at all. The first build attempt of this
+# stage showed exactly that (raw/01-production-build-docker-Dockerfile-31ff8e72-276-devops-2026-12-05.log,
+# Step 16/37): `slic3r_wrapper: Cannot locate rosdep definition for [catkin]`, then
+# `0 upgraded, 0 newly installed`, then one step later
+# `Could NOT find Boost (missing: Boost_INCLUDE_DIR system thread filesystem)`.
+# An empty list is not an error to apt-get - `apt-get install --yes` with no arguments prints its
+# summary and exits 0 - so emptiness is checked here rather than inherited as a silent no-op that
+# surfaces two steps later as a compiler error.
+RUN apt_install_list=$(rosdep install --from-paths src/lib/slic3r_wrapper --ignore-src --rosdistro ${ROS_DISTRO} -r --simulate | \
+    sed --expression '1d' | sort | tr -d '\n' | sed --expression 's/  apt-get install//g') && \
+    echo "apt list: [$apt_install_list]" && \
+    if [ -z "$apt_install_list" ]; then echo "FATAL: rosdep resolved no system dependencies for the slic3r layer. The wrapper declares libboost-*-dev, so an empty list means the wrapper was not seen."; exit 1; fi && \
+    apt-get update && apt-get install --no-install-recommends --yes $apt_install_list && \
+    rm -rf /var/lib/apt/lists/*
 
 # Installed to a prefix with a setup.bash of its own, which is what the assemble stage below sources.
 RUN bash -c "source /opt/ros/$ROS_DISTRO/setup.bash && \
