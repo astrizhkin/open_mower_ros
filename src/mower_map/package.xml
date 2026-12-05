@@ -33,11 +33,14 @@
   -->
   <depend>xbot_driver_gps</depend>
   <!--
-    Used for RobotLocalization::NavsatConversions (LLtoUTM / UTMtoLL) on the geojson load
-    path. Header-only in Jazzy; its own manifest already Depends on libgeographiclib-dev,
-    which is why GeographicLib is not named separately here.
+    Used for robot_localization::navsat_conversions (LLtoUTM / UTMtoLL) on the geojson load
+    path. Header-only in Jazzy. The claim that this dependency is enough was WRONG and the
+    linker proved it: the inline functions call into the compiled GeographicLib library and
+    robot_localization does not export it (its export list names `geographic_msgs`, a
+    different package). The library is therefore linked explicitly in CMakeLists.txt.
   -->
   <depend>robot_localization</depend>
+  <build_depend>libgeographiclib-dev</build_depend>
 
   <exec_depend>rosidl_default_runtime</exec_depend>
   <member_of_group>rosidl_interface_packages</member_of_group>

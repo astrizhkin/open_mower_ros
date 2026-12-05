@@ -146,6 +146,16 @@ if(MOWER_MAP_BUILD_NODE)
     ${OpenCV_LIBS}
     nlohmann_json::nlohmann_json
     slic3r_wrapper::slic3r_wrapper
+    # GeographicLib, by plain link name. The linker, not a guess, forced this:
+    # robot_localization's navsat_conversions.hpp is header-only and its inline functions
+    # call GeographicLib::UTMUPS::Forward / Reverse and GeographicLib::MGRS::Forward /
+    # Reverse, so the consumer must link the compiled library. robot_localization does NOT
+    # export it — its ament export list contains `geographic_msgs`, which is a different
+    # package and the obvious trap when reading that list. There is no
+    # GeographicLibConfig.cmake in the dev image (checked), so find_package() is not
+    # available; pkg-config reports `-lGeographicLib` and libGeographicLib.so is on the
+    # default library path, which is what this name resolves to.
+    GeographicLib
   )
   target_include_directories(mower_map_service PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src

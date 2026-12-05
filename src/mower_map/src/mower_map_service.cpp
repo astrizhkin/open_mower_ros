@@ -190,6 +190,38 @@ rclcpp::Logger mm_logger() {
   return rclcpp::get_logger("mower_map_service");
 }
 
+// Teardown, found by running the node rather than by reading it.
+//
+// The rclcpp objects here live at namespace scope because the service callbacks use them
+// directly — a ROS 1 shape, where roscpp tolerated it. The cost on rclcpp is that
+// `rclcpp::shutdown(); return N;` leaves every one of them alive until static destruction,
+// which runs after the context is already gone. Both crashes observed on 2026-12-05 are
+// that shape:
+//   - started with no parameters: reached the intended "provide datum_*" error and then
+//     died with `terminate called after throwing an instance of 'std::system_error'
+//     what(): Invalid argument`, exit 134 (SIGABRT) instead of the intended 2;
+//   - started with parameters and interrupted with SIGINT: exit 139 (SIGSEGV).
+// Neither is a map-loading fault — the map loaded and the published grid matched the
+// recorded baseline byte for byte — so leaving them would have hidden a shutdown defect
+// behind a green behaviour test.
+//
+// Releasing the rclcpp objects before the context is shut down is the fix. Order matters:
+// the executor first (it holds waitables on the node), then the publishers and client,
+// then the node itself.
+void teardown_rclcpp_objects() {
+  if (executor && ros_node) {
+    executor->remove_node(ros_node);
+  }
+  map_pub.reset();
+  map_server_viz_array_pub.reset();
+  xbot_monitoring_map_pub.reset();
+  setDatumClient.reset();
+  datum_group = nullptr;
+  spinning = false;
+  executor.reset();
+  ros_node.reset();
+}
+
 double now_seconds() {
   return ros_node->get_clock()->now().seconds();
 }
@@ -212,7 +244,9 @@ bool readParamNumber(const std::string &name, double &out) {
     case rclcpp::ParameterType::PARAMETER_INTEGER:
       // ROS 1 coerced an int literal to double. Keep that, or `mapResolution: 0` style
       // YAML rewrites start failing on a branch that is supposed to be a conversion.
-      out = static_cast<double>(p.as_integer());
+      // The accessor is as_int(); as_integer() does not exist in rclcpp — the compiler
+      // caught this, and the suggestion it printed is the right one.
+      out = static_cast<double>(p.as_int());
       return true;
     default:
       RCLCPP_WARN_STREAM(mm_logger(), "[mower_map_service] parameter '" << name << "' is set but is not a number ("
@@ -1530,6 +1564,7 @@ int main(int argc, char **argv) {
                        "disabled.");
   } else if (areaPerimeterTolerance > 1) {
     RCLCPP_FATAL_STREAM(mm_logger(), "[mower_map_service] areaPerimeterTolerance parameter is out of range [0-1]m");
+    teardown_rclcpp_objects();
     rclcpp::shutdown();
     return 1;
   }
@@ -1540,6 +1575,7 @@ int main(int argc, char **argv) {
   }
   if (mapResolution <= 0 || mapResolution > 1) {
     RCLCPP_FATAL_STREAM(mm_logger(), "[mower_map_service] mapResolution parameter is out of range (0-1]m");
+    teardown_rclcpp_objects();
     rclcpp::shutdown();
     return 1;
   }
@@ -1563,7 +1599,10 @@ int main(int argc, char **argv) {
       ros_node->create_publisher<visualization_msgs::msg::MarkerArray>("mower_map_service/map_viz", latched);
   xbot_monitoring_map_pub = ros_node->create_publisher<xbot_msgs::msg::Map>("xbot_monitoring/map", latched);
 
-  datum_group = ros_node->create_callback_group(rclcpp::CallbackGroup::GroupType::Reentrant);
+  // The enum is rclcpp::CallbackGroupType, declared at namespace scope in
+  // rclcpp/callback_group.hpp — NOT rclcpp::CallbackGroup::GroupType, which is a name I
+  // invented and the compiler rejected.
+  datum_group = ros_node->create_callback_group(rclcpp::CallbackGroupType::Reentrant);
   setDatumClient = ros_node->create_client<xbot_driver_gps::srv::SetDatumSrv>("xbot_driver_gps/set_datum",
                                                                               rmw_qos_profile_default, datum_group);
 
@@ -1581,6 +1620,7 @@ int main(int argc, char **argv) {
     if (!has_datum) {
       RCLCPP_ERROR_STREAM(mm_logger(), "[mower_map_service] You need to provide datum_lat and datum_long and "
                                             "datum_height in order to use the absolute mode");
+      teardown_rclcpp_objects();
       rclcpp::shutdown();
       return 2;
     }
@@ -1590,6 +1630,7 @@ int main(int argc, char **argv) {
     has_datum = false;
   } else {
     RCLCPP_ERROR_STREAM(mm_logger(), "[mower_map_service] Unsupported map mode " << mode);
+    teardown_rclcpp_objects();
     rclcpp::shutdown();
     return 2;
   }
@@ -1648,6 +1689,7 @@ int main(int argc, char **argv) {
   spinning = true;
   executor->spin();
 
+  teardown_rclcpp_objects();
   rclcpp::shutdown();
   return 0;
 }
