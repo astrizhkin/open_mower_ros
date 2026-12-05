@@ -186,19 +186,9 @@ struct MotorThermalWindow {
 MotorThermalWindow wheel_thermal_long[4];
 MotorThermalWindow wheel_thermal_short[4];
 
-// The logger and the clock are reached through these two accessors rather than repeated
-// `n->get_logger()` everywhere. Both are only valid after the node exists; the first log line in
-// main() is therefore after rclcpp::init, not before it (the ROS 1 file logged before ros::init,
-// which printed through the console handler).
-inline rclcpp::Logger lg() {
-  return n->get_logger();
-}
-inline rclcpp::Clock& clk() {
-  return *nodeClock;
-}
-inline rclcpp::Time nowT() {
-  return nodeClock->now();
-}
+// lg(), clk() and nowT() are declared once, in mower_logic/node_state.h; this file defines the
+// three handles they read. The first log line in main() is after rclcpp::init, not before it (the
+// ROS 1 file logged before ros::init, which printed through the console handler).
 
 void thermalCleanOld(MotorThermalWindow& w, double delete_before) {
   auto it = w.samples.begin();
@@ -275,7 +265,7 @@ void setConfig(mower_logic::MowerLogicConfig c) {
 void setEmergencyMode(bool set_reset, uint8_t emergency_bit, std::string reason, double duration_sec);
 
 void registerActions(std::string prefix, const std::vector<xbot_msgs::msg::ActionInfo>& actions) {
-  xbot_msgs::srv::RegisterActionsSrv srv;
+  mower_logic::ServiceCall<xbot_msgs::srv::RegisterActionsSrv> srv;
   srv.request.node_prefix = prefix;
   srv.request.actions = actions;
 
@@ -294,7 +284,7 @@ void setRobotPose(geometry_msgs::msg::Pose& pose, std::string reason) {
     last_pose2D.pose.pose = pose;
   }
 
-  xbot_positioning::srv::SetPoseSrv pose_srv;
+  mower_logic::ServiceCall<xbot_positioning::srv::SetPoseSrv> pose_srv;
   pose_srv.request.robot_pose = pose;
   pose_srv.request.reason = reason;
 
@@ -359,7 +349,7 @@ void abortExecution(std::string reason) {
 }
 
 bool setGPS(bool enabled, std::string reason) {
-  xbot_positioning::srv::GPSControlSrv gps_srv;
+  mower_logic::ServiceCall<xbot_positioning::srv::GPSControlSrv> gps_srv;
   gps_srv.request.gps_enabled = enabled;
   gps_srv.request.reason = reason;
 
@@ -394,7 +384,7 @@ bool setMowerEnabledEx(bool enabled, float power, bool direction) {
   power = config_copy.mower_power_max * power;
   power = std::min<float>(power, 1.0);
 
-  mower_msgs::srv::MowerControlSrv mow_srv;
+  mower_logic::ServiceCall<mower_msgs::srv::MowerControlSrv> mow_srv;
   mow_srv.request.mow_enabled = enabled;
   mow_srv.request.mow_power = power;
   mow_srv.request.mow_direction = direction;
@@ -438,7 +428,7 @@ void setEmergencyMode(bool set_reset, uint8_t emergency_bit, std::string reason,
     setMowerEnabled(false);
     stopMoving("emergency: " + reason);
   }
-  mower_msgs::srv::EmergencyModeSrv emergencyMode;
+  mower_logic::ServiceCall<mower_msgs::srv::EmergencyModeSrv> emergencyMode;
   emergencyMode.request.set_reset = set_reset;
   emergencyMode.request.emergency_bit = emergency_bit;
   emergencyMode.request.reason = reason;
@@ -869,7 +859,7 @@ void highLevelCommand(const std::shared_ptr<rmw_request_id_t> /*request_header*/
         RCLCPP_ERROR_STREAM(lg(), "[mower_logic] Deleting maps is only allowed during IDLE or AreaRecording!");
         return;
       }
-      mower_map::srv::ClearMapSrv clear_map_srv;
+      mower_logic::ServiceCall<mower_map::srv::ClearMapSrv> clear_map_srv;
       // TODO check result
       mower_logic::callService<mower_map::srv::ClearMapSrv>(*clearMapClient, nodeContext, clear_map_srv.request,
                                                             std::chrono::seconds(10));
@@ -905,7 +895,7 @@ bool handleNewMapAction(const std::string& map_name) {
   RCLCPP_INFO_STREAM(lg(), "[mower_logic] Using base station LL(" << last_gnss_info.base_lon_deg << ", "
                                                                  << last_gnss_info.base_lat_deg << ", "
                                                                  << last_gnss_info.base_height_m << ")");
-  mower_map::srv::NewMapSrv new_map_srv;
+  mower_logic::ServiceCall<mower_map::srv::NewMapSrv> new_map_srv;
   new_map_srv.request.map_name = map_name;
   new_map_srv.request.latitude = last_gnss_info.base_lat_deg;
   new_map_srv.request.longitude = last_gnss_info.base_lon_deg;

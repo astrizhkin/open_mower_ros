@@ -26,6 +26,7 @@
 #include "DockingBehavior.h"
 #include "IdleBehavior.h"
 #include "geometry_msgs/msg/twist.hpp"
+#include "geometry_msgs/msg/polygon.hpp"
 #include "mower_map/srv/add_mowing_area_srv.hpp"
 #include "mower_map/msg/map_area.hpp"
 #include "mower_map/srv/set_docking_point_srv.hpp"
@@ -92,7 +93,7 @@ class AreaRecordingBehavior : public Behavior {
   visualization_msgs::msg::Marker marker;
 
  private:
-  bool recordNewPolygon(geometry_msgs::Polygon &polygon, xbot_msgs::msg::MapOverlay &resultOverlay);
+  bool recordNewPolygon(geometry_msgs::msg::Polygon &polygon, xbot_msgs::msg::MapOverlay &resultOverlay);
   bool getDockingPosition(geometry_msgs::msg::Pose &pos);
   void pose_received(const xbot_msgs::msg::AbsolutePose::SharedPtr msg);
   void joy_received(const sensor_msgs::msg::Joy::SharedPtr joy_msg);

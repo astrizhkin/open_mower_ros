@@ -182,6 +182,25 @@ class FollowPathClient : public PollableNav {
     result_future_ = client_->async_get_result(goal_handle_);
   }
 
+  // actionlib's SimpleActionClient::sendGoalAndWait() has no rclcpp_action equivalent. The one
+  // behaviour that used it (DebugBehavior) sends and then blocks until the goal is terminal; this
+  // does the same, bounded, and returns LOST if the context goes away under it.
+  NavState sendGoalAndWait(const ActionT::Goal& goal) {
+    sendGoal(goal.path, goal.controller_id);
+    return waitTerminal();
+  }
+
+  NavState waitTerminal() {
+    while (context_ && context_->is_valid()) {
+      const NavState s = getState();
+      if (s != NavState::PENDING && s != NavState::ACTIVE) {
+        return s;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    return NavState::LOST;
+  }
+
   NavState getState() override {
     std::lock_guard<std::mutex> lk(mutex_);
     if (rejected_) {

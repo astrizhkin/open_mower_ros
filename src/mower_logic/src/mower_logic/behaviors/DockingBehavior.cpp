@@ -189,7 +189,7 @@ bool DockingBehavior::dock_straight() {
         // currently moving. Cancel as soon as we're in the station
         if (last_status.v_charge > 5.0) {
           RCLCPP_INFO_STREAM(lg(), "[DockingBehavior] Got a voltage of " << last_status.v_charge << " V. Cancelling docking.");
-          rclcpp::Duration(std::chrono::duration<double>(config.docking_extra_time)).sleep();
+          mower_logic::sleepFor(std::chrono::duration<double>(config.docking_extra_time));
           mbfClientExePath->cancelGoal();
           stopMoving("docking success waiting");
           dockingSuccess = true;
@@ -213,7 +213,7 @@ bool DockingBehavior::dock_straight() {
         break;
       default:
         RCLCPP_WARN_STREAM(lg(), "[DockingBehavior] Some error during path execution. Docking failed. status value was: "
-                        << mbfState);
+                        << mower_logic::navStateName(mbfState));
         waitingForResult = false;
         stopMoving("docking bad MBF state");
         break;
@@ -240,7 +240,7 @@ Behavior *DockingBehavior::execute() {
 
   while (!isGPSGood) {
     RCLCPP_WARN_STREAM(lg(), "[DockingBehavior] Waiting for good GPS");
-    rclcpp::Duration(std::chrono::duration<double>(1.0)).sleep();
+    mower_logic::sleepFor(std::chrono::duration<double>(1.0));
   }
 
   bool approachSuccess = approach_docking_point();
@@ -296,9 +296,9 @@ void DockingBehavior::enter() {
   inApproachMode = true;
 
   // Get the docking pose in map
-  mower_map::srv::GetDockingPointSrv get_docking_point_srv;
+  mower_logic::ServiceCall<mower_map::srv::GetDockingPointSrv> get_docking_point_srv;
   mower_logic::callService(*dockingPointClient, nodeContext, get_docking_point_srv, std::chrono::seconds(10));
-  docking_pose_stamped.pose = get_docking_point_srv.response.docking_pose;
+  docking_pose_stamped.pose = get_docking_point_srv.response->docking_pose;
   docking_pose_stamped.header.frame_id = "map";
   docking_pose_stamped.header.stamp = nowT();
 

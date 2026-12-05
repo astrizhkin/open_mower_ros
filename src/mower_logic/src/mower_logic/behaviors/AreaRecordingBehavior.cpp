@@ -54,7 +54,7 @@ Behavior *AreaRecordingBehavior::execute() {
         if (getDockingPosition(pos)) {
           RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] new docking pos = " << pos);
 
-          mower_map::srv::SetDockingPointSrv set_docking_point_srv;
+          mower_logic::ServiceCall<mower_map::srv::SetDockingPointSrv> set_docking_point_srv;
           set_docking_point_srv.request.docking_pose = pos;
           auto result = mower_logic::callService(*set_docking_point_client, nodeContext, set_docking_point_srv, std::chrono::seconds(10));
 
@@ -67,7 +67,7 @@ Behavior *AreaRecordingBehavior::execute() {
 
       if (poly_recording_enabled) {
         update_actions();
-        geometry_msgs::Polygon poly;
+        geometry_msgs::msg::Polygon poly;
         // record poly
         bool success = recordNewPolygon(poly, result_overlay);
         sub_state = 0;
@@ -99,7 +99,7 @@ Behavior *AreaRecordingBehavior::execute() {
     if (!error && has_outline && finished_all && area_type != mower_map::msg::MapArea::AREA_NONE) {
       RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] Area recording completed. Adding area type "
                       << static_cast<int>(area_type));
-      mower_map::srv::AddMowingAreaSrv srv;
+      mower_logic::ServiceCall<mower_map::srv::AddMowingAreaSrv> srv;
       srv.request.area = result;
       srv.request.area.area_type = area_type;
       if (mower_logic::callService(*add_mowing_area_client, nodeContext, srv, std::chrono::seconds(10))) {
@@ -280,7 +280,7 @@ void AreaRecordingBehavior::record_mowing_received(const std_msgs::msg::Bool::Sh
   }
 }
 
-bool AreaRecordingBehavior::recordNewPolygon(geometry_msgs::Polygon &polygon, xbot_msgs::msg::MapOverlay &resultOverlay) {
+bool AreaRecordingBehavior::recordNewPolygon(geometry_msgs::msg::Polygon &polygon, xbot_msgs::msg::MapOverlay &resultOverlay) {
   RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] recordNewPolygon");
 
   bool success = true;

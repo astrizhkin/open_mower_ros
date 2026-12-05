@@ -43,14 +43,14 @@ std::string IdleBehavior::state_name() {
 
 Behavior *IdleBehavior::execute() {
   // Check, if we have a configured map. If not, print info and go to area recorder
-  mower_map::srv::GetMowingAreasSrv mapSrv;
+  mower_logic::ServiceCall<mower_map::srv::GetMowingAreasSrv> mapSrv;
   if (!mower_logic::callService(*getAreasClient, nodeContext, mapSrv, std::chrono::seconds(10))) {
     RCLCPP_WARN(lg(), "[IdleBehavior] We don't have a mowing areas configured. Starting Area Recorder!");
     return &AreaRecordingBehavior::INSTANCE;
   }
 
   // Check, if we have a docking position. If not, print info and go to area recorder
-  mower_map::srv::GetDockingPointSrv get_docking_point_srv;
+  mower_logic::ServiceCall<mower_map::srv::GetDockingPointSrv> get_docking_point_srv;
   if (!mower_logic::callService(*dockingPointClient, nodeContext, get_docking_point_srv, std::chrono::seconds(10))) {
     RCLCPP_WARN(lg(), "[IdleBehavior] We don't have a docking point configured. Starting Area Recorder!");
     return &AreaRecordingBehavior::INSTANCE;
@@ -58,7 +58,7 @@ Behavior *IdleBehavior::execute() {
 
   setGPS(false, "idle");
   geometry_msgs::msg::PoseStamped docking_pose_stamped;
-  docking_pose_stamped.pose = get_docking_point_srv.response.docking_pose;
+  docking_pose_stamped.pose = get_docking_point_srv.response->docking_pose;
   docking_pose_stamped.header.frame_id = "map";
   docking_pose_stamped.header.stamp = nowT();
 

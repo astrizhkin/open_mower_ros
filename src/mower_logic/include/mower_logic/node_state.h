@@ -13,6 +13,8 @@
 
 #include <rclcpp/rclcpp.hpp>
 
+#include <chrono>
+
 #include "mower_logic/MowerLogicConfig.h"
 
 extern rclcpp::Node::SharedPtr n;
@@ -50,8 +52,29 @@ inline rclcpp::Time zeroTime() {
 // exists, so the conversion is one field assignment.
 inline builtin_interfaces::msg::Time nowMsg() {
   builtin_interfaces::msg::Time out;
-  out.nanoseconds = nowT().nanoseconds();
+  // The message field is nanosec (uint32) plus sec; rclcpp::Time exposes the whole value through
+  // nanoseconds(). Measured against the generated header, which is what the compiler said.
+  const int64_t ns = nowT().nanoseconds();
+  out.sec = static_cast<int32_t>(ns / 1000000000LL);
+  out.nanosec = static_cast<uint32_t>(ns % 1000000000LL);
   return out;
+}
+
+// ros::Duration(x).sleep() has no rclcpp equivalent — rclcpp::Duration has no sleep(). Sleeping in
+// slices and re-checking the context is what makes a shutdown interrupt a wait instead of waiting
+// out the whole period.
+template <class Rep, class Period>
+inline void sleepFor(std::chrono::duration<Rep, Period> period) {
+  constexpr auto kSlice = std::chrono::milliseconds(50);
+  auto remaining = std::chrono::duration_cast<std::chrono::nanoseconds>(period);
+  while (remaining > std::chrono::nanoseconds::zero()) {
+    if (!nodeContext || !nodeContext->is_valid()) {
+      return;
+    }
+    const auto step = remaining < kSlice ? remaining : kSlice;
+    std::this_thread::sleep_for(step);
+    remaining -= step;
+  }
 }
 
 // Same for a duration: rclcpp::Duration has no to_msg() on Jazzy either.

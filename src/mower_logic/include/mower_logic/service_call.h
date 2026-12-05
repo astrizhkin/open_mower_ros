@@ -50,19 +50,23 @@ typename SrvT::Response::SharedPtr callService(rclcpp::Client<SrvT>& client, con
   return nullptr;
 }
 
-// Same call, but keeping the reference's shape: the caller holds one `SrvT` and reads
-// `srv.response` afterwards, exactly as the ROS 1 code did with ros::ServiceClient::call(). This
-// is a helper of this package, called by name at every site — not a compatibility layer: there is
-// one build system here and one set of types.
+// The reference's shape: one object per call, request filled in, then `srv.response` read
+// afterwards — that is what ros::ServiceClient::call() gave you. ROS 2's generated service type has
+// nested Request/Response TYPES and no such members (measured: 'struct
+// mower_map::srv::GetDockingPointSrv' has no member named 'request'), so this package carries the
+// one-object shape itself. It is a helper of this package, named at every call site — not a
+// compatibility layer: there is one build system here and one set of types.
 template <class SrvT>
-bool callService(rclcpp::Client<SrvT>& client, const rclcpp::Context::SharedPtr& context, SrvT& srv,
+struct ServiceCall {
+  typename SrvT::Request request;
+  typename SrvT::Response::SharedPtr response;
+};
+
+template <class SrvT>
+bool callService(rclcpp::Client<SrvT>& client, const rclcpp::Context::SharedPtr& context, ServiceCall<SrvT>& call,
                  std::chrono::nanoseconds timeout) {
-  auto response = callService<SrvT>(client, context, srv.request, timeout);
-  if (!response) {
-    return false;
-  }
-  srv.response = *response;
-  return true;
+  call.response = callService<SrvT>(client, context, call.request, timeout);
+  return static_cast<bool>(call.response);
 }
 
 // The reference's retry shape: up to `attempts` calls, `sleep` apart, stopping early on shutdown.

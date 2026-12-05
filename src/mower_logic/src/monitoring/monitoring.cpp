@@ -207,8 +207,12 @@ void high_level_status(const mower_msgs::msg::HighLevelStatus::SharedPtr msg) {
 
 double getNormalGravityAngle(const nav_msgs::msg::Odometry::ConstSharedPtr& msg) {
   tf2::Vector3 normalGravityVector(0.0, 0.0, 9.81);
-  tf2::Quaternion q;
-  tf2::fromMsg(msg->pose.pose.orientation, q);
+  // Built from the components instead of tf2::fromMsg(): the conversion's definition is not in the
+  // tf2 library this package links (measured: undefined reference to
+  // tf2::fromMsg(geometry_msgs::msg::Quaternion const&, tf2::Quaternion&)), and the four-argument
+  // constructor is the same value with no conversion step.
+  tf2::Quaternion q(msg->pose.pose.orientation.x, msg->pose.pose.orientation.y,
+                    msg->pose.pose.orientation.z, msg->pose.pose.orientation.w);
   tf2::Vector3 actualGravityVector = tf2::quatRotate(q, normalGravityVector);
   return normalGravityVector.angle(actualGravityVector);
 }

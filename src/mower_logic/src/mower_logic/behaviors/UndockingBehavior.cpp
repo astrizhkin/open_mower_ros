@@ -111,7 +111,7 @@ Behavior *UndockingBehavior::execute() {
   stopMoving("undocking safety stop");
 
   if (!success) {
-    RCLCPP_ERROR_STREAM(lg(), "[UndockingBehavior] Error during undock. MBF/FTCPlanner state is " << result.toString());
+    RCLCPP_ERROR_STREAM(lg(), "[UndockingBehavior] Error during undock. MBF/FTCPlanner state is " << mower_logic::navStateName(result));
     return &IdleBehavior::INSTANCE;
   }
 
@@ -132,9 +132,9 @@ void UndockingBehavior::enter() {
   mower_enabled_flag_before_pause = mower_enabled_flag = paused = aborted = false;
 
   // Get the docking pose in map
-  mower_map::srv::GetDockingPointSrv get_docking_point_srv;
+  mower_logic::ServiceCall<mower_map::srv::GetDockingPointSrv> get_docking_point_srv;
   mower_logic::callService(*dockingPointClient, nodeContext, get_docking_point_srv, std::chrono::seconds(10));
-  docking_pose_stamped.pose = get_docking_point_srv.response.docking_pose;
+  docking_pose_stamped.pose = get_docking_point_srv.response->docking_pose;
   docking_pose_stamped.header.frame_id = "map";
   docking_pose_stamped.header.stamp = nowT();
 
@@ -176,8 +176,7 @@ bool UndockingBehavior::waitForGPS() {
   }
 
   // wait additional time for odometry filters to converge
-  rclcpp::Rate r(rclcpp::Duration(std::chrono::seconds(config.gps_wait_time) + std::chrono::nanoseconds(0)));
-  r.sleep();
+  mower_logic::sleepFor(std::chrono::duration<double>(config.gps_wait_time));
 
   gpsRequired = true;
 

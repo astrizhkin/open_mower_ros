@@ -116,11 +116,11 @@ void MowingBehavior::enter() {
 
   if(mowingAreas.empty()){
     RCLCPP_INFO_STREAM(lg(), "[MowingBehavior] No active mowing areas configured. Assume we should mow ALL.");
-    mower_map::srv::GetMowingAreasSrv getAreas;
+    mower_logic::ServiceCall<mower_map::srv::GetMowingAreasSrv> getAreas;
     if (!mower_logic::callService(*getAreasClient, nodeContext, getAreas, std::chrono::seconds(10))) {
       RCLCPP_ERROR_STREAM(lg(), "[MowingBehavior] Error loading mowing area");
     }
-    for(auto &area : getAreas.response.areas) {
+    for(auto &area : getAreas.response->areas) {
       mowingAreas.push_back(area.name);
     }
   }
@@ -160,7 +160,7 @@ bool MowingBehavior::create_mowing_plan(const std::string &area_name) {
   currentMowingPaths.clear();
 
   // get the mowing area
-  mower_map::srv::GetMowingAreaSrv getArea;
+  mower_logic::ServiceCall<mower_map::srv::GetMowingAreaSrv> getArea;
   getArea.request.name = area_name;
   if (!mower_logic::callService(*getAreaClient, nodeContext, getArea, std::chrono::seconds(10))) {
     RCLCPP_ERROR_STREAM(lg(), "[MowingBehavior] Error loading mowing area");
@@ -169,7 +169,7 @@ bool MowingBehavior::create_mowing_plan(const std::string &area_name) {
 
   // Area orientation is the same as the first point
   double angle = 0;
-  auto points = getArea.response.area.area.points;
+  auto points = getArea.response->area.area.points;
   if (points.size() >= 1) {
     RCLCPP_INFO_STREAM(lg(), "[MowingBehavior] Mowing area num points: " << (int)points.size());
   } else {
@@ -208,8 +208,8 @@ bool MowingBehavior::create_mowing_plan(const std::string &area_name) {
   //pathSrv.request.angle = angle;
   pathSrv.request.outline_count = config.outline_count;
   pathSrv.request.outline_overlap_count = config.outline_overlap_count;
-  pathSrv.request.outline = getArea.response.area.area;
-  pathSrv.request.holes = getArea.response.prohibited_areas;
+  pathSrv.request.outline = getArea.response->area.area;
+  pathSrv.request.holes = getArea.response->prohibited_areas;
   pathSrv.request.fill_type = slic3r_coverage_planner::PlanPathRequest::FILL_LINEAR;
   pathSrv.request.outer_offset = config.outline_offset;
   pathSrv.request.distance = config.tool_width;
@@ -224,7 +224,7 @@ bool MowingBehavior::create_mowing_plan(const std::string &area_name) {
     for(double test_angle = 0; test_angle < M_PI*2; test_angle += 0.1 ) {
       pathSrv.request.angle = test_angle;
       if (mower_logic::callService(*pathClient, nodeContext, pathSrv, std::chrono::seconds(10))) {
-        double summary_rotation = evaluate_path(pathSrv.response.paths);
+        double summary_rotation = evaluate_path(pathSrv.response->paths);
         RCLCPP_INFO_STREAM(lg(), "[MowingBehavior] Rotation " << summary_rotation << " at angle "<<test_angle);
         if(summary_rotation<min_rotation){
           min_rotation = summary_rotation;
@@ -245,7 +245,7 @@ bool MowingBehavior::create_mowing_plan(const std::string &area_name) {
     return false;
   }
 
-  currentMowingPaths = pathSrv.response.paths;
+  currentMowingPaths = pathSrv.response->paths;
 
   // Calculate mowing plan digest from the poses
   // TODO: move to slic3r_coverage_planner
@@ -306,7 +306,7 @@ int getCurrentMowPoseIndex() {
   ftc_local_planner::srv::PlannerGetProgress progressSrv;
   int currentIndex = -1;
   if (mower_logic::callService(*pathProgressClient, nodeContext, progressSrv, std::chrono::seconds(10))) {
-    currentIndex = progressSrv.response.index;
+    currentIndex = progressSrv.response->index;
   } else {
     RCLCPP_ERROR(lg(), "[MowingBehavior] getMowIndex() - Error getting progress from FTC planner");
   }
@@ -399,7 +399,7 @@ bool MowingBehavior::execute_mowing_plan() {
     {
       RCLCPP_INFO_STREAM(lg(), "[MowingBehavior] (FIRST POINT)  Moving to path segment starting point");
       if (path.is_outline && getConfig().add_fake_obstacle) {
-        mower_map::srv::SetNavPointSrv set_nav_point_srv;
+        mower_logic::ServiceCall<mower_map::srv::SetNavPointSrv> set_nav_point_srv;
         set_nav_point_srv.request.nav_pose = path.path.poses[currentMowingPoseIndex].pose;
         mower_logic::callService(*setNavPointClient, nodeContext, set_nav_point_srv, std::chrono::seconds(10));
         std::this_thread::sleep_for(std::chrono::seconds(1));
@@ -450,7 +450,7 @@ bool MowingBehavior::execute_mowing_plan() {
           }
         } else {
           RCLCPP_INFO_STREAM(lg(), "[MowingBehavior] (FIRST POINT)  Got status "
-                          << current_status.toString() << " from MBF/FTCPlanner -> Stopping path execution.");
+                          << mower_logic::navStateName(current_status) << " from MBF/FTCPlanner -> Stopping path execution.");
           // we're done, break out of the loop
           break;
         }
@@ -495,7 +495,7 @@ bool MowingBehavior::execute_mowing_plan() {
         continue;
       }
 
-      mower_map::srv::ClearNavPointSrv clear_nav_point_srv;
+      mower_logic::ServiceCall<mower_map::srv::ClearNavPointSrv> clear_nav_point_srv;
       mower_logic::callService(*clearNavPointClient, nodeContext, clear_nav_point_srv, std::chrono::seconds(10));
 
       // we have reached the start pose of the mow area, reset error handling values
