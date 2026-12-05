@@ -62,11 +62,13 @@ where its subject is absent is not a gate, and the answer must not depend on inc
 With each one populated the same step creates a `COLCON_IGNORE` **inside** every submodule whose own
 manifest is catkin, printing one line per gitlink and then a count line
 (`== gitlink preconditions: <n> examined, <n> marked …, <n> not marked`). It covers every gitlink, not
-one named path, because the two ways a fetched submodule stops the build are different and both are
-live on this branch: the Slic3r fork's manifest declares the same package name as
-`src/lib/slic3r_wrapper`, so colcon dies with `Duplicate package names not supported`; the
-`ntrip_client` submodule's manifest is catkin, so colcon configures it and dies at
-`find_package(catkin)`. A gitlink whose manifest is **not** catkin is printed and left unmarked —
+one named path, because a fetched submodule stops the build in two different ways: its own manifest can
+declare a package name the workspace already has — the Slic3r fork declares the same package name as
+`src/lib/slic3r_wrapper`, so colcon dies with `Duplicate package names not supported` — or its own
+manifest can be catkin, in which case colcon configures it and it dies at `find_package(catkin)`. The
+only gitlink this tree declares is `src/lib/Slic3r`, the vendored Slic3r fork, which the workspace does
+not build; the RTK/NTRIP client is not a submodule in this tree, it is the distro deb pulled by
+`open_mower`'s own `<exec_depend>`. A gitlink whose manifest is **not** catkin is printed and left unmarked —
 whether such a submodule should be built is a decision, and the printed line is where a reader sees
 that nobody made one. Those markers **cannot be committed**: a file inside a submodule belongs to the
 fork. `./docker/gen-colcon-ignore.sh --apply` must not be pointed at them either — that writes into a

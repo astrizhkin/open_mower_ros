@@ -49,13 +49,15 @@
 #                 manifest, and both deaths were measured on this branch:
 #                   src/lib/Slic3r       its `<name>` is also `slic3r_wrapper`, so colcon dies with
 #                                        "Duplicate package names not supported" before a single
-#                                        package is built.
-#                   src/lib/ntrip_client its build system is catkin, so colcon configures it and it
-#                                        dies at `find_package(catkin)`. `colcon list` in the pinned
-#                                        dev image indexes it as `ntrip_client (ros.catkin)`.
+#                                        package is built. This is the gitlink live in the tree now.
+#                   src/lib/ntrip_client its build system was catkin, so colcon configured it and it
+#                                        died at `find_package(catkin)`. `colcon list` in the pinned
+#                                        dev image indexed it as `ntrip_client (ros.catkin)`. That
+#                                        gitlink is gone (task-279): the RTK/NTRIP client is the
+#                                        distro deb, pulled by open_mower's own <exec_depend>.
 # So the step covers EVERY gitlink the tree declares, not the one that hurt first. A step tied to a
 # single path is a step that stays green while the next submodule breaks the build, and the second
-# symptom of exactly that is the production build that stopped on `ntrip_client` after the Slic3r
+# symptom of exactly that was the production build that stopped on `ntrip_client` after the Slic3r
 # layer had already gone green.
 # The gitlink set comes from the same rule as `docker/gen-colcon-ignore.sh` and `tools/gitlinks.py`:
 # the git index is the authority, and where it cannot be read — a linked worktree bind-mounted into
@@ -274,8 +276,7 @@ submodule_precondition () {
         printf 'CANNOT WRITE THE BUILD MARKER: %s/COLCON_IGNORE could not be created.\n' "$g"
         printf 'Without it colcon indexes the submodule'"'"'s own manifest (%s/package.xml) and stops before\n' "$g"
         printf 'building anything: for src/lib/Slic3r with "Duplicate package names not supported:\n'
-        printf 'slic3r_wrapper", because the fork declares that same name; for src/lib/ntrip_client at\n'
-        printf 'find_package(catkin).\n'
+        printf 'slic3r_wrapper", because the fork declares that same name.\n'
         return 2
       fi
       printf '  %s: populated, catkin manifest -> created %s/COLCON_IGNORE at build time (never committed)\n' "$g" "$g"
