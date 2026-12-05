@@ -34,8 +34,13 @@ a behaviour-bearing edit, not a build fix.
 
 ```bash
 git submodule update --init src/lib/Slic3r     # the fork, pinned at 48ab075c — empty in a fresh worktree
+touch src/lib/Slic3r/COLCON_IGNORE             # after the init, before the build — see the trap below
 colcon build --merge-install --packages-up-to slic3r_coverage_planner
 ```
+
+**The `touch` line is part of the build, not an optional extra.** Without it the build walks the
+fork's own catkin manifest, finds a second package named `slic3r_wrapper`, and fails in a way that
+reads like a manifest bug. The reason is the next section.
 
 The submodule is a **dependency checkout, not a vendored directory**: `git ls-files -s
 src/lib/Slic3r` returns mode `160000` (a gitlink), and `.gitmodules` points it at
@@ -58,7 +63,7 @@ names (`boost_thread`, `boost_filesystem`, `boost_system`) rather than `Boost::*
 targets: an exported target may only reference imported targets a consumer can recreate,
 and `ament_export_dependencies()` re-finds a package with no components.
 
-## The trap this package creates, stated where the number is
+## The trap this package creates
 
 The fork carries its **own** catkin wrapper — `src/lib/Slic3r/package.xml`, whose package
 name is also `slic3r_wrapper`. With the submodule populated, `colcon list` therefore
@@ -71,11 +76,8 @@ slic3r_wrapper  src/lib/slic3r_wrapper      (ros.ament_cmake)
 
 `docker/gen-colcon-ignore.sh` classifies the first as catkin and marks it — but the marker
 file would live **inside the submodule**, which this repository cannot version. So the
-marker is a **build-step requirement**, not a tracked file:
-
-```bash
-touch src/lib/Slic3r/COLCON_IGNORE     # after submodule init, before colcon build
-```
+marker is a **build-step requirement**, not a tracked file: it is the `touch` line in the
+build block above, and the image recipe has to create the same file there.
 
 Without it, colcon sees the catkin manifest and the build dies on a package this branch
 does not build. With it, `git status --porcelain` in the superproject prints
@@ -83,9 +85,19 @@ does not build. With it, `git status --porcelain` in the superproject prints
 taken with that marker absent, and the recipe must create it. This is a decision for the
 image recipe (DevOps), not something to hide in a build file.
 
-The same asymmetry moves the instrument counts, and the tree must be named with the
-number: with the submodule **empty** the generator examines 29 manifests; with it
-**populated** it examines 30 (the fork's own manifest is the extra one).
+**The same asymmetry moves every package count in this repository, so this page states the
+rule and carries no number.** The submodule carries its own `package.xml` — its `<name>` is
+also `slic3r_wrapper` — and the tree instruments walk it as if it were a package of this
+repository, so what they examine depends on whether the submodule is populated. Read the
+counts from the instruments, in the tree you are standing in: `./docker/gen-colcon-ignore.sh`
+with no flag is a dry run and prints its own `== examined:` / `== excluded …` / `== kept …`
+lines, and `python3 tools/package_state.py check` prints the count it examined. Until those
+instruments skip paths that are gitlinks, a populated submodule adds one manifest to the
+examined count and one row — with a duplicate package name — to `tools/PACKAGE_STATE.txt`.
+That is why the state check is red in an empty-submodule worktree and green in a populated
+one: it is an instrument defect, not a tree defect. **Do not re-baseline
+`PACKAGE_STATE.txt` to make one tree green** — whichever of the two states is committed, the
+other tree goes red.
 
 ## Licence, stated once
 
