@@ -411,13 +411,14 @@ Two consequences worth knowing before you automate a mowing run in sim:
   the stop at 25 Hz (`IdleBehavior.cpp:65-68`) and the supervisor re-sends it on each 0.5 s tick while GPS is
   timed out (`mower_logic.cpp:692-694`). A behaviour that simply stops calling `stopMoving()` does not hold
   the robot still.
-- **The mowing checkpoint is a file, not a topic.** `checkpoint()` writes `checkpoint.bag` into the
-  process's working directory (`MowingBehavior.cpp:755`) and `restore_checkpoint()` reads it back
-  (`:779`). Under the ROS 2 port the name is the same but the contents are a rosbag2 *directory* and the
-  message's fields are snake_case — see "What the ROS 2 port moved in this contract". No launch file in this repo sets `cwd=`, so under roslaunch that directory is the node
-  default — `ROS_HOME`, normally `~/.ros`. The checkpoint therefore survives restarts, lives outside the
-  repo, and is not per-map: it is honoured only if the SHA-256 digest of the planned poses still matches
-  (`:255-280`), otherwise the area restarts from the beginning.
+- **The mowing checkpoint is a file, not a topic.** `MowingBehavior::checkpoint()` writes the store
+  into the process's working directory and `restore_checkpoint()` reads it back. The store name is
+  one constant, `mower_logic::checkpointStoreUri()`: the reference's was `checkpoint.bag`, this
+  port's is **`checkpoint`** — rosbag2 writes a directory, so the name has no extension — and the
+  message's fields are snake_case. Under roslaunch the working directory is the node default,
+  `ROS_HOME`, normally `~/.ros`; no launch file in this repo sets `cwd=`. The checkpoint therefore
+  survives restarts, lives outside the repo, and is not per-map: it is honoured only if the SHA-256
+  digest of the planned poses still matches, otherwise the area restarts from the beginning.
 - **`MowingBehavior::INSTANCE` is a singleton with state that outlives the behaviour.** `reset()` clears
   the area list and bumps the angle increment (`:142-154`); `enter()` refills it from the map service only
   when it is empty (`:120-129`). `IdleBehavior` passes area names into it through `setMowingAreas`
@@ -457,12 +458,22 @@ so is in PORT-NOTES §3, with the rosidl error quoted.
 
 ### The checkpoint file format changed — a checkpoint written by the reference cannot be restored
 
-`rosbag::Bag` has no ROS 2 equivalent, so the store moved to the rosbag2 C++ API. That changes what is
-on disk: the reference wrote a single rosbag1 file, the port writes a rosbag2 storage directory (a
-`metadata.yaml` plus one or more sqlite4 files) under the same name `checkpoint.bag`. **A checkpoint
-written before this port is not read by the port.** `restore_checkpoint()` finds no message and returns
-false, so the mowing area restarts from its beginning rather than failing. That is a behaviour change
-visible to a user mid-session, and it is stated here so it is not discovered by losing a mowing run.
+`rosbag::Bag` has no ROS 2 equivalent, so the store moved to the rosbag2 C++ API. What is on disk
+changed in two ways, and an earlier version of this page named neither of them correctly:
+
+- **The name is not the same.** The reference wrote one file, `checkpoint.bag`. The port writes a
+  rosbag2 storage **directory** named **`checkpoint`** — no extension, because it is a directory —
+  from the single constant `mower_logic::checkpointStoreUri()`.
+- **The chunk format is not sqlite.** A rosbag2 directory is a `metadata.yaml` plus one or more chunk
+  files, and `writeCheckpoint()` deliberately leaves `storage_id` empty, so the installed rosbag2
+  default decides it. On Jazzy that default is **mcap** — measured in the pinned dev image, where
+  `ros2 bag record --help` prints `-s {sqlite3,mcap} … defaults to 'mcap'`. sqlite3 is installed
+  there and is not what this store gets.
+
+**A checkpoint written before this port is not read by the port.** `restore_checkpoint()` finds no
+message and returns false, so the mowing area restarts from its beginning rather than failing. That is
+a behaviour change visible to a user mid-session, and it is stated here so it is not discovered by
+losing a mowing run. The old `checkpoint.bag` is left in place, unread and undeleted.
 
 ### Navigation goals: different action names and types
 
