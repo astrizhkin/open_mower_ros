@@ -475,6 +475,12 @@ message and returns false, so the mowing area restarts from its beginning rather
 a behaviour change visible to a user mid-session, and it is stated here so it is not discovered by
 losing a mowing run. The old `checkpoint.bag` is left in place, unread and undeleted.
 
+**Each write replaces the store.** `writeCheckpoint()` removes the existing `checkpoint` directory
+before opening a new one, because that is what the reference's `bag.open(path, Write)` did to the
+file — and because rosbag2 refuses to open a store directory that already exists, so without the
+replace the behaviour writes one checkpoint per fresh environment and fails every one after it. The
+store is not an append-only history; at any moment it holds the last checkpoint written.
+
 ### Navigation goals: different action names and types
 
 The reference used `actionlib` with `mbf_msgs`. The port uses `rclcpp_action` with the nav2 action

@@ -134,6 +134,27 @@ now the rosbag2 C++ API (`include/mower_logic/checkpoint_store.h`), which writes
 directory** named `checkpoint` (a `metadata.yaml` plus one or more chunk files; mcap is the default
 storage on Jazzy).
 
+**The store is replaced on every write, and it has to be.** The reference's
+`bag.open(path, bagmode::Write)` truncated the file, and `MowingBehavior::checkpoint()` re-opens the
+same path on every checkpoint — measured legal on ROS 1: three successive `rosbag.Bag(path, "w")`
+opens on one path all succeed in the pinned reference image `fc4fe13be727…`. rosbag2's `Writer`
+refuses an existing store directory (`Bag directory already exists (checkpoint), can't overwrite
+existing bag`), and `checkpoint()` ignores the return value, so the first version of this port wrote
+one checkpoint per fresh environment and failed every one after it — a restart resumed at the first
+checkpoint of the first session, not the last position reached. `writeCheckpoint()` now removes the
+store before opening it.
+
+**Is it proved?** Yes, by a harness, and the harness has a negative control.
+`team/epic/epic-1-ros2/artifacts/task-278/m6_checkpoint_roundtrip.cpp` calls the product's own
+`writeCheckpoint()` and `readCheckpoint()` with no test double between them, compares all five
+fields, writes a second checkpoint to the same store and checks the read returns the **last** one.
+`--corrupt` changes one expected field on purpose and the run must report DIFFERENT and exit 1 — it
+does, so the pass is not vacuous. Transcript:
+`m6-roundtrip-0d857ec-2026-12-05.log` in the same directory; it also carries the on-disk shape
+(`metadata.yaml` with `storage_identifier: mcap`, chunk `checkpoint_0.mcap`) and `ros2 bag info`
+against both the real store name and the name this page used to claim. What it does **not** prove is
+a round-trip across a real interrupted mowing session — see §5.
+
 **What happens to a checkpoint written by the reference.** It is **not read** by this port, and this
 port's store is not readable by the reference. There is no format bridge and none is claimed. On the
 first mowing session after the cutover on a machine that still has an old `checkpoint.bag`,
@@ -291,7 +312,10 @@ Deliberate changes, each a product change and each named:
   so a blade emergency fires ~10 s into any mowing simulation. A full mowing run against the
   reference is not meaningful yet and is not claimed. Where that stops verification: the digest is
   proved on identical input (§1) but not against a live plan from both lines; the checkpoint store is
-  proved to round-trip in isolation, not across a real interrupted session.
+  proved to round-trip **in isolation** — by the harness named in §3, with a negative control, not
+  across a real interrupted session. That claim used to be unsupported: it was written before any
+  harness existed. The harness is the correction, and the sentence is kept here so the reader knows
+  which half is proved and which is not.
 - **No hardware variant.** Everything measured is in the pinned amd64 dev image.
 - **No arm64.** `:jazzy` resolves to an arm64 image on this host; every run here pins
   `--platform linux/amd64` and the image id.
