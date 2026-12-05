@@ -95,11 +95,10 @@ the image.
 - **The container form, the entrypoint rule and the cleanup pair are not here** — they are owned by
   [../../AGENTS.md](../../AGENTS.md).
 
-Verified at the tip of this branch on 2026-12-05 · linux/amd64 · image
-`sha256:adfb93c00231fb256b8cda39b67053305add89a7615afc544d01cd376e842606` — the recipe-vs-image block
-above was re-run against that tree, exited 0 and printed the fingerprint above; that run's transcript
-header prints the `git rev-parse HEAD` of the tree it ran in and the integration tip read over anonymous
-HTTPS. **What this page still does not verify:** `run.sh` (see the dev-container section — it breaks three
+Verified at `dddeb667a508c77c8ef83b962645512b4e4b88ae` on 2026-12-05 · linux/amd64 · image
+`sha256:adfb93c00231fb256b8cda39b67053305add89a7615afc544d01cd376e842606` — that SHA is the tree the
+recipe-vs-image block above was re-run against; it exited 0 and printed the fingerprint above, and that
+run's transcript header prints the same SHA beside the integration tip read over anonymous HTTPS. **What this page still does not verify:** `run.sh` (see the dev-container section — it breaks three
 rules as it stands), and the image build: its proving line comes from its author's transcript, **nobody has
 rebuilt this recipe and reproduced it**, and the pairing of this recipe with the pinned image rests on the
 install step being byte-identical to the one the image was built from — the hashes are recorded with the
