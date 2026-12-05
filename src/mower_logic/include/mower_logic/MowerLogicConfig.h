@@ -226,26 +226,91 @@ inline size_t parameterCount() {
   return intParams().size() + dblParams().size() + boolParams().size() + strParams().size();
 }
 
+// The descriptor the declarations use. dynamic_typing is not a loosening of the contract: the
+// declared default and its type are the .cfg's, and that is what the node reads when nothing
+// overrides. What it buys is that an override arriving in the launch tree's spelling does not kill
+// the node. The launch passes these values through environment substitution, which yields strings
+// (open_mower.launch.py:71 `"automatic_mode": om_env.defaulted("OM_AUTOMATIC_MODE", "0")`), and a
+// strictly typed declaration rejects that at declaration time. Measured in the simulation graph,
+// uncaught:
+//   terminate called after throwing an instance of 'rclcpp::exceptions::InvalidParameterTypeException'
+//     what():  parameter 'automatic_mode' has invalid type: ... is of type {integer}, setting it to
+//              {string} is not allowed.
+//   [ERROR] [mower_logic-8]: process has died [pid 54, exit code -6, ...]
+// readConfig() coerces the string to the declared type and says so in the log.
+inline rcl_interfaces::msg::ParameterDescriptor dynamicDescriptor() {
+  rcl_interfaces::msg::ParameterDescriptor d;
+  d.dynamic_typing = true;
+  d.read_only = false;
+  return d;
+}
+
 // Declare every parameter on the node, with the default from the table above.
 // `ignore_override` is false: an override from a launch file or a params file wins, which is what
 // the deployed parameter files speak to.
 inline void declareParameters(const rclcpp::Node::SharedPtr& node) {
+  const auto desc = dynamicDescriptor();
   for (const auto& p : intParams()) {
     (void)p.field;
-    node->declare_parameter(p.name, static_cast<int64_t>(p.def));
+    node->declare_parameter(p.name, rclcpp::ParameterValue(static_cast<int64_t>(p.def)), desc);
   }
   for (const auto& p : dblParams()) {
     (void)p.field;
-    node->declare_parameter(p.name, p.def);
+    node->declare_parameter(p.name, rclcpp::ParameterValue(p.def), desc);
   }
   for (const auto& p : boolParams()) {
     (void)p.field;
-    node->declare_parameter(p.name, p.def);
+    node->declare_parameter(p.name, rclcpp::ParameterValue(p.def), desc);
   }
   for (const auto& p : strParams()) {
     (void)p.field;
-    node->declare_parameter(p.name, p.def);
+    node->declare_parameter(p.name, rclcpp::ParameterValue(std::string(p.def)), desc);
   }
+}
+
+// A value the launch tree wrote as a string ("0", "0.5", "true"). ROS 1's parameter server typed
+// these from the YAML and never saw the string; ROS 2 hands it over as a string. Coerce it to the
+// declared type and say so — silently ignoring a value the deployment set is worse than accepting it
+// loudly, and killing the node for it is worse than both.
+inline bool coerceInt(const rclcpp::Parameter& v, int& out) {
+  const std::string text = v.as_string();
+  try {
+    size_t pos = 0;
+    const long parsed = std::stol(text, &pos);
+    if (pos == text.size()) {
+      out = static_cast<int>(parsed);
+      return true;
+    }
+  } catch (const std::exception&) {
+  }
+  return false;
+}
+
+inline bool coerceDouble(const rclcpp::Parameter& v, double& out) {
+  const std::string text = v.as_string();
+  try {
+    size_t pos = 0;
+    const double parsed = std::stod(text, &pos);
+    if (pos == text.size()) {
+      out = parsed;
+      return true;
+    }
+  } catch (const std::exception&) {
+  }
+  return false;
+}
+
+inline bool coerceBool(const rclcpp::Parameter& v, bool& out) {
+  const std::string text = v.as_string();
+  if (text == "true" || text == "True" || text == "1") {
+    out = true;
+    return true;
+  }
+  if (text == "false" || text == "False" || text == "0") {
+    out = false;
+    return true;
+  }
+  return false;
 }
 
 // Read the whole config back out of the parameter store.
@@ -260,6 +325,11 @@ inline MowerLogicConfig readConfig(const rclcpp::Node::SharedPtr& node) {
     } else if (v.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET) {
       RCLCPP_WARN(node->get_logger(), "[mower_logic] parameter '%s' not set, using default %d", p.name, p.def);
       cfg.*(p.field) = p.def;
+    } else if (v.get_type() == rclcpp::ParameterType::PARAMETER_STRING && coerceInt(v, cfg.*(p.field))) {
+      RCLCPP_WARN(node->get_logger(),
+                  "[mower_logic] parameter '%s' arrived as the string \"%s\"; read as integer %d "
+                  "(the launch tree substitutes environment values as strings).",
+                  p.name, v.as_string().c_str(), cfg.*(p.field));
     } else {
       RCLCPP_ERROR(node->get_logger(),
                    "[mower_logic] parameter '%s' has the wrong type (%s), expected integer. Keeping default %d.",
@@ -277,6 +347,10 @@ inline MowerLogicConfig readConfig(const rclcpp::Node::SharedPtr& node) {
     } else if (v.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET) {
       RCLCPP_WARN(node->get_logger(), "[mower_logic] parameter '%s' not set, using default %g", p.name, p.def);
       cfg.*(p.field) = p.def;
+    } else if (v.get_type() == rclcpp::ParameterType::PARAMETER_STRING && coerceDouble(v, cfg.*(p.field))) {
+      RCLCPP_WARN(node->get_logger(),
+                  "[mower_logic] parameter '%s' arrived as the string \"%s\"; read as double %g.",
+                  p.name, v.as_string().c_str(), cfg.*(p.field));
     } else {
       RCLCPP_ERROR(node->get_logger(),
                    "[mower_logic] parameter '%s' has the wrong type, expected double. Keeping default %g.", p.name,
@@ -292,6 +366,10 @@ inline MowerLogicConfig readConfig(const rclcpp::Node::SharedPtr& node) {
       RCLCPP_WARN(node->get_logger(), "[mower_logic] parameter '%s' not set, using default %s", p.name,
                   p.def ? "true" : "false");
       cfg.*(p.field) = p.def;
+    } else if (v.get_type() == rclcpp::ParameterType::PARAMETER_STRING && coerceBool(v, cfg.*(p.field))) {
+      RCLCPP_WARN(node->get_logger(),
+                  "[mower_logic] parameter '%s' arrived as the string \"%s\"; read as boolean %s.",
+                  p.name, v.as_string().c_str(), cfg.*(p.field) ? "true" : "false");
     } else {
       RCLCPP_ERROR(node->get_logger(),
                    "[mower_logic] parameter '%s' has the wrong type, expected boolean. Keeping default %s.", p.name,

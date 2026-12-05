@@ -1112,7 +1112,13 @@ int finish(int code) {
   return code;
 }
 
-int main(int argc, char** argv) {
+// The body of the node. It is a function rather than main() so main() can wrap it: an exception
+// that escapes here becomes signal 6 (abort), which is the failure mode this port is meant to remove
+// — and it was measured, not theorised: a parameter type mismatch at startup produced exactly that
+// (see MowerLogicConfig.h, dynamicDescriptor()). Every path out of here goes through finish(), which
+// releases the executor, then the subscriptions and publishers, then the parameter callback, the
+// service server, the service clients and the action adapters, then the node.
+static int run(int argc, char** argv) {
   rclcpp::init(argc, argv);
 
   n = std::make_shared<rclcpp::Node>("mower_logic");
@@ -1359,4 +1365,19 @@ int main(int argc, char** argv) {
   }
 
   return finish(0);
+}
+
+int main(int argc, char** argv) {
+  try {
+    return run(argc, argv);
+  } catch (const rclcpp::exceptions::RCLError& e) {
+    // The context went away under an entity creation — the mechanism-A shape. Report and come out
+    // through the same release path as every other exit.
+    RCLCPP_ERROR(rclcpp::get_logger("mower_logic"), "[mower_logic] startup interrupted by an rcl error: %s",
+                 e.message.c_str());
+    return finish(4);
+  } catch (const std::exception& e) {
+    RCLCPP_ERROR(rclcpp::get_logger("mower_logic"), "[mower_logic] startup failed: %s", e.what());
+    return finish(5);
+  }
 }
