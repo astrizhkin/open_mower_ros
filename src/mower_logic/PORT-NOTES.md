@@ -403,3 +403,31 @@ So the interrupt-after-startup timing stays unmeasured rather than simulated. Wh
 order: the deployed parameter files converted for ROS 2; `mower_map_service` and
 `slic3r_coverage_planner` starting without dying; and the blade-rpm simulation defect (mowing enabled
 while blade rpm reads 0 → blade emergency ~10 s in). Until then no mowing comparison is claimed.
+
+## 8. Build evidence: which compile claims rest on a captured log, and which are inference
+
+Several commit messages on this branch end with a colcon summary line. They are not all the same kind
+of statement, and one of them was not what it appeared to be.
+
+`56b18b9` ends: `Incremental build: Summary: 1 package finished [1min 8s], BUILD_RC=0.` That summary
+line is `build-mower_logic-14.log`, whose mtime is **19:35:02**; `56b18b9` was committed at
+**19:43:12**, and no `build-mower_logic-15.log` exists. So the last *captured* compile of this package
+before that commit is of the tree at `cf2f89e`, not of the sources `56b18b9` changed.
+
+Stated plainly, because the alternative is letting a reader infer it: **the compile of `56b18b9` and of
+every commit after it on this branch is an inference, not a measurement on the record.** The inference
+is a reasonable one — the tip runner run shows `Finished <<< mower_logic [0.80s]`, a no-op, which means
+a build of those sources did happen — but a no-op line is not a compile log, and it was not stamped
+with the SHA it describes.
+
+What is on the record, as captures:
+
+- a cold `./docker/branch-check.sh` run at the merge commit `9e03b05`, 11 steps, every step exit 0,
+  `Summary: 15 packages finished` — `runner-cold-9e03b05-dev278c-2026-12-05.log`;
+- a cold run at this branch's tip, with the SHA stamped from the host **before** the build and kept in
+  the log's own header — `runner-cold-*.log` in the same artifact directory.
+
+The correction is procedural and it is the contract's own rule (rule 18: the developer owns compile
+verification): stamp the SHA before the build, keep the log, and do not let a summary line from an
+earlier tree stand in for a compile of the tree a commit actually contains. Where that was not done,
+say so rather than leaving the quote to be read as something it is not.
