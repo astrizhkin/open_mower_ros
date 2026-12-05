@@ -3,11 +3,11 @@
 <package format="3">
   <name>mower_map</name>
   <version>0.0.0</version>
-  <description>Map persistence service: loads a map file, publishes the occupancy grid both costmaps navigate on, and owns the twelve map editing services.</description>
-  <maintainer email="clemens.elflein@googlemail.com">Clemens Elflein</maintainer>
-  <license>MIT</license>
+  <description>The mower_map package</description>
+  <maintainer email="clemens1@familie-elflein.de">Clemens Elflein</maintainer>
+  <license>CC BY-NC-SA 4.0</license>
 
-  <url type="website">https://github.com/ClemensElflein</url>
+  <url type="website">https://github.com/ClemensElflein/OpenMower</url>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>rosidl_default_generators</buildtool_depend>
