@@ -2,6 +2,26 @@ cmake_minimum_required(VERSION 3.0.2)
 include(ProcessorCount)
 project(slic3r_coverage_planner)
 
+# EXCLUDED FROM THE BUILD ON THIS BRANCH, and the reason is named here rather than left to
+# the marker file. This manifest is still catkin, so docker/gen-colcon-ignore.sh marks the
+# directory COLCON_IGNORE and colcon never sees it.
+#
+# The reason is a dependency, not a conversion: this package links the vendored AGPL Slic3r
+# fork in src/lib/Slic3r (it is the only package on the branch that still needs it after
+# task-263 ported mower_map's two geometry calls). That fork has no distro package, no
+# prebuilt in the ROS 2 dev image, and its submodule is empty in a fresh worktree. It also
+# builds with its own build system, not ament.
+#
+# Porting this package is blocked on building the vendored Slic3r on the ROS 2 line, which
+# is a separate task with an owner decision attached (AGPL). Do not resolve it by
+# substituting a different planner: the coverage pattern this one produces is what the
+# navigation layer is tuned against.
+#
+# What it needs from Slic3r, for whoever builds that library, is a much larger surface than
+# mower_map's: ExPolygon, Polyline, Fill/FillRectilinear, Fill/FillConcentric,
+# Fill/FillPlanePath, PerimeterGenerator, ExtrusionEntityCollection, ClipperUtils, and
+# Slic3r::_clipper. See src/coverage_planner.cpp.
+
 ## Compile as C++11, supported in ROS Kinetic and newer
 # add_compile_options(-std=c++11)
 
