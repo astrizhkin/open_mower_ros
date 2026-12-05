@@ -38,21 +38,102 @@ WORKDIR /opt/open_mower_ros
 
 RUN git submodule update --init --recursive
 
+# ---- build-time ignore markers: every fetched submodule this branch cannot build ----
+# A fully-fetched tree is NOT a buildable tree on this branch. Each gitlink carries a manifest of its
+# own, and this recipe has ONE build system (ament/colcon), so colcon must never index a submodule's
+# manifest directly. The exclusions are written out below rather than inferred: an exclusion you can
+# grep for is a decision, one you have to infer is a gap.
+#   src/lib/Slic3r        the vendored fork. Its library IS built here, but through the ament wrapper
+#                         src/lib/slic3r_wrapper in the `slic3r` stage below - never from the fork's
+#                         own manifest, whose <name> is ALSO `slic3r_wrapper`, which makes colcon die
+#                         with "Duplicate package names not supported" before building anything.
+#   src/lib/ntrip_client  the RTK/NTRIP client. Not ported on this branch. Left unignored it is
+#                         indexed as `ntrip_client (ros.catkin)` - measured with `colcon list` in the
+#                         pinned dev image with both submodules fetched - and the main build dies at
+#                         find_package(catkin). What this exclusion stops is the VENDORED build only:
+#                         this image still carries the distro deb ros-jazzy-ntrip-client 1.4.1, from
+#                         this recipe's own rosdep closure - src/open_mower/package.xml declares an
+#                         <exec_depend> on ntrip_client and rosdep resolves that key to the released
+#                         deb - while the gitlink this branch records is upstream tag 1.3.0. Which of
+#                         the two the product runs is an owner question, recorded with the dpkg line
+#                         that measured it in the epic's image-pin record; it is not a build detail,
+#                         and it is not a claim that this image has no RTK/NTRIP client.
+# Neither marker can be committed: a file inside a submodule belongs to the fork. And
+# docker/gen-colcon-ignore.sh cannot write one either - gitlink paths are skipped by design, because a
+# marker there is not versionable from this repository. So the recipe creates them here, at build time,
+# and they are never versioned.
+# The guard after the touches makes the list complete by construction rather than by hand-maintenance:
+# a gitlink this recipe fetches but does not name fails the build naming it, instead of reaching colcon
+# unexamined. The path list is the committed .gitmodules declaration, the same fallback
+# docker/gen-colcon-ignore.sh and tools/gitlinks.py use when the git index is not readable.
+RUN touch /opt/open_mower_ros/src/lib/Slic3r/COLCON_IGNORE \
+        /opt/open_mower_ros/src/lib/ntrip_client/COLCON_IGNORE && \
+    for p in $(sed -n 's/^[[:space:]]*path[[:space:]]*=[[:space:]]*//p' .gitmodules | sed 's/[[:space:]]*$//'); do \
+      if test -f "/opt/open_mower_ros/$p/COLCON_IGNORE"; then \
+        echo "SUBMODULE EXCLUDED FROM THE COLCON BUILD (build-time COLCON_IGNORE, never committed): $p"; \
+      else \
+        echo "FATAL: this recipe fetches submodule $p but neither excludes it above nor builds it in its own stage. Decide which it is: add a named touch with a reason, or add a stage that builds it. Refusing to hand it to colcon unexamined."; \
+        exit 1; \
+      fi; \
+    done && \
+    echo "SUBMODULE EXCLUSIONS COMPLETE: every gitlink declared in .gitmodules is named above or built in its own stage"
 
-# ---- slic3r_coverage_planner: DEAD UNDER THIS RULING, kept visible, not deleted ----
-# The old file built src/lib/Slic3r with catkin and installed it to /opt/prebuilt/slic3r so that
-# slic3r_coverage_planner could link it, then blacklisted slic3r_wrapper from the main build.
-# slic3r_coverage_planner is a catkin manifest, so under this ruling it is EXCLUDED from the build;
-# the prebuilt stage therefore feeds nothing, and the CATKIN_BLACKLIST that went with it names a
-# package colcon never sees. The stage is left commented rather than removed because the planner is a
-# port target, and the related prebuilt-path defect is tracked as task-98 on the flat branch
-# (deprioritised by the owner, 2026-12-01). When the planner is ported, this stage comes back as a
-# colcon stage, not as this one.
-#
-# FROM base AS slic3r
-# COPY --link --from=fetch /opt/open_mower_ros/src/lib/Slic3r /opt/slic3r_workspace/src
-# WORKDIR /opt/slic3r_workspace
-# RUN colcon build ...
+
+# ---- the Slic3r layer: the vendored fork's geometry library, built once, installed to a prefix ----
+# Restored 2026-12-05 by the owner's ruling that the coverage planner stays in the product, built on
+# Slic3r as before. The 2026-12-02 ruling that this branch has ONE build system was a ruling about
+# build systems, not permission to delete a feature: the planner's manifest is ament_cmake now, and
+# the layer below is the colcon form of the ROS 1 recipe's `slic3r` stage. The layer builds the
+# ament wrapper src/lib/slic3r_wrapper - libslic3r plus the geometry libraries the fork bundles - and
+# NOT the fork's own application, which the wrapper configures with EXCLUDE_FROM_ALL and never
+# compiles. Nothing inside src/lib/Slic3r is edited here.
+FROM base AS slic3r
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# The submodule is FETCHED, not copied: the fetch stage ran `git submodule update --init
+# --recursive`, which checks out the gitlink this branch records - src/lib/Slic3r =
+# 48ab075c4c114e07aa935880bcb8f5732cdb37c6, remote https://github.com/astrizhkin/Slic3r. Both
+# directories land at their repository-relative layout because the wrapper resolves the fork as
+# `${CMAKE_CURRENT_SOURCE_DIR}/../Slic3r` (src/lib/slic3r_wrapper/CMakeLists.txt).
+COPY --link --from=fetch /opt/open_mower_ros/src/lib/Slic3r /opt/slic3r_workspace/src/lib/Slic3r
+COPY --link --from=fetch /opt/open_mower_ros/src/lib/slic3r_wrapper /opt/slic3r_workspace/src/lib/slic3r_wrapper
+
+# The fork carries its own ROS 1 wrapper manifest whose <name> is ALSO `slic3r_wrapper`. Colcon
+# indexes it next to the ament wrapper and dies with "Duplicate package names not supported" before
+# building anything. A COLCON_IGNORE inside a submodule belongs to the fork, so it cannot be
+# committed from this repository: it is created here, at build time, and never versioned.
+RUN touch /opt/slic3r_workspace/src/lib/Slic3r/COLCON_IGNORE
+
+WORKDIR /opt/slic3r_workspace
+
+# The layer resolves its OWN dependencies, as the ROS 1 stage did, so its apt step caches on the
+# dependency list rather than on every commit. The path is the wrapper package, NOT `src`, and that
+# is a measured difference from the ROS 1 shape: rosdep does not honour COLCON_IGNORE, and the fork's
+# manifest carries the SAME package name as the wrapper, so the whole-tree form resolves the fork's
+# `catkin` key and never sees the wrapper's boost dependencies at all. The first build attempt of this
+# stage showed exactly that (raw/01-production-build-docker-Dockerfile-31ff8e72-276-devops-2026-12-05.log,
+# Step 16/37): `slic3r_wrapper: Cannot locate rosdep definition for [catkin]`, then
+# `0 upgraded, 0 newly installed`, then one step later
+# `Could NOT find Boost (missing: Boost_INCLUDE_DIR system thread filesystem)`.
+# An empty list is not an error to apt-get - `apt-get install --yes` with no arguments prints its
+# summary and exits 0 - so emptiness is checked here rather than inherited as a silent no-op that
+# surfaces two steps later as a compiler error.
+# The layer's own apt closure, from the wrapper's manifest. Same rule as the main build's step below:
+# a key rosdep cannot resolve is fatal here rather than skipped by `-r` and discovered later as a
+# missing header.
+RUN rosdep install --from-paths src/lib/slic3r_wrapper --ignore-src --rosdistro ${ROS_DISTRO} -r --simulate > /rosdep-layer.txt 2> /rosdep-layer-stderr.txt ; \
+    layer_unresolved=$(sed -n 's/.*Cannot locate rosdep definition for \[\([^]]*\)\].*/\1/p' /rosdep-layer.txt /rosdep-layer-stderr.txt | sort -u) ; \
+    if [ -n "$layer_unresolved" ]; then echo "FATAL: rosdep cannot resolve a key the slic3r layer declares:" ; echo "$layer_unresolved" | sed 's/^/   /' ; echo "It would be silently absent and the layer would stop later at a find_package() that reads like a compiler bug. Name the rosdep key in the manifest (rosdep db | grep -i <name> finds it)." ; exit 1 ; fi ; \
+    apt_install_list=$(sed --expression '1d' /rosdep-layer.txt | sort | tr -d '\n' | sed --expression 's/  apt-get install//g') && \
+    echo "apt list: [$apt_install_list]" && \
+    if [ -z "$apt_install_list" ]; then echo "FATAL: rosdep resolved no system dependencies for the slic3r layer. The wrapper declares libboost-*-dev, so an empty list means the wrapper was not seen."; exit 1; fi && \
+    apt-get update && apt-get install --no-install-recommends --yes $apt_install_list && \
+    rm -rf /var/lib/apt/lists/*
+
+# Installed to a prefix with a setup.bash of its own, which is what the assemble stage below sources.
+RUN bash -c "source /opt/ros/$ROS_DISTRO/setup.bash && \
+    colcon build --merge-install --install-base /opt/prebuilt/slic3r --packages-select slic3r_wrapper"
 
 
 # Dependency resolution. rosdep does NOT honour COLCON_IGNORE, so pointing it at the whole tree asks
@@ -66,17 +147,55 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 WORKDIR /opt/open_mower_ros
 
+# The apt closure of the kept packages, derived from the manifests by rosdep - never hand-typed.
+#
+# A key rosdep cannot resolve is FATAL here, not skipped. `rosdep install -r` prints
+#   ERROR: ... Cannot locate rosdep definition for [name]
+# and then exits 0 and installs the rest, so an unresolvable key becomes a package that is silently
+# absent from this image and a build that stops 20 minutes later at a find_package() that reads like a
+# compiler bug. Measured at the integration tip: `mower_map` declared
+# <build_depend>nlohmann-json3-dev</build_depend>, which is an apt package name, not a rosdep key; the
+# key is `nlohmann-json-dev` (`rosdep resolve nlohmann-json-dev` -> `#apt nlohmann-json3-dev`). The dev
+# recipe names that apt package by hand and the dev image already carries it, so the dev build never
+# saw the gap: two closures, different contents, same tree.
+#
+# ROSDEP_ALLOWED_UNRESOLVED is the list of keys that are knowingly not resolvable, each with its
+# reason below. An exception you can grep for is a decision; one you have to infer is a gap. Anything
+# not on this list stops the build naming the key.
+#
+#   joint_state_controller - a ROS 1 controller name, declared as an <exec_depend> of src/open_mower
+#     and named by params/hardware_specific/STRIGA/drive4x4.yaml; the params are unported on this
+#     branch. It is recorded as an accepted gap by the launch-side gate
+#     (src/open_mower/launch/tools/dep_crosscheck.py). It does not stop the build - an exec_depend is
+#     not needed to compile - but it is why this image carries no joint-state controller, which is a
+#     runtime gap for the hardware line, not a build detail.
+ENV ROSDEP_ALLOWED_UNRESOLVED="joint_state_controller"
+
 RUN apt-get update && \
     bash docker/gen-colcon-ignore.sh --print-kept > /kept_packages.txt && \
     cat /kept_packages.txt && \
-    rosdep install --from-paths $(cat /kept_packages.txt) --ignore-src --rosdistro ${ROS_DISTRO} -r --simulate | \
-    sed --expression '1d' | sort | tr -d '\n' | sed --expression 's/  apt-get install//g' > /apt-install_list \
-    && rm -rf /var/lib/apt/lists/*
+    rosdep install --from-paths $(cat /kept_packages.txt) --ignore-src --rosdistro ${ROS_DISTRO} -r --simulate > /rosdep-sim.txt 2> /rosdep-stderr.txt ; \
+    rosdep_unresolved=$(sed -n 's/.*Cannot locate rosdep definition for \[\([^]]*\)\].*/\1/p' /rosdep-sim.txt /rosdep-stderr.txt | sort -u) ; \
+    if [ -n "$rosdep_unresolved" ]; then \
+      echo "rosdep could not resolve these keys:" ; echo "$rosdep_unresolved" | sed 's/^/   /' ; \
+      for k in $rosdep_unresolved; do \
+        case " ${ROSDEP_ALLOWED_UNRESOLVED} " in \
+          *" $k "*) echo "   allowed, with the reason recorded above: $k" ;; \
+          *) echo "FATAL: rosdep cannot resolve '$k', which a package this image builds declares. It would be silently absent from this image and the build would stop later at a find_package() that reads like a compiler bug. Name the rosdep key in the manifest (rosdep db | grep -i $k finds it), or add '$k' to ROSDEP_ALLOWED_UNRESOLVED in this recipe with a reason." ; exit 1 ;; \
+        esac ; \
+      done ; \
+    fi ; \
+    sed --expression '1d' /rosdep-sim.txt | sort | tr -d '\n' | sed --expression 's/  apt-get install//g' > /apt-install_list ; \
+    if [ ! -s /apt-install_list ]; then echo "FATAL: the resolved apt closure of the kept packages is empty. This guard is a HEURISTIC, not a diagnosis: an empty list is also what a correct kept set produces when every system dependency it declares is already installed in the base image, so read the kept list printed above before reading this as a missing-declaration fault. It is here because apt-get install with no arguments exits 0, which would turn a kept set nobody saw into a silent no-op."; exit 1; fi ; \
+    rm -rf /var/lib/apt/lists/*
 
 
 FROM base AS assemble
 
 ENV DEBIAN_FRONTEND=noninteractive
+
+#Fetch the slic3r layer built above, this only changes if the fork or the wrapper changed (probably never)
+COPY --link --from=slic3r /opt/prebuilt/slic3r /opt/prebuilt/slic3r
 
 COPY --link --from=dependencies /apt-install_list /apt-install_list
 RUN cat /apt-install_list
@@ -86,15 +205,24 @@ RUN apt-get update && \
 
 COPY --link --from=fetch /opt/open_mower_ros /opt/open_mower_ros
 
+# Deleted only now, after the slic3r stage above has already been built and installed from this tree: the main build below excludes the wrapper, so nothing after this line reads the fork's sources.
+RUN rm -rf /opt/open_mower_ros/src/lib/Slic3r
+
 WORKDIR /opt/open_mower_ros
 
-# The build, and the count that gives the green its meaning.
-RUN bash -c "source /opt/ros/$ROS_DISTRO/setup.bash && \
-    colcon build --event-handlers console_direct+ && \
+# The build, and the count that gives the green its meaning. The main workspace build consumes the
+# Slic3r layer: sourcing the prefix puts slic3r_wrapper on CMAKE_PREFIX_PATH and AMENT_PREFIX_PATH,
+# so find_package(slic3r_wrapper) in src/lib/slic3r_coverage_planner/CMakeLists.txt resolves the
+# prebuilt archives instead of rebuilding them. --packages-ignore is the colcon form of the ROS 1
+# -DCATKIN_BLACKLIST_PACKAGES=slic3r_wrapper: the wrapper is built ONCE, in the slic3r stage, and the
+# planner is built here against it.
+RUN bash -c "source /opt/ros/$ROS_DISTRO/setup.bash && source /opt/prebuilt/slic3r/setup.bash && \
+    colcon build --packages-ignore slic3r_wrapper --event-handlers console_direct+ && \
     echo '=============================================================' && \
     echo 'IMAGE BUILD COVERAGE - this is not a statement that the product works' && \
     bash docker/gen-colcon-ignore.sh | grep -E '^== (examined|excluded|kept|UNKNOWN)' && \
     echo 'built packages:' && ls install && \
+    echo 'slic3r_wrapper: NOT in that list by design - built in the slic3r stage, installed to /opt/prebuilt/slic3r, excluded from this build' && \
     echo '============================================================='"
 
 RUN echo "export OM_SOFTWARE_VERSION=$(git describe --tags || git describe --always || echo "v0.0.0")" > version_info.env

@@ -11,52 +11,83 @@
 # So this is not a refactor of an existing gate: **it is the first runner.** An instrument
 # nobody invokes is not a gate (TEAM.md §3).
 #
-# WHAT IT RUNS, IN THIS ORDER — 10 steps
+# WHAT IT RUNS, IN THIS ORDER — 11 steps
 #   1 tools/check_manifests.py                      pre-build: every package.xml must parse
 #   2 docker/gen-colcon-ignore.sh                   the marker set, derived from the tree
 #   3 tools/config_census/census.py --expect        the config surface: state + name sets
 #   4 tools/config_census/plain_reads.py --expect   the same fixture assertion + the plain reads
-#   5 tools/image_recipe_check.py                   pre-build: the recipe vs the image it runs in
-#   6 submodule_precondition                        the vendored Slic3r fork: populated, and
-#                                                 ignored by colcon. Pre-build, and it MUTATES
-#                                                 the tree: it creates src/lib/Slic3r/COLCON_IGNORE
-#   7 colcon build --merge-install                  the build itself
-#   8 tools/package_state.py check                  post-build: state list vs tree
-#   9 src/open_mower/launch/tools/dep_crosscheck.py launch tree vs manifest vs pinned lists
-#  10 src/open_mower/launch/tools/deployed_params_check.py
+#   5 tools/image_recipe_check.py                   pre-build: the DEV recipe vs the image it runs in
+#   6 tools/recipe_source_delete_check.py           pre-build: the PRODUCTION recipes vs the tree's
+#                                                 configure-time source paths (a gitlink a recipe
+#                                                 deletes, or hands to colcon unignored)
+#   7 submodule_precondition                        EVERY gitlink this tree declares: populated, and
+#                                                 ignored by colcon when its own manifest is catkin.
+#                                                 Pre-build, and it MUTATES the tree: it creates a
+#                                                 build-time COLCON_IGNORE inside each such submodule
+#   8 colcon build --merge-install                  the build itself
+#   9 tools/package_state.py check                  post-build: state list vs tree
+#  10 src/open_mower/launch/tools/dep_crosscheck.py launch tree vs manifest vs pinned lists
+#  11 src/open_mower/launch/tools/deployed_params_check.py
 #                                                 params/deployed/ wraps vs the deployed files
 #
-# Step 6 exists because the build used to answer differently depending on whether someone had
-# happened to fetch a submodule, and neither answer named itself. `src/lib/Slic3r` is a gitlink
-# (mode 160000 in `git ls-files -s`, listed in `.gitmodules`), so it is EMPTY in a fresh worktree:
-#   empty      -> `slic3r_wrapper`'s own CMakeLists refuses (the `SLIC3R_VENDORED_DIR` guard)
+# Step 6 is task-276's, and it exists because step 5 only ever read ONE recipe. At `ros2_dev`
+# both production recipes were broken and nothing could see it: `docker/Dockerfile.proxy` ran
+# `rm -rf /opt/open_mower_ros/src/lib/Slic3r` with the stage that builds that tree commented out,
+# and `docker/Dockerfile` never deleted nor ignored the fetched submodule, so its main build died
+# on `Duplicate package names not supported`. One defect, two symptoms. The step is static — it
+# reads the recipes and the tree, costs milliseconds — and it sits with the other pre-build
+# environment checks, before the build is paid for. Its failure lines name the recipe FILE and LINE
+# and the SOURCE PATH, because a gate that says "inconsistent" without naming both is not actionable.
+#
+# Step 7 exists because the build used to answer differently depending on whether someone had
+# happened to fetch a submodule, and neither answer named itself. A gitlink (mode 160000 in
+# `git ls-files -s`, declared in `.gitmodules`) is EMPTY in a fresh worktree, so for each one:
+#   empty      -> the tree cannot answer the build question. For `src/lib/Slic3r` specifically,
+#                 `slic3r_wrapper`'s own CMakeLists refuses (the `SLIC3R_VENDORED_DIR` guard)
 #                 part-way through the build, and every step after the build is unreachable.
-#   populated  -> the fork carries its OWN catkin wrapper, `src/lib/Slic3r/package.xml`, whose
-#                 `<name>` is also `slic3r_wrapper`. colcon indexes both manifests and dies with
-#                 "Duplicate package names not supported" before a single package is built.
+#   populated  -> the submodule's OWN manifest reaches colcon. What kills the build depends on the
+#                 manifest, and both deaths were measured on this branch:
+#                   src/lib/Slic3r       its `<name>` is also `slic3r_wrapper`, so colcon dies with
+#                                        "Duplicate package names not supported" before a single
+#                                        package is built.
+#                   src/lib/ntrip_client its build system is catkin, so colcon configures it and it
+#                                        dies at `find_package(catkin)`. `colcon list` in the pinned
+#                                        dev image indexes it as `ntrip_client (ros.catkin)`.
+# So the step covers EVERY gitlink the tree declares, not the one that hurt first. A step tied to a
+# single path is a step that stays green while the next submodule breaks the build, and the second
+# symptom of exactly that is the production build that stopped on `ntrip_client` after the Slic3r
+# layer had already gone green.
+# The gitlink set comes from the same rule as `docker/gen-colcon-ignore.sh` and `tools/gitlinks.py`:
+# the git index is the authority, and where it cannot be read — a linked worktree bind-mounted into
+# a container has a `.git` POINTER FILE to a host path that does not exist inside the container, so
+# `git ls-files` dies with `fatal: not a git repository` — the fallback is the committed `.gitmodules`
+# path list. Never an existence test. The source that answered is printed with the counts.
+# Population is proved by a file test INSIDE the submodule, never by `git submodule status`, which
+# prints the uninitialised form for a populated submodule in a linked worktree.
 # The marker colcon needs cannot be versioned from this repository — a file inside a submodule
 # belongs to the fork — and `docker/gen-colcon-ignore.sh --apply` must not be pointed at it
 # either: that writes into a submodule and reports the superproject as modified. So the runner
 # creates it here, at build time, and never commits it. The stamp consequence is owned by the root
-# AGENTS.md: a populated tree then shows exactly one source-level dirty line, ` M src/lib/Slic3r`,
-# and that line is this marker, not someone's edit.
-# The step refuses with **2 — could not ask** when the submodule is not populated, printing the
-# exact command that fixes it, rather than skipping. A step that quietly passes in the tree where
-# its subject is absent is the same defect as a tool that counts a gitlink as a package: the
-# answer depends on incidental tree state. It sits immediately BEFORE the build, not at the top of
-# the run, so every step that was already reachable in an empty tree stays reachable.
-# The check is unconditional on purpose: it is tied to `src/lib/slic3r_wrapper`, the one package
-# in this tree that consumes the fork (its CMakeLists names `../Slic3r`). If that package ever
-# goes, this step goes in the same commit — a conditional here could skip.
+# AGENTS.md: a populated tree then shows one source-level dirty line per marked submodule,
+# ` M src/lib/<submodule>`, and those lines are these markers, not someone's edit.
+# The step refuses with **2 — could not ask** when a gitlink is not populated, printing the exact
+# command that fixes it, rather than skipping. A step that quietly passes in the tree where its
+# subject is absent is the same defect as a tool that counts a gitlink as a package: the answer
+# depends on incidental tree state. It sits immediately BEFORE the build, not at the top of the run,
+# so every step that was already reachable in an empty tree stays reachable.
+# A gitlink whose manifest is NOT catkin is printed and left unmarked rather than silently marked:
+# whether such a submodule should be built is a decision, and the printed line is where a reader
+# sees that nobody made one. The production recipes carry the same list as named `touch` lines with
+# a reason each, and fail the build naming any fetched gitlink neither marked nor built in a stage.
 #
-# Step 10 is task-244's, and it carries the runner's only HOST dependency: it reads the
+# Step 11 is task-244's, and it carries the runner's only HOST dependency: it reads the
 # machine's deployed parameter directory, so the invocation must bind-mount it read-only
 # (`-v $WS/striga-container/mower_params:/data/mower_params:ro` — the root AGENTS.md runner
 # block owns the line). Without the mount the step exits **2 — could not ask — and stops the
 # run**: a runner that passed because the owner's directory was not mounted would be a green
 # coat, not a gate. The step never writes to the deployed side.
 #
-# Steps 1, 2 and 8 are the ones TEAM.md §2.2 already named, in the same positions: the
+# Steps 1, 2 and 9 are the ones TEAM.md §2.2 already named, in the same positions: the
 # manifest check and the ignore generator BEFORE the build, the package-state check AFTER
 # it. Steps 3, 4 and 9 are the ones nothing used to run.
 #
@@ -77,7 +108,7 @@
 #
 # ENVIRONMENT
 # Run it inside the ROS 2 dev image, where the image entrypoint has sourced
-# /opt/ros/jazzy/setup.bash. Override the entrypoint and step 7 dies with 127 /
+# /opt/ros/jazzy/setup.bash. Override the entrypoint and step 8 dies with 127 /
 # "Could not find ament_cmake" — that is an environment fault, not a code fault, and the
 # line below says which. Native amd64 on this host (§4.5); the header prints the arch so
 # the evidence names what it measured.
@@ -86,7 +117,7 @@
 #   docker run --rm --platform linux/amd64 -v $WS/wt/<tree>:/ws \
 #     -v $WS/striga-container/mower_params:/data/mower_params:ro <image> \
 #     bash -lc 'cd /ws && ./docker/branch-check.sh'
-# (the mower_params ro-mount is required by step 10; without it step 10 exits 2 — could not
+# (the mower_params ro-mount is required by step 11; without it step 11 exits 2 — could not
 #  ask — which is the honest red, not a skip. The canonical line is owned by root AGENTS.md.)
 #
 # WHICH IMAGE step 5 compares against — and why no id is written in this file
@@ -157,38 +188,106 @@ printf '== step 5 image argument: %s\n' \
   "${IMAGE:-none — step 5 inspects the image this run is executing in}"
 
 # ---------------------------------------------------------------------------------------
-# Step 6 — the vendored Slic3r submodule, populated and ignored (see the header)
+# Step 7 — every gitlink this tree declares: populated, and marked if its manifest is catkin
 # ---------------------------------------------------------------------------------------
-SLIC3R_SUBMODULE="src/lib/Slic3r"
-# The same populated test `src/lib/slic3r_wrapper/CMakeLists.txt` applies to
-# `SLIC3R_VENDORED_DIR`, so the runner and the package cannot disagree about what
-# "populated" means.
-SLIC3R_POPULATED_TEST="$SLIC3R_SUBMODULE/src/CMakeLists.txt"
-SLIC3R_FIX_CMD="git submodule update --init src/lib/Slic3r"
+# The gitlink set: the index is the authority, .gitmodules is the fallback. Same rule, same
+# fallback, same printed source as docker/gen-colcon-ignore.sh and tools/gitlinks.py — three
+# instruments reading one rule is what keeps their counts comparable.
+GITLINKS=()
+if gitlink_index=$(git ls-files -s 2>/dev/null); then
+  while IFS= read -r g; do [ -n "$g" ] && GITLINKS+=("$g"); done \
+    < <(printf '%s\n' "$gitlink_index" | awk -F'\t' '$1 ~ /^160000 /{print $2}')
+  GITLINK_SOURCE="git index (mode 160000)"
+elif [ -f .gitmodules ]; then
+  # Trailing blanks only: `tr -d '[:space:]'` here also eats the newlines and collapses the list
+  # into one bogus path — the same trap docker/gen-colcon-ignore.sh names in its own comment.
+  while IFS= read -r g; do [ -n "$g" ] && GITLINKS+=("$g"); done \
+    < <(sed -n 's/^[[:space:]]*path[[:space:]]*=[[:space:]]*//p' .gitmodules | sed 's/[[:space:]]*$//')
+  GITLINK_SOURCE=".gitmodules (the git index is not readable from here)"
+else
+  GITLINK_SOURCE="nothing - no readable git index and no .gitmodules in this tree"
+fi
+
+# Population, proved by a file test inside the submodule. For src/lib/Slic3r the test is the one
+# src/lib/slic3r_wrapper/CMakeLists.txt applies to SLIC3R_VENDORED_DIR, so the runner and the
+# package cannot disagree about what "populated" means. For any other gitlink the test is the
+# general one: the directory holds entries. `git submodule status` is not used anywhere here — in a
+# linked worktree it prints the uninitialised form for a submodule that IS populated.
+populated_test () {          # 0 = populated, 1 = empty
+  local g="$1"
+  if [ "$g" = "src/lib/Slic3r" ]; then
+    [ -f "$g/src/CMakeLists.txt" ]
+  else
+    [ -n "$(ls -A "$g" 2>/dev/null)" ]
+  fi
+}
+
+# The same catkin classification docker/gen-colcon-ignore.sh applies: <build_type>catkin</build_type>,
+# or no <build_type> at all with <buildtool_depend>catkin</buildtool_depend>.
+manifest_is_catkin () {
+  local manifest="$1" build_type
+  build_type=$(sed -n 's:.*<build_type>[[:space:]]*\([^<]*\)[[:space:]]*</build_type>.*:\1:p' "$manifest" | head -1 | tr -d '[:space:]')
+  if [ -n "$build_type" ]; then
+    [ "$build_type" = "catkin" ]
+  else
+    grep -qE '<buildtool_depend>[[:space:]]*catkin[[:space:]]*</buildtool_depend>' "$manifest"
+  fi
+}
 
 submodule_precondition () {
-  if [ ! -f "$SLIC3R_POPULATED_TEST" ]; then
-    printf 'SUBMODULE NOT POPULATED: %s is a git submodule (.gitmodules) and is empty in this tree.\n' "$SLIC3R_SUBMODULE"
-    printf 'slic3r_wrapper cannot configure without it: the build would fail part-way through with a\n'
-    printf 'CMake error and leave the post-build steps unreachable. Run this, then re-run the runner:\n'
-    printf '  %s\n' "$SLIC3R_FIX_CMD"
-    printf 'Exit 2 = could not ask. The tree cannot answer the build question; it is no verdict on the code.\n'
+  if [ "$GITLINK_SOURCE" = "nothing - no readable git index and no .gitmodules in this tree" ]; then
+    printf 'CANNOT ASK: this tree declares no gitlink set — the git index is unreadable from here and there is no .gitmodules to fall back on.\n'
+    printf 'Exit 2 = could not ask. It is no verdict on the code.\n'
     return 2
   fi
-  if [ ! -f "$SLIC3R_SUBMODULE/COLCON_IGNORE" ]; then
-    : > "$SLIC3R_SUBMODULE/COLCON_IGNORE" || {
-      printf 'CANNOT WRITE THE BUILD MARKER: %s/COLCON_IGNORE could not be created.\n' "$SLIC3R_SUBMODULE"
-      printf 'Without it colcon dies with "Duplicate package names not supported: slic3r_wrapper", because\n'
-      printf 'the fork'"'"'s own manifest (%s/package.xml) declares that same package name.\n' "$SLIC3R_SUBMODULE"
+  local gitlink_list="" g
+  for g in "${GITLINKS[@]}"; do gitlink_list="$gitlink_list $g"; done
+  printf '== gitlinks examined (source of the rule): %d%s\n' "${#GITLINKS[@]}" "$gitlink_list"
+  local marked=0 unmarked=0
+  for g in "${GITLINKS[@]}"; do
+    if ! populated_test "$g"; then
+      printf 'SUBMODULE NOT POPULATED: %s is a gitlink (.gitmodules) and is empty in this tree.\n' "$g"
+      printf 'The build cannot answer for a tree whose submodules are half-fetched: fetched and unignored, a\n'
+      printf 'submodule hands its own manifest to colcon; unfetched, it hands nothing. For src/lib/Slic3r the\n'
+      printf 'first symptom is a CMake error part-way through the build that leaves every post-build step\n'
+      printf 'unreachable. Run this, then re-run the runner:\n'
+      printf '  git submodule update --init %s\n' "$g"
+      printf 'Exit 2 = could not ask. The tree cannot answer the build question; it is no verdict on the code.\n'
       return 2
-    }
-    printf 'created %s/COLCON_IGNORE — the build marker for the fork'"'"'s own catkin manifest.\n' "$SLIC3R_SUBMODULE"
-  else
-    printf 'build marker already present: %s/COLCON_IGNORE\n' "$SLIC3R_SUBMODULE"
-  fi
-  printf 'Expected tree state afterwards: the superproject reports one source-level dirty line,\n'
-  printf '" M %s". That is this marker — it cannot be committed from this repository, so do not\n' "$SLIC3R_SUBMODULE"
-  printf '"clean" it with git checkout; take the clean-tree stamp before this step, or with that line.\n'
+    fi
+    if [ ! -f "$g/package.xml" ]; then
+      printf '  %s: populated, no ROS manifest of its own — nothing to mark\n' "$g"
+      unmarked=$((unmarked+1))
+      continue
+    fi
+    if ! manifest_is_catkin "$g/package.xml"; then
+      printf '  %s: populated, its manifest is NOT catkin — NOT marked. colcon will index and build it.\n' "$g"
+      printf '     If this branch is not meant to build it, that is a decision to write down here, not one to\n'
+      printf '     leave to colcon.\n'
+      unmarked=$((unmarked+1))
+      continue
+    fi
+    if [ -f "$g/COLCON_IGNORE" ]; then
+      printf '  %s: populated, catkin manifest, build marker already present: %s/COLCON_IGNORE\n' "$g" "$g"
+    else
+      if ! : > "$g/COLCON_IGNORE"; then
+        printf 'CANNOT WRITE THE BUILD MARKER: %s/COLCON_IGNORE could not be created.\n' "$g"
+        printf 'Without it colcon indexes the submodule'"'"'s own manifest (%s/package.xml) and stops before\n' "$g"
+        printf 'building anything: for src/lib/Slic3r with "Duplicate package names not supported:\n'
+        printf 'slic3r_wrapper", because the fork declares that same name; for src/lib/ntrip_client at\n'
+        printf 'find_package(catkin).\n'
+        return 2
+      fi
+      printf '  %s: populated, catkin manifest -> created %s/COLCON_IGNORE at build time (never committed)\n' "$g" "$g"
+    fi
+    marked=$((marked+1))
+  done
+  printf '== gitlink preconditions: %d examined, %d marked (catkin, never built from their own manifest), %d not marked\n' \
+    "${#GITLINKS[@]}" "$marked" "$unmarked"
+  printf 'Expected tree state afterwards: the superproject reports one source-level dirty line per marked\n'
+  printf 'submodule, " M src/lib/<submodule>". Those lines are these markers — they cannot be committed from\n'
+  printf 'this repository, so do not "clean" them with git checkout; take the clean-tree stamp before this\n'
+  printf 'step, or with those lines.\n'
   return 0
 }
 
@@ -201,12 +300,13 @@ RECIPE_ARGS=(--dockerfile docker/dev/ros2/Dockerfile)
 if [ -n "$IMAGE" ]; then RECIPE_ARGS+=(--image "$IMAGE"); fi
 run_step 5 "image recipe vs image"  python3 -B tools/image_recipe_check.py "${RECIPE_ARGS[@]}"
 
-run_step 6 "vendored Slic3r submodule precondition" submodule_precondition
+run_step 6 "production recipes vs configure-time sources" python3 -B tools/recipe_source_delete_check.py
+run_step 7 "gitlink preconditions (all submodules: populated + build-time markers)" submodule_precondition
 
-run_step 7 "colcon build --merge-install" colcon build --merge-install
-run_step 8 "package_state check"    python3 -B tools/package_state.py check
-run_step 9 "dep_crosscheck"         python3 -B src/open_mower/launch/tools/dep_crosscheck.py
-run_step 10 "deployed params vs wraps" python3 -B src/open_mower/launch/tools/deployed_params_check.py --deployed /data/mower_params
+run_step 8 "colcon build --merge-install" colcon build --merge-install
+run_step 9 "package_state check"    python3 -B tools/package_state.py check
+run_step 10 "dep_crosscheck"        python3 -B src/open_mower/launch/tools/dep_crosscheck.py
+run_step 11 "deployed params vs wraps" python3 -B src/open_mower/launch/tools/deployed_params_check.py --deployed /data/mower_params
 
 printf '\nBRANCH CHECK PASSED: %d steps, every one exit 0.\n' "$STEPS"
 exit 0
