@@ -150,11 +150,36 @@ ENV DEBIAN_FRONTEND=noninteractive
 #   invisible to the recipe check by construction, and a base-image change would drop a node with
 #   nothing going red.
 #
-# libpolyclipping-dev (6.4.2-7, the polygon clipping library) is deliberately NOT declared yet.
-#   The name is a trap worth recording here: `libclipper-dev` (2.1.20201109-2build1) is a
-#   **crystallographic computing kit** — it installs happily and the build still fails. Whether
-#   the map port needs apt Clipper at all is an open ruling: the vendored fork bundles its own
-#   Clipper 6.4.2, so apt Clipper is only needed if the wrapper calls are re-implemented.
+# libpolyclipping-dev (6.4.2-7, the polygon clipping library) is NOT declared — and as of
+#   2026-12-05 that is a ruling, not an open question. The owner decided Slic3r stays in the
+#   product and is built as before, so the map service keeps calling the vendored library's own
+#   geometry wrapper and the packaged Clipper is needed by nothing; declaring it would add a
+#   dependency for a design that has just been cancelled. Re-measured here from a refreshed amd64
+#   index: candidate 6.4.2-7, "Polygon and line clipping and offsetting library (development
+#   files)" — the same Clipper 6.4.2 the vendored fork bundles.
+#   The name stays a trap worth recording: `libclipper-dev` (2.1.20201109-2build1, amd64) is an
+#   "object oriented development kit for crystallographic computing" — it installs happily and
+#   the build still fails. If the Slic3r ruling ever reverses, the line is `libpolyclipping-dev`,
+#   never `libclipper-dev`.
+#
+# ros-jazzy-controller-manager 4.50.0-1noble.20261105.140731 (amd64) — the apt package behind the
+#   name the product manifest declares as `controller_manager`: "the main runnable entrypoint of
+#   ros2_control and home of controller management and resource management". Measured from a
+#   refreshed amd64 index on 2026-12-05, not typed from memory; `ros-jazzy-ros2-control`
+#   (4.50.0-1noble.20261105.150451) is the metapackage and is NOT declared — the manifest names
+#   the one package, so the recipe names the one package.
+#   Why it was missing and why nothing complained: the manifest declares it, neither the recipe
+#   nor the image carried it (measured: `dpkg -l` no match; `apt-cache rdepends --installed`
+#   empty, so nothing already declared pulls it), and the recipe check cannot see that gap **by
+#   construction** — it asserts declared ⊆ installed, so a needed-but-undeclared package is
+#   invisible to it no matter what the image holds. The instrument that does read the manifest
+#   (`dep_crosscheck`) never looks at the image. The two instruments never meet, and that seam is
+#   where this package sat.
+#   Size, measured before building: `apt-get install -s` of this one name in image
+#   fafec8ff5400 = 49 Inst lines, 49 new, 0 already installed — 21 `ros-jazzy-*` plus 28 Ubuntu
+#   support libs (the ruby stack the gz/sdformat vendors pull, liburdfdom-headers-dev, unzip, zip,
+#   fonts-lato). `--print-uris` in simulate mode returns 0 URIs on this apt, so no download size
+#   was measured; the size claim for this image is its own before/after.
 #
 # Size, measured before building: `apt-get install -s` of these 12 names in the previous image
 # = 389 Inst lines, 380 new + 9 already installed.
@@ -168,6 +193,7 @@ RUN apt-get update && apt-get install --no-install-recommends --yes \
         libwebsocketpp-dev \
         nlohmann-json3-dev \
         python3-colcon-common-extensions \
+        ros-${ROS2_DISTRO}-controller-manager \
         ros-${ROS2_DISTRO}-grid-map-core \
         ros-${ROS2_DISTRO}-grid-map-cv \
         ros-${ROS2_DISTRO}-grid-map-msgs \
