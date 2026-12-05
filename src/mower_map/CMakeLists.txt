@@ -1,245 +1,156 @@
-cmake_minimum_required(VERSION 3.0.2)
+cmake_minimum_required(VERSION 3.8)
 project(mower_map)
 
-include(FetchContent)
+# ROS 2 (ament_cmake / colcon) port, task-263. The catkin form of this file is gone:
+# there is no dual-compat conditional and no second manifest on this branch.
 
-FetchContent_Declare(json URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz)
-FetchContent_MakeAvailable(json)
+find_package(ament_cmake REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(rcl_interfaces REQUIRED)
+find_package(builtin_interfaces REQUIRED)
+find_package(std_msgs REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(nav_msgs REQUIRED)
+find_package(sensor_msgs REQUIRED)
+find_package(visualization_msgs REQUIRED)
+find_package(tf2_geometry_msgs REQUIRED)
+find_package(grid_map_core REQUIRED)
+find_package(grid_map_cv REQUIRED)
+find_package(grid_map_ros REQUIRED)
+find_package(xbot_msgs REQUIRED)
+find_package(xbot_driver_gps REQUIRED)
+find_package(robot_localization REQUIRED)
+find_package(rosidl_default_generators REQUIRED)
 
-## Compile as C++11, supported in ROS Kinetic and newer
-# add_compile_options(-std=c++11)
-
+# OpenCV and nlohmann/json are ordinary CMake packages, not ament packages, so they are
+# find_package()d and linked directly rather than passed to ament_target_dependencies.
 find_package(OpenCV REQUIRED)
-include_directories(${OpenCV_INCLUDE_DIRS})
+find_package(nlohmann_json REQUIRED)
 
+# JSON comes from the distro package `nlohmann-json3-dev` (3.11.3-1 on noble), which is
+# the SAME upstream version this build used to download. The previous file fetched
+#   FetchContent_Declare(json URL .../releases/download/v3.11.3/json.tar.xz)
+# which made every build of this package depend on network access to GitHub at compile
+# time. A build that phones home during compilation cannot be built in a depot, and the
+# dependency was already pinned to a version the distro ships, so the fetch is deleted
+# rather than mirrored. If the apt candidate ever falls behind a version this code needs,
+# that is a recipe decision to make out loud, not something to hide in a build file.
 
-## Find catkin macros and libraries
-## if COMPONENTS list like find_package(catkin REQUIRED COMPONENTS xyz)
-## is used, also find other catkin packages
-find_package(catkin REQUIRED
-        roscpp
-        std_msgs
-        geometry_msgs
-        message_generation
-        robot_localization
-        grid_map_core
-        grid_map_ros
-        grid_map_filters
-        grid_map_cv
-        rosbag
-        xbot_msgs
-        slic3r_wrapper
-        xbot_driver_gps
-        )
+# The vendored Slic3r fork, consumed as a CMake package named `slic3r_wrapper` (the
+# <name> in src/lib/Slic3r/package.xml). This is a PREREQUISITE, not something this branch
+# provides: on the ROS 1 line the package was resolved as a catkin COMPONENT, and there is
+# no ament-side equivalent yet. Owner ruling (2026-12-05): build the vendored library and
+# keep the geometry calls exactly as they are; do NOT re-implement the wrapper on raw
+# Clipper. So this line states what the consumer needs and nothing more.
+#
+# What `mower_map` actually needs from it, measured from the only file that uses it
+# (src/mower_map_service.cpp):
+#   header:            "ClipperUtils.hpp"  (flat on the include path, i.e.
+#                      src/lib/Slic3r/xs/src/libslic3r/ must be an include directory)
+#   transitively:      libslic3r.h, clipper.hpp, Polygon.hpp, MultiPoint.hpp, Point.hpp,
+#                      ExPolygon.hpp, Surface.hpp
+#   symbols used:      Slic3r::Polygon (points, area(), simplify(t, Polygons&)),
+#                      Slic3r::Point, Slic3r::Polygons, Slic3r::scale_, Slic3r::unscale
+#   link:              libslic3r (Polygon.cpp / MultiPoint.cpp / ClipperUtils.cpp and their
+#                      transitive objects) plus the Clipper library the fork bundles
+#   a trap for the packager: the unqualified names above work because
+#                      xs/src/libslic3r/libslic3r.h ends with `using namespace Slic3r;`.
+#                      Anything that hides that header behind a namespace-qualified
+#                      wrapper changes this package's source, not just its link line.
+#
+# `libpolyclipping-dev` is NOT used here: the owner ruled that the vendored Clipper is the
+# one that gets built, so the distro copy would be a second, different Clipper in the same
+# binary.
+# The node target is behind an explicit option that defaults OFF, and that is a stop-gap
+# with a named cause, not a permanent shape.
+#
+# Why it is OFF: the node needs the vendored Slic3r library (see the contract above), which
+# does not build on the ROS 2 line yet. Declaring the target anyway makes `colcon build`
+# fail on a missing prerequisite, which says nothing about this port and will be read as a
+# defect in it. Deleting the target would drop a feature, which is the mistake this branch
+# is explicitly not allowed to repeat. So the target stays written out in full, and the
+# option is the one line that changes when the prerequisite lands:
+#     cmake -DMOWER_MAP_BUILD_NODE=ON
+# The WARNING below is printed on every configure so the gap is visible in build output
+# rather than discoverable only by someone looking for a missing executable.
+#
+# Consequence, stated plainly: with the node not built, nothing installs
+# lib/mower_map/mower_map_service, so the product-form simulation start still fails naming
+# `package 'mower_map' not found` at the launch level. The product-start failure marker does
+# NOT move on this branch. The rosidl half of the port does build, and that is what this
+# package contributes until Slic3r lands.
+option(MOWER_MAP_BUILD_NODE
+  "Build the mower_map_service node. Requires the vendored Slic3r library (slic3r_wrapper) to be resolvable." OFF)
 
-## System dependencies are found with CMake's conventions
-# find_package(Boost REQUIRED COMPONENTS system)
-
-
-## Uncomment this if the package has a setup.py. This macro ensures
-## modules and global scripts declared therein get installed
-## See http://ros.org/doc/api/catkin/html/user_guide/setup_dot_py.html
-# catkin_python_setup()
-
-################################################
-## Declare ROS messages, services and actions ##
-################################################
-
-## To declare and build messages, services or actions from within this
-## package, follow these steps:
-## * Let MSG_DEP_SET be the set of packages whose message types you use in
-##   your messages/services/actions (e.g. std_msgs, actionlib_msgs, ...).
-## * In the file package.xml:
-##   * add a build_depend tag for "message_generation"
-##   * add a build_depend and a exec_depend tag for each package in MSG_DEP_SET
-##   * If MSG_DEP_SET isn't empty the following dependency has been pulled in
-##     but can be declared for certainty nonetheless:
-##     * add a exec_depend tag for "message_runtime"
-## * In this file (CMakeLists.txt):
-##   * add "message_generation" and every package in MSG_DEP_SET to
-##     find_package(catkin REQUIRED COMPONENTS ...)
-##   * add "message_runtime" and every package in MSG_DEP_SET to
-##     catkin_package(CATKIN_DEPENDS ...)
-##   * uncomment the add_*_files sections below as needed
-##     and list every .msg/.srv/.action file to be processed
-##   * uncomment the generate_messages entry below
-##   * add every package in MSG_DEP_SET to generate_messages(DEPENDENCIES ...)
-
-## Generate messages in the 'msg' folder
-add_message_files(
-        FILES
-        MapArea.msg
+# Every interface is listed explicitly. rosidl does not glob, and a file that is not named
+# here is silently absent from the generated package: the package still "builds green" and
+# a consumer fails at compile time.
+rosidl_generate_interfaces(${PROJECT_NAME}
+  "msg/MapArea.msg"
+  "srv/AddMowingAreaSrv.srv"
+  "srv/AppendMapSrv.srv"
+  "srv/ClearMapSrv.srv"
+  "srv/ClearNavPointSrv.srv"
+  "srv/ConvertToNavigationAreaSrv.srv"
+  "srv/DeleteMowingAreaSrv.srv"
+  "srv/GetDockingPointSrv.srv"
+  "srv/GetMowingAreaSrv.srv"
+  "srv/GetMowingAreasSrv.srv"
+  "srv/NewMapSrv.srv"
+  "srv/SetDockingPointSrv.srv"
+  "srv/SetNavPointSrv.srv"
+  DEPENDENCIES builtin_interfaces geometry_msgs std_msgs
 )
 
-## Generate services in the 'srv' folder
-add_service_files(
-        FILES
-        AddMowingAreaSrv.srv
-        AppendMapSrv.srv
-        ConvertToNavigationAreaSrv.srv
-        DeleteMowingAreaSrv.srv
-        GetDockingPointSrv.srv
-        GetMowingAreaSrv.srv
-        GetMowingAreasSrv.srv
-        SetDockingPointSrv.srv
-        ClearNavPointSrv.srv
-        SetNavPointSrv.srv
-        ClearMapSrv.srv
-        NewMapSrv.srv
-)
+if(MOWER_MAP_BUILD_NODE)
+  find_package(slic3r_wrapper REQUIRED)
 
-## Generate actions in the 'action' folder
-# add_action_files(
-#   FILES
-#   Action1.action
-#   Action2.action
-# )
+  add_executable(mower_map_service
+    src/mower_map_service.cpp
+  )
 
-## Generate added messages and services with any dependencies listed here
-generate_messages(
-        DEPENDENCIES
-        std_msgs
-        geometry_msgs
-)
+  ament_target_dependencies(mower_map_service
+    rclcpp
+    rcl_interfaces
+    std_msgs
+    geometry_msgs
+    nav_msgs
+    sensor_msgs
+    visualization_msgs
+    tf2_geometry_msgs
+    grid_map_core
+    grid_map_cv
+    grid_map_ros
+    xbot_msgs
+    xbot_driver_gps
+    robot_localization
+  )
 
-################################################
-## Declare ROS dynamic reconfigure parameters ##
-################################################
+  # Interfaces generated by this same package are reached through the typesupport target;
+  # a plain ament_target_dependencies() on ${PROJECT_NAME} does not work from inside the
+  # package that generates them.
+  rosidl_get_typesupport_target(cpp_typesupport_target ${PROJECT_NAME} "rosidl_typesupport_cpp")
+  target_link_libraries(mower_map_service "${cpp_typesupport_target}")
+  target_link_libraries(mower_map_service
+    ${OpenCV_LIBS}
+    nlohmann_json::nlohmann_json
+    slic3r_wrapper::slic3r_wrapper
+  )
+  target_include_directories(mower_map_service PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+  )
 
-## To declare and build dynamic reconfigure parameters within this
-## package, follow these steps:
-## * In the file package.xml:
-##   * add a build_depend and a exec_depend tag for "dynamic_reconfigure"
-## * In this file (CMakeLists.txt):
-##   * add "dynamic_reconfigure" to
-##     find_package(catkin REQUIRED COMPONENTS ...)
-##   * uncomment the "generate_dynamic_reconfigure_options" section below
-##     and list every .cfg file to be processed
+  install(TARGETS mower_map_service
+    DESTINATION lib/${PROJECT_NAME}
+  )
+else()
+  message(WARNING
+    "mower_map: the mower_map_service NODE IS NOT BUILT. Cause: the vendored Slic3r "
+    "library (slic3r_wrapper) has no ROS 2 build yet, and the node's geometry calls come "
+    "from it. Only the rosidl interfaces of this package are built. Flip "
+    "-DMOWER_MAP_BUILD_NODE=ON when slic3r_wrapper is resolvable. This is a blocked rung "
+    "with a named cause, tracked in team/epic/epic-1-ros2; it is not a feature removal.")
+endif()
 
-## Generate dynamic reconfigure parameters in the 'cfg' folder
-# generate_dynamic_reconfigure_options(
-#   cfg/DynReconf1.cfg
-#   cfg/DynReconf2.cfg
-# )
-
-###################################
-## catkin specific configuration ##
-###################################
-## The catkin_package macro generates cmake config files for your package
-## Declare things to be passed to dependent projects
-## INCLUDE_DIRS: uncomment this if your package contains header files
-## LIBRARIES: libraries you create in this project that dependent projects also need
-## CATKIN_DEPENDS: catkin_packages dependent projects also need
-## DEPENDS: system dependencies of this project that dependent projects also need
-catkin_package(
-        #  INCLUDE_DIRS include
-        #  LIBRARIES mower_map
-        #  CATKIN_DEPENDS other_catkin_pkg
-        #  DEPENDS system_lib
-)
-
-###########
-## Build ##
-###########
-
-## Specify additional locations of header files
-## Your package locations should be listed before other locations
-include_directories(
-        # include
-         ${catkin_INCLUDE_DIRS}
-)
-
-
-## Declare a C++ library
-# add_library(${PROJECT_NAME}
-#   src/${PROJECT_NAME}/mower_map.cpp
-# )
-
-## Add cmake target dependencies of the library
-## as an example, code may need to be generated before libraries
-## either from message generation or dynamic reconfigure
-# add_dependencies(${PROJECT_NAME} ${${PROJECT_NAME}_EXPORTED_TARGETS} ${catkin_EXPORTED_TARGETS})
-
-## Declare a C++ executable
-## With catkin_make all packages are built within a single CMake context
-## The recommended prefix ensures that target names across packages don't collide
-# add_executable(${PROJECT_NAME}_node src/mower_map_node.cpp)
-
-## Rename C++ executable without prefix
-## The above recommended prefix causes long target names, the following renames the
-## target back to the shorter version for ease of user use
-## e.g. "rosrun someones_pkg node" instead of "rosrun someones_pkg someones_pkg_node"
-# set_target_properties(${PROJECT_NAME}_node PROPERTIES OUTPUT_NAME node PREFIX "")
-
-## Add cmake target dependencies of the executable
-## same as for the library above
-# add_dependencies(${PROJECT_NAME}_node ${${PROJECT_NAME}_EXPORTED_TARGETS} ${catkin_EXPORTED_TARGETS})
-
-## Specify libraries to link a library or executable target against
-# target_link_libraries(${PROJECT_NAME}_node
-#   ${catkin_LIBRARIES}
-# )
-
-add_executable(mower_map_service src/mower_map_service.cpp)
-add_dependencies(mower_map_service ${catkin_EXPORTED_TARGETS} ${${PROJECT_NAME}_EXPORTED_TARGETS})
-target_link_libraries(mower_map_service 
-        PRIVATE 
-        nlohmann_json::nlohmann_json        
-        ${catkin_LIBRARIES} 
-        ${OpenCV_LIBS}
-        ${Boost_LIBRARIES}
-        )
-#############
-## Install ##
-#############
-
-# all install targets should use catkin DESTINATION variables
-# See http://ros.org/doc/api/catkin/html/adv_user_guide/variables.html
-
-## Mark executable scripts (Python etc.) for installation
-## in contrast to setup.py, you can choose the destination
-# catkin_install_python(PROGRAMS
-#   scripts/my_python_script
-#   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
-# )
-
-## Mark executables for installation
-## See http://docs.ros.org/melodic/api/catkin/html/howto/format1/building_executables.html
-# install(TARGETS ${PROJECT_NAME}_node
-#   RUNTIME DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
-# )
-
-## Mark libraries for installation
-## See http://docs.ros.org/melodic/api/catkin/html/howto/format1/building_libraries.html
-# install(TARGETS ${PROJECT_NAME}
-#   ARCHIVE DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
-#   LIBRARY DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
-#   RUNTIME DESTINATION ${CATKIN_GLOBAL_BIN_DESTINATION}
-# )
-
-## Mark cpp header files for installation
-# install(DIRECTORY include/${PROJECT_NAME}/
-#   DESTINATION ${CATKIN_PACKAGE_INCLUDE_DESTINATION}
-#   FILES_MATCHING PATTERN "*.h"
-#   PATTERN ".svn" EXCLUDE
-# )
-
-## Mark other files for installation (e.g. launch and bag files, etc.)
-# install(FILES
-#   # myfile1
-#   # myfile2
-#   DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}
-# )
-
-#############
-## Testing ##
-#############
-
-## Add gtest based cpp test target and link libraries
-# catkin_add_gtest(${PROJECT_NAME}-test test/test_mower_map.cpp)
-# if(TARGET ${PROJECT_NAME}-test)
-#   target_link_libraries(${PROJECT_NAME}-test ${PROJECT_NAME})
-# endif()
-
-## Add folders to be run by python nosetests
-# catkin_add_nosetests(test)
+ament_export_dependencies(rosidl_default_runtime)
+ament_package()
