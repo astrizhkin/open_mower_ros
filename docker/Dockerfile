@@ -47,27 +47,20 @@ RUN git submodule update --init --recursive
 #                         src/lib/slic3r_wrapper in the `slic3r` stage below - never from the fork's
 #                         own manifest, whose <name> is ALSO `slic3r_wrapper`, which makes colcon die
 #                         with "Duplicate package names not supported" before building anything.
-#   src/lib/ntrip_client  the RTK/NTRIP client. Not ported on this branch. Left unignored it is
-#                         indexed as `ntrip_client (ros.catkin)` - measured with `colcon list` in the
-#                         pinned dev image with both submodules fetched - and the main build dies at
-#                         find_package(catkin). What this exclusion stops is the VENDORED build only:
-#                         this image still carries the distro deb ros-jazzy-ntrip-client 1.4.1, from
-#                         this recipe's own rosdep closure - src/open_mower/package.xml declares an
-#                         <exec_depend> on ntrip_client and rosdep resolves that key to the released
-#                         deb - while the gitlink this branch records is upstream tag 1.3.0. Which of
-#                         the two the product runs is an owner question, recorded with the dpkg line
-#                         that measured it in the epic's image-pin record; it is not a build detail,
-#                         and it is not a claim that this image has no RTK/NTRIP client.
-# Neither marker can be committed: a file inside a submodule belongs to the fork. And
+#   (no other gitlink is declared. src/lib/ntrip_client was a gitlink pinned at upstream tag 1.3.0,
+#    a catkin manifest this branch could not build, and is gone: the RTK/NTRIP client this image
+#    ships is the distro deb ros-jazzy-ntrip-client, from this recipe's own rosdep closure -
+#    src/open_mower/package.xml declares an <exec_depend> on ntrip_client and rosdep resolves that
+#    key to the released deb. Owner decision 2026-12-05: the released package, not the submodule.)
+# Such a marker cannot be committed: a file inside a submodule belongs to the fork. And
 # docker/gen-colcon-ignore.sh cannot write one either - gitlink paths are skipped by design, because a
-# marker there is not versionable from this repository. So the recipe creates them here, at build time,
-# and they are never versioned.
+# marker there is not versionable from this repository. So the recipe creates it here, at build time,
+# and it is never versioned.
 # The guard after the touches makes the list complete by construction rather than by hand-maintenance:
 # a gitlink this recipe fetches but does not name fails the build naming it, instead of reaching colcon
 # unexamined. The path list is the committed .gitmodules declaration, the same fallback
 # docker/gen-colcon-ignore.sh and tools/gitlinks.py use when the git index is not readable.
-RUN touch /opt/open_mower_ros/src/lib/Slic3r/COLCON_IGNORE \
-        /opt/open_mower_ros/src/lib/ntrip_client/COLCON_IGNORE && \
+RUN touch /opt/open_mower_ros/src/lib/Slic3r/COLCON_IGNORE && \
     for p in $(sed -n 's/^[[:space:]]*path[[:space:]]*=[[:space:]]*//p' .gitmodules | sed 's/[[:space:]]*$//'); do \
       if test -f "/opt/open_mower_ros/$p/COLCON_IGNORE"; then \
         echo "SUBMODULE EXCLUDED FROM THE COLCON BUILD (build-time COLCON_IGNORE, never committed): $p"; \
