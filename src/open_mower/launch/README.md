@@ -23,8 +23,9 @@ is `""`. It covers `OM_MQTT_HOSTNAME`, `OM_MQTT_USER`, `OM_MQTT_PASSWORD`, `OM_M
 `OM_SOFTWARE_VERSION`, `OM_PERIMETER_SIGNAL`, `OM_EMERGENCY_INPUT_CONFIG`, `OM_USS_INPUT_CONFIG`,
 `OM_GPS_BAUDRATE`, `OM_GPS_PORT`, `OM_RADIO_BAUDRATE`, `OM_RADIO_PORT`, `OM_HEATMAP_SENSOR_IDS`,
 `OM_BATTERY_CRITICAL_VOLTAGE` and `ROBOT_ID`
-([`_gps.launch:33`](include/_gps.launch#L33) — `arg name="robot_id" default="$(optenv ROBOT_ID)"`, documented as
-*"First chars of `/etc/machine-id`"*). Several of those are guarded by an `if` that tests the same variable for
+(the `robot_id` arg in [`_gps.launch`](include/_gps.launch)'s `split`-mode radio group —
+`default="$(optenv ROBOT_ID)"`, documented as *"First chars of `/etc/machine-id`"*). Several of those
+are guarded by an `if` that tests the same variable for
 emptiness, which is the correct pattern; the MQTT ones are not all guarded that way, so an unset host can reach a
 node as an empty string.
 
@@ -43,16 +44,24 @@ six `OM_EXT_*`, `OM_GAMEPAD`, `OM_RADIO_MODE`, `OM_USE_NTRIP`, `OM_USE_RELATIVE_
 Stated because a bare grep over these files gives a different number, and the difference is the interesting part.
 
 - **Three variables that look required are commented out and read by nothing.** `OM_ACCEL_BIAS_X`,
-  `OM_ACCEL_BIAS_Y`, `OM_ACCEL_BIAS_Z` appear only inside a multi-line XML comment
-  ([`_localization.launch:10-12`](include/_localization.launch#L10)). A grep counts them; roslaunch does not. They
+  `OM_ACCEL_BIAS_Y`, `OM_ACCEL_BIAS_Z` appear only inside a multi-line XML comment — the commented
+  `accel_bias_x/y/z` `param` block inside the `xbot_positioning` node in
+  [`_localization.launch`](include/_localization.launch). A grep counts them; roslaunch does not. They
   are excluded from the 51.
 - **A fifth syntax is not matched by a `$(env X)` search at all:** `$(eval env('X') == '…')`, used in five places —
-  the `OM_GAMEPAD` groups ([`_teleop.launch:2,19`](include/_teleop.launch#L2),
-  [`remote_gamepad_control.launch:2,10`](remote_gamepad_control.launch#L2)) and the radio group
-  ([`_gps.launch:32`](include/_gps.launch#L32)). Same variable, different spelling, and it is the guard rather than
+  the `OM_GAMEPAD` `group` guards in [`_teleop.launch`](include/_teleop.launch) and
+  [`remote_gamepad_control.launch`](remote_gamepad_control.launch) and the radio `group` guard
+  (`OM_RADIO_MODE == 'split'`) in [`_gps.launch`](include/_gps.launch). Same variable, different spelling, and it is the guard rather than
   the value that reads it.
 - **Guarded vs unguarded is decided per occurrence**, by whether the enclosing tag carries `if=`/`unless=`. A
   variable used both ways is counted as guarded; none of the 51 is used both ways.
+- **`if=`/`unless=` test the substituted text, not a Python object.** roslaunch runs the value through
+  `roslaunch.loader.convert_value(value, "bool")`, which lowercases and strips first: `true`/`1` is True,
+  `false`/`0` is False, anything else is an error — so the deployment's `True`/`False` are accepted on the
+  ROS 1 side. The deployment sends its switches as the strings `True` and `False`, so the ROS 2 side must
+  compare the text — `om_env.truthy(...)` for a hard-required name, `om_env.flag(NAME, default)` for one
+  with a default — and a bare Python truth test on `om_env.required(...)` inverts the operator's intent
+  (the string `False` is truthy in Python).
 
 ## Four variables do not hold values — they name files
 
@@ -60,10 +69,10 @@ This is the sharpest hazard in the tree. A typo in these is not a wrong value, i
 
 | variable | what it selects | where |
 |---|---|---|
-| `OM_BODY` | a **directory** under `params/hardware_specific/` | [`_comms.launch:9`](include/_comms.launch#L9), [`_gps.launch:12`](include/_gps.launch#L12), [`_move_base.launch:3`](include/_move_base.launch#L3), [`_hoverboard4x4.launch:2-3`](include/_hoverboard4x4.launch#L2), [`_odrive_can4x4.launch:2-3`](include/_odrive_can4x4.launch#L2) |
-| `OM_DRIVE_ESC_TYPE` | an **include file**, by name: `_$(env OM_DRIVE_ESC_TYPE).launch` | [`_comms.launch:46`](include/_comms.launch#L46) |
-| `OM_RADIO_MODE` | a **params file**: `$(env OM_BODY)/$(env OM_RADIO_MODE)_gps_params.yaml` | [`_gps.launch:12`](include/_gps.launch#L12) — and it also guards the radio group at [`:32`](include/_gps.launch#L32) |
-| `OM_MAP_FILENAME` | a map file | [`open_mower.launch:19`](open_mower.launch#L19) |
+| `OM_BODY` | a **directory** under `params/hardware_specific/` | the `hardware_specific/$(env OM_BODY)/…` path in every `rosparam file=` of [`_comms.launch`](include/_comms.launch), [`_gps.launch`](include/_gps.launch), [`_move_base.launch`](include/_move_base.launch), [`_hoverboard4x4.launch`](include/_hoverboard4x4.launch), [`_odrive_can4x4.launch`](include/_odrive_can4x4.launch) |
+| `OM_DRIVE_ESC_TYPE` | an **include file**, by name: `_$(env OM_DRIVE_ESC_TYPE).launch` | the ESC `include file=` of [`_comms.launch`](include/_comms.launch) |
+| `OM_RADIO_MODE` | a **params file**: `$(env OM_BODY)/$(env OM_RADIO_MODE)_gps_params.yaml` | the `rosparam file=` of the `xbot_driver_gps` node in [`_gps.launch`](include/_gps.launch) — and it also guards the radio `group` in the same file |
+| `OM_MAP_FILENAME` | a map file | the `map_filename` `param` of the `map_service` node in [`open_mower.launch`](open_mower.launch) |
 
 **The valid values are fixed by what exists in the tree.** `OM_DRIVE_ESC_TYPE` ∈ {`hoverboard4x4`, `odrive_can4x4`}
 — those are the only two includes that match the pattern. `OM_RADIO_MODE` ∈ {`direct`, `split`} — those are the only
@@ -74,16 +83,16 @@ is validated anywhere; a wrong value is a roslaunch file-not-found, not a config
 
 | include | what it starts | switches it reads | selected by |
 |---|---|---|---|
-| [`_comms.launch`](include/_comms.launch) | `mower_comms` (`:8`, `unless` `OM_NO_COMMS`), `antislip` (`:19`), `uss_slowdown_costmap` (`:28`), then two includes | `OM_NO_COMMS`, `OM_EXT_COMMS_PARAMS`, `OM_WHEEL_RADIUS_M`, `OM_WHEEL_SEPARATION_M`, `OM_ENABLE_MOWER`, `OM_DRIVE_ESC_TYPE`, `OM_NO_GPS` | `OM_HW_SIMULATION` false ([`open_mower.launch:6`](open_mower.launch#L6)) |
-| [`_comms_sim.launch`](include/_comms_sim.launch) | `mower_comms_sim` **named `mower_comms`** (`:8`) — the simulator takes the real node's name | same geometry/enable switches, plus hard-coded `initial_pose_*` (`:18-21`) | `OM_HW_SIMULATION` true ([`open_mower.launch:7`](open_mower.launch#L7)) |
-| [`_gps.launch`](include/_gps.launch) | `xbot_driver_gps` (`:9`), and in `split` mode `xbot_radio` (`:35`) + `radio_bridge` (`:49`); conditionally `_ntrip_client.launch` (`:7`) | `OM_EXT_GPS_PARAMS`, `OM_GPS_*`, `OM_USE_RELATIVE_POSITION`, `OM_DATUM_*`, `OM_RADIO_MODE`, `OM_RADIO_*`, `OM_EXT_RADIO_PARAMS`, `ROBOT_ID`, `OM_USE_NTRIP` | `OM_NO_GPS` false — it is included from `_comms.launch:48`, not from the top level |
-| [`_ntrip_client.launch`](include/_ntrip_client.launch) | `ntrip_client_node`, `respawn="true" respawn_delay="10"` (`:28`) | five no-default `OM_NTRIP_*` as `arg` defaults (`:6-11`), two `OM_NTRIP_RECONNECT_*` with defaults (`:12-13`) | `$(env OM_USE_NTRIP)` true ([`_gps.launch:7`](include/_gps.launch#L7)) |
-| [`_hoverboard4x4.launch`](include/_hoverboard4x4.launch) | `hoverboard_driver` + `controller_spawner` **twice**, in `front` and `rear` namespaces (`:7-18`) | `OM_BODY` (twice), `OM_EXT_DRIVE_PARAMS` | `OM_DRIVE_ESC_TYPE=hoverboard4x4` |
-| [`_odrive_can4x4.launch`](include/_odrive_can4x4.launch) | `odrive_ros_control_node` (`:12`), `controller_spawner` (`:18`) | `OM_BODY`, `OM_EXT_DRIVE_PARAMS` | `OM_DRIVE_ESC_TYPE=odrive_can4x4` |
-| [`_localization.launch`](include/_localization.launch) | `xbot_positioning`, **`required="true"`** (`:2`) | `OM_EXT_LOCALIZATION`; `max_gps_accuracy` hard-coded `0.2` (`:7`) | every product graph |
-| [`_move_base.launch`](include/_move_base.launch) — **the ROS 1 include** | `mbf_costmap_nav` **`required="true"`** (`:12`), `move_base_legacy_relay.py` (`:24`), `robot_state_publisher` (`:6`), a standalone `costmap_2d_node` named `uss_costmap` (`:33`) | `OM_BODY` / `OM_EXT_URDF` for `robot_model` (`:3-4`) | `open_mower.launch:9`, `move_around.launch:6`, `sim_*.launch` |
+| [`_comms.launch`](include/_comms.launch) | `mower_comms` (`unless` `OM_NO_COMMS`), `antislip`, `uss_slowdown_costmap`, then two includes | `OM_NO_COMMS`, `OM_EXT_COMMS_PARAMS`, `OM_WHEEL_RADIUS_M`, `OM_WHEEL_SEPARATION_M`, `OM_ENABLE_MOWER`, `OM_DRIVE_ESC_TYPE`, `OM_NO_GPS` | `OM_HW_SIMULATION` false (the `unless`/`if` include pair in [`open_mower.launch`](open_mower.launch)) |
+| [`_comms_sim.launch`](include/_comms_sim.launch) | `mower_comms_sim` **named `mower_comms`** — the simulator takes the real node's name | same geometry/enable switches, plus hard-coded `initial_pose_*` params | `OM_HW_SIMULATION` true (the same include pair in [`open_mower.launch`](open_mower.launch)) |
+| [`_gps.launch`](include/_gps.launch) | `xbot_driver_gps`, and in `split` mode `xbot_radio` + `radio_bridge`; conditionally `_ntrip_client.launch` | `OM_EXT_GPS_PARAMS`, `OM_GPS_*`, `OM_USE_RELATIVE_POSITION`, `OM_DATUM_*`, `OM_RADIO_MODE`, `OM_RADIO_*`, `OM_EXT_RADIO_PARAMS`, `ROBOT_ID`, `OM_USE_NTRIP` | `OM_NO_GPS` false — it is included from `_comms.launch`, not from the top level |
+| [`_ntrip_client.launch`](include/_ntrip_client.launch) | `ntrip_client_node`, `respawn="true" respawn_delay="10"` | five no-default `OM_NTRIP_*` as `arg` defaults, two `OM_NTRIP_RECONNECT_*` with defaults | `$(env OM_USE_NTRIP)` true (the `if=` include at the top of [`_gps.launch`](include/_gps.launch)) |
+| [`_hoverboard4x4.launch`](include/_hoverboard4x4.launch) | `hoverboard_driver` + `controller_spawner` **twice**, in `front` and `rear` namespaces | `OM_BODY` (twice), `OM_EXT_DRIVE_PARAMS` | `OM_DRIVE_ESC_TYPE=hoverboard4x4` |
+| [`_odrive_can4x4.launch`](include/_odrive_can4x4.launch) | `odrive_ros_control_node`, `controller_spawner` | `OM_BODY`, `OM_EXT_DRIVE_PARAMS` | `OM_DRIVE_ESC_TYPE=odrive_can4x4` |
+| [`_localization.launch`](include/_localization.launch) | `xbot_positioning`, **`required="true"`** | `OM_EXT_LOCALIZATION`; `max_gps_accuracy` hard-coded `0.2` | every product graph |
+| [`_move_base.launch`](include/_move_base.launch) — **the ROS 1 include** | `mbf_costmap_nav` **`required="true"`**, `move_base_legacy_relay.py`, `robot_state_publisher`, a standalone `costmap_2d_node` named `uss_costmap` | `OM_BODY` / `OM_EXT_URDF` for `robot_model` | included by `open_mower.launch`, `move_around.launch`, `sim_*.launch` |
 | [`ros2/include/_move_base.launch.py`](ros2/include/_move_base.launch.py) — **the ROS 2 include: the navigation graph the product start reaches on this branch** | `robot_state_publisher` (node name `rob_st_pub`), `controller_server` (pkg `nav2_controller`) and `planner_server` (pkg `nav2_planner`) — both `LifecycleNode` with `autostart=True` — and a standalone `nav2_costmap_2d` node named `uss_costmap`. **No `mbf_costmap_nav`, no legacy relay, no ROS 1 `costmap_2d` node.** Parameters come from the `nav2_*` files in `params/`, not the ROS 1 costmap yamls | none read directly: `om_env` resolves `OM_BODY` / `OM_EXT_URDF` for the URDF and exits 2 if that file is missing | `launch/ros2/open_mower.launch.py` (unconditional include) |
-| [`_teleop.launch`](include/_teleop.launch) | `joy_node` + a teleop node, **both `required="true"`** (`:3,8,20,29`) | `OM_GAMEPAD` selects `xbox360` vs everything else (`:2,19`); `OM_EXT_GAMEPAD_PARAMS` | `OM_TELEOP_ENABLED` (default `True`, [`open_mower.launch:14`](open_mower.launch#L14)) |
+| [`_teleop.launch`](include/_teleop.launch) | `joy_node` + a teleop node, **all `required="true"`** | `OM_GAMEPAD` selects `xbox360` vs everything else (the two `group` guards); `OM_EXT_GAMEPAD_PARAMS` | `OM_TELEOP_ENABLED` (default `True`, the `group` guard in [`open_mower.launch`](open_mower.launch)) |
 | [`_record.launch`](include/_record.launch) | two `rosbag record` nodes | `OM_ENABLE_RECORDING`, `OM_ENABLE_RECORDING_ALL`, `RECORDINGS_PATH` | included unconditionally; the nodes are `if=`-guarded |
 | [`_rosbridge.launch`](include/_rosbridge.launch) | one line: includes `rosbridge_server/rosbridge_websocket.launch` | none | the remote graphs |
 
@@ -101,8 +110,8 @@ is validated anywhere; a wrong value is a roslaunch file-not-found, not a config
   lifecycle state (task-181 review M3, still open), and the state must be read from `/…/get_state` or the
   node's log — never from `ros2 lifecycle get`, which is unstable on these nodes.
 - **`_teleop.launch` reads `OM_GAMEPAD` twice, in two different syntaxes** — as a group guard via
-  `$(eval env('OM_GAMEPAD') == 'xbox360')` (`:2,19`) and as a value inside a file name at
-  [`:27`](include/_teleop.launch#L27): `file="$(env PARAMS_PATH)/$(env OM_GAMEPAD)_$(env OM_EXT_GAMEPAD_PARAMS)"`.
+  `$(eval env('OM_GAMEPAD') == 'xbox360')` (the two `group` guards) and as a value inside a file name in
+  the `OM_EXT_GAMEPAD_PARAMS` `rosparam`: `file="$(env PARAMS_PATH)/$(env OM_GAMEPAD)_$(env OM_EXT_GAMEPAD_PARAMS)"`.
   **`OM_EXT_GAMEPAD_PARAMS` is not a path — it is a filename suffix**, unlike every other `OM_EXT_*`, which is a
   complete path relative to `PARAMS_PATH`. Same naming, different contract.
 
@@ -112,12 +121,13 @@ The `OM_EXT_*` variables look uniform and are not. Two different shapes appear:
 
 - **Either/or.** For comms and GPS, the in-repo file is loaded **`unless`** the override is set:
   `<rosparam unless="$(eval optenv('OM_EXT_COMMS_PARAMS')!='')" file="…/hardware_specific/$(env OM_BODY)/comms_params.yaml"/>`
-  ([`_comms.launch:9`](include/_comms.launch#L9)) with the override at [`:10`](include/_comms.launch#L10). **Setting
-  the override removes the in-repo parameters entirely** — it does not layer on top of them. Same shape for GPS at
-  [`_gps.launch:12`](include/_gps.launch#L12).
+  (the `unless`-guarded `rosparam` inside the `mower_comms` node in [`_comms.launch`](include/_comms.launch),
+  with the `if=`-guarded override `rosparam` immediately after it). **Setting
+  the override removes the in-repo parameters entirely** — it does not layer on top of them. Same shape for GPS (the
+  `unless`/`if` `rosparam` pair inside the `xbot_driver_gps` node in [`_gps.launch`](include/_gps.launch)).
 - **Layered on top.** For the drive stack, both in-repo files load and the override is added afterwards:
   `drive4x4.yaml` then `hoverboard4x4.yaml` then the `OM_EXT_DRIVE_PARAMS` file, all with `command="load"`
-  ([`_hoverboard4x4.launch:2-5`](include/_hoverboard4x4.launch#L2)). Here the override genuinely wins key-by-key,
+  (the three `rosparam` lines at the top of [`_hoverboard4x4.launch`](include/_hoverboard4x4.launch)). Here the override genuinely wins key-by-key,
   and **the order of the two in-repo files decides which one wins where they overlap.**
 
 A reader who assumes one shape for all six seams will reason wrongly about which file a deployed machine is actually
@@ -127,18 +137,18 @@ reading.
 
 | graph | includes | purpose |
 |---|---|---|
-| [`open_mower.launch`](open_mower.launch) | `_record` (`:2`), `_comms`/`_comms_sim` (`:6-7`), `_move_base` (`:9`), `_localization` (`:10`), `_teleop` inside an `OM_TELEOP_ENABLED` group (`:14-15`) | the product graph |
-| [`move_around.launch`](move_around.launch) | `_comms`, `_move_base`, `_localization`; `_record` **commented out** (`:8`) | drive without mower logic |
+| [`open_mower.launch`](open_mower.launch) | `_record`, `_comms`/`_comms_sim` (the `OM_HW_SIMULATION` `unless`/`if` pair), `_move_base`, `_localization`, `_teleop` inside an `OM_TELEOP_ENABLED` group | the product graph |
+| [`move_around.launch`](move_around.launch) | `_comms`, `_move_base`, `_localization`; `_record` **commented out** | drive without mower logic |
 | [`gamepad_and_gps.launch`](gamepad_and_gps.launch) | `_comms`, `_localization`, `_record` | GPS + teleop bring-up |
 | [`gamepad_remote_control.launch`](gamepad_remote_control.launch) | `_comms`, `_localization`, `_teleop` | gamepad control |
-| [`remote_gamepad_control.launch`](remote_gamepad_control.launch) | reads `OM_GAMEPAD` and `OM_EXT_GAMEPAD_PARAMS` directly (`:2,10,16,17`) | the remote-side gamepad graph |
+| [`remote_gamepad_control.launch`](remote_gamepad_control.launch) | reads `OM_GAMEPAD` and `OM_EXT_GAMEPAD_PARAMS` directly | the remote-side gamepad graph |
 | [`remote_rviz.launch`](remote_rviz.launch) | no includes | RViz only |
-| [`sim_mower_logic.launch`](sim_mower_logic.launch) | `mower_simulation/launch/_mower_simulation.launch` (`:6`), `_move_base`, `_teleop` | simulation |
-| [`sim_navigation.launch`](sim_navigation.launch) | the same three (`:5-7`) | simulation |
+| [`sim_mower_logic.launch`](sim_mower_logic.launch) | `mower_simulation/launch/_mower_simulation.launch`, `_move_base`, `_teleop` | simulation |
+| [`sim_navigation.launch`](sim_navigation.launch) | the same three | simulation |
 | [`test_playback.launch`](test_playback.launch) | no includes | rosbag playback; owned by the `mower_utils` page |
 | [`uss_slowdown_sim.launch`](uss_slowdown_sim.launch) | no includes; references `urdf.xml` | USS slowdown bench |
-| [`debug/mbf.launch`](debug/mbf.launch) | `_move_base` only (`:6`) | planner alone |
-| [`debug/positioning.launch`](debug/positioning.launch) | `_localization` only (`:9`) | positioning alone |
+| [`debug/mbf.launch`](debug/mbf.launch) | `_move_base` only | planner alone |
+| [`debug/positioning.launch`](debug/positioning.launch) | `_localization` only | positioning alone |
 | [`debug/slip.launch`](debug/slip.launch) | no includes | antislip bench |
 
 **The sim graphs do not include `_comms_sim.launch`** — they include `mower_simulation`'s own
@@ -215,8 +225,8 @@ problem. `ros2 launch <pkg> <name>` resolves the name by **exact match over the 
 with no extension appended** (`ros2launch/api/api.py`, `get_share_file_path_from_package`), so the
 command `ros2 launch open_mower open_mower.launch` — which is the `CMD` in both `docker/Dockerfile` and
 `docker/Dockerfile.proxy` — reached the **ROS 1 XML**, not `launch/ros2/open_mower.launch.py`. And
-`launch/include/_move_base.launch:18` and `:21` load `params/move_base_flex.yaml` and
-`params/global_planner_params.yaml`, which this branch deleted in `72eaacd`: an installed launch file
+`launch/include/_move_base.launch` loads `params/move_base_flex.yaml` and
+`params/global_planner_params.yaml` with two `rosparam` tags, which this branch deleted in `72eaacd`: an installed launch file
 naming files the package does not ship.
 
 **Before** (rule: `DIRECTORY launch params rviz config` + `PATTERN "tools" EXCLUDE`): 51 files under
@@ -227,7 +237,8 @@ two markdown files. `PATTERN` matches complete names at the end of the full path
 exactly the 24 ROS 1 files at any depth and no `.launch.py`. The acceptance line is the narrow one: **no
 installed file carries a live `file=` / `rosparam` reference to a parameter file this branch deleted.**
 `grep -rn move_base_flex install/` does **not** go to zero and is not the test — the string survives in
-ROS 2 launch files (`ros2/include/_record.launch.py:22`, `ros2/uss_slowdown_sim.launch.py:48-49`), in the
+ROS 2 launch files (the provenance comments in `ros2/include/_record.launch.py` and
+`ros2/uss_slowdown_sim.launch.py`), in the
 nav2 parameter files' provenance comments, which name the deleted files *as deleted*, and in six rviz
 configs.
 
