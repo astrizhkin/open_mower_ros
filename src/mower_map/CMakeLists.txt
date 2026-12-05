@@ -61,31 +61,37 @@ find_package(nlohmann_json REQUIRED)
 # `libpolyclipping-dev` is NOT used here: the owner ruled that the vendored Clipper is the
 # one that gets built, so the distro copy would be a second, different Clipper in the same
 # binary.
-# The node target is behind an explicit option that defaults OFF, and that is a stop-gap
-# with a named cause, not a permanent shape.
+# The node target sits behind an explicit option. It now defaults **ON**.
 #
-# Why it is OFF: `slic3r_wrapper` is not resolvable **in this tree**. The work that builds it
-# exists, but it is not merged into the integration branch this branch is based on, so a
-# `find_package` here would fail. Stating it tree-relative on purpose: a sentence like "the
-# vendored Slic3r does not build on the ROS 2 line" is a claim about the project, it was
-# already false elsewhere, and it would silently rot. This one is true or false depending
-# only on what is merged here, and it goes away when the prerequisite is merged. Declaring
-# the target anyway makes `colcon build` fail on a missing prerequisite, which says nothing
-# about this port and will be read as a
-# defect in it. Deleting the target would drop a feature, which is the mistake this branch
-# is explicitly not allowed to repeat. So the target stays written out in full, and the
-# option is the one line that changes when the prerequisite lands:
-#     cmake -DMOWER_MAP_BUILD_NODE=ON
-# The WARNING below is printed on every configure so the gap is visible in build output
-# rather than discoverable only by someone looking for a missing executable.
+# It defaulted OFF because `slic3r_wrapper` was not resolvable in this tree — the work that
+# builds it existed but was not merged into the integration branch. That reason expired:
+# task-269 merged `src/lib/slic3r_wrapper`, an ament_cmake wrapper that builds the vendored
+# fork and exports `slic3r_wrapper::slic3r_wrapper` exactly to the consumer contract written
+# above (flat `xs/src/libslic3r/` include path, the fork's own bundled Clipper, unqualified
+# names reachable via `using namespace Slic3r;`). An option whose stated reason has expired
+# is scaffolding that hides a build gap, so the default follows the tree.
 #
-# Consequence, stated plainly: with the node not built, nothing installs
-# lib/mower_map/mower_map_service, so the product-form simulation start still fails naming
-# `package 'mower_map' not found` at the launch level. The product-start failure marker does
-# NOT move on this branch. The rosidl half of the port does build, and that is what this
-# package contributes until Slic3r lands.
+# The option is kept, not deleted, for one honest reason: a tree that does **not** carry
+# `src/lib/slic3r_wrapper` — an older integration branch, or a partial checkout — can still
+# build the rosidl half of this package with `-DMOWER_MAP_BUILD_NODE=OFF`. That is the same
+# tree-relative statement as before, with the polarity reversed.
+#
+# Two build-step requirements the option does NOT cover, both named in
+# src/lib/slic3r_wrapper/README.md and repeated here because they bite:
+#   1. `git submodule update --init src/lib/Slic3r` — the submodule is empty in a fresh
+#      worktree and the wrapper fails with a FATAL_ERROR naming the remedy.
+#   2. `src/lib/Slic3r/COLCON_IGNORE` must exist at build time. The fork's own manifest
+#      declares the same package name, so without the marker colcon dies with
+#      `Duplicate package names not supported: slic3r_wrapper`. The marker lives inside a
+#      submodule and cannot be versioned from this repository, so it is a build step, not a
+#      commit — committing it would report the superproject as modified.
+#
+# Consequence, stated plainly: with the node built, `lib/mower_map/mower_map_service` is
+# installed and the launch-level failure that named this package should stop naming it.
+# Whether the product actually starts is a separate question with its own evidence; a green
+# build is not proof of that.
 option(MOWER_MAP_BUILD_NODE
-  "Build the mower_map_service node. Requires the vendored Slic3r library (slic3r_wrapper) to be resolvable." OFF)
+  "Build the mower_map_service node. Requires the vendored Slic3r library (slic3r_wrapper) to be resolvable in this workspace." ON)
 
 # Every interface is listed explicitly. rosidl does not glob, and a file that is not named
 # here is silently absent from the generated package: the package still "builds green" and

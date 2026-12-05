@@ -51,11 +51,14 @@
 //           The docking-pose line is a third, forced one: ROS 1 generated operator<< for
 //           message types and rclcpp does not, so the pose is printed field by field.
 //
-// STATUS: this file has NOT been compiled. The package's COLCON_IGNORE marker is REMOVED
-// and colcon does see this package — it builds the rosidl interfaces — but the node target
-// is switched off by option(MOWER_MAP_BUILD_NODE ... OFF) because slic3r_wrapper, which the
-// node links, is not resolvable in this workspace. So nothing in this file has been through
-// a compiler. Treat every line as unverified.
+// STATUS: as of the merge that brought in src/lib/slic3r_wrapper, the node target is ON by
+// default and this file DOES go through the compiler. The package's COLCON_IGNORE marker is
+// removed and colcon builds both the rosidl interfaces and the executable. Two build steps
+// are required and neither is versioned here: the Slic3r submodule must be populated, and
+// src/lib/Slic3r/COLCON_IGNORE must exist so colcon does not discover the fork's own
+// manifest as a second package called slic3r_wrapper. See CMakeLists.txt above this file.
+// Everything below the includes was written uncompiled and reviewed by reading; treat the
+// first successful compile as the start of the evidence, not the end of it.
 
 #include <algorithm>
 #include <chrono>
