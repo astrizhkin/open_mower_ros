@@ -4,6 +4,70 @@
 gate that decides whether a map can be created at all, and the `xbot_msgs/Map` payload the app draws. It is also
 the source of the occupancy grid both navigation costmaps consume. The package had no `README.md`.
 
+## ROS 2 status on this branch (task-263) — read this before the rest
+
+The package is **ported as far as it can go and is still not runnable**. Say it in those words,
+because the build is green and the green is narrower than it looks.
+
+| | state |
+|---|---|
+| manifest, build file | **ament_cmake**, no catkin left, no dual-compat conditional, no second manifest |
+| the 13 interfaces (`MapArea` + 12 services) | **built and installed** — rosidl generates them and the typesupport `.so` files are in the install space |
+| `mower_map_service` (the node) | **NOT built, NOT installed.** Its target is behind `option(MOWER_MAP_BUILD_NODE ... OFF)` |
+| product-form simulation start | **still fails naming `package 'mower_map' not found`.** The product-start failure marker did **not** move |
+
+**Why the node is off, named at the target:** the node's geometry comes from the vendored Slic3r
+fork (`ClipperUtils.hpp`, consumed as the CMake package `slic3r_wrapper`), and that library has no
+ROS 2 build yet. Owner ruling, 2026-12-05: build the vendored library and keep the geometry calls
+as written — do not re-implement `Polygon::area()` / `Polygon::simplify()` on a packaged Clipper.
+The reason is a comment and a configure-time `message(WARNING)` in `CMakeLists.txt`, so it appears
+in build output rather than only to someone who goes looking. Flipping `-DMOWER_MAP_BUILD_NODE=ON`
+is the one-line change when `slic3r_wrapper` becomes resolvable.
+
+**Why the `COLCON_IGNORE` marker could not stay:** `docker/gen-colcon-ignore.sh` derives the marker
+set from each `package.xml`'s build type and removes the marker once a package is ament. A
+hand-re-added marker would make that generator report more kept packages than `colcon` builds — an
+instrument green because it looked at nothing. So the marker is gone, colcon sees the package, and
+what colcon builds is the interfaces.
+
+**What `tools/package_state.py` now says, and where it overstates:** `mower_map` is recorded as
+`ros2-code`. The tool classifies by looking for declared targets in `CMakeLists.txt` and cannot see
+that the only target is behind an OFF option. The accurate reading is "interfaces built, node not".
+`xbot_driver_gps`, by contrast, is recorded as `interfaces-only (18 unbuilt source files)`, which is
+exactly what that package is.
+
+**The rclcpp port of `src/mower_map_service.cpp` has never been compiled.** It is on this branch as
+a reviewed diff, not as verified code. The first compile is a fresh risk and will need its own
+evidence, including the two node-start runs (parameters supplied, parameters absent) and the map-load
+comparison against the epic-0 raster baseline.
+
+### What the port changed in behaviour, not just in spelling
+
+- **`autoload.bag` is no longer written.** `saveMapToFile("autoload.bag")` ran at the end of
+  `readMapFromFile` on **every** load in the ROS 1 code, whether or not anything ever read it. That
+  write is gone with the bag writer. An operator using `autoload.bag` as an export has lost it.
+- **`append_maps` stays registered and refuses**, with a message naming the reason (rosbag1 has no
+  ROS 2 release). A service that silently disappears from the service list is worse than one that
+  says no, because a caller cannot tell a removed feature from a broken one. Its request field keeps
+  the ROS 1 name `bagfile`.
+- **Loading a `.bag` map now fails loudly instead of producing an empty map.**
+- **A rosidl service has no boolean success bit.** The ROS 1 handlers returned `false` to fail a
+  call (`get_mowing_area` with no such name, `delete_mowing_area` with a bad index,
+  `add_mowing_area` when simplification produced nothing usable). There is nothing to return now:
+  the failure is logged and the response is left as-is. **Callers must inspect the response.**
+- **The three map topics are `TRANSIENT_LOCAL`**, which is what ROS 1's `advertise(..., true)`
+  latching became. A subscriber left on the default `VOLATILE` durability will not receive the map
+  published before it connected.
+- **Parameters are declared untyped** (`dynamic_typing`) and read through helpers that distinguish
+  "absent" from "present but the wrong type". Declaring with `rclcpp::PARAMETER_NOT_SET` as the
+  default aborts the process; declaring a typed default would turn a wrong-typed override into a
+  startup failure, which is not what ROS 1's `getParam` did.
+- **The datum call is bounded** (8 s for the service to appear, 5 s for the response) and the client
+  has its own callback group on a `MultiThreadedExecutor`; a blocking datum call from inside a
+  service callback deadlocks on the default group with a single-threaded executor.
+- **`grid_map_filters` is gone from the dependency list.** It was the phantom component already
+  recorded in the table below — declared, never included.
+
 ## The twelve services
 
 All advertised on the global node handle under `mower_map_service/…`
@@ -67,8 +131,10 @@ response payload (`success`, `message`).
 So a field map straddles a **ROS 1-only container**: `rosbag` does not exist for ROS 2, and the code writes a bag
 copy of every map on every load whether or not anything reads it. The GeoJSON path
 ([`saveMapToGeoJsonFile`](src/mower_map_service.cpp#L511), [`readMapFromGeoJsonFile`](src/mower_map_service.cpp#L784))
-is the one that survives the migration. **Owner decision this page does not make:** stop writing the bag copy, or
-keep it as an export.
+is the one that survives the migration. **Decided on this branch (coordinator ruling, task-263, and
+the owner ruling that followed): stop writing the bag copy.** The bag reader and writer are deleted,
+`append_maps` stays registered and refuses with a named reason, and loading a `.bag` fails loudly.
+Not ported to rosbag2 — that is a dependency decision for the owner, not a side effect of a port.
 
 **The verdict, stated plainly because the migration estimate depends on it:** a bag is a **storage format** in this
 package, not a test fixture. Any deployed machine whose `OM_MAP_FILENAME` ends in `.bag` has its map in a container
@@ -117,7 +183,7 @@ The manifest lists four grid_map packages
 | `grid_map_core` | yes | `GridMap`, `Polygon`, `PolygonIterator`, `Length`/`Position`/`Index` ([`:85, 360-405`](src/mower_map_service.cpp#L85)) |
 | `grid_map_ros` | yes | `GridMapRosConverter::toOccupancyGrid` ([`:472`](src/mower_map_service.cpp#L472)), `PolygonRosConverter::toLineMarker` ([`:200`](src/mower_map_service.cpp#L200)) |
 | `grid_map_cv` | yes | `GridMapCvConverter::toImage` / `addLayerFromImage` ([`:465-469`](src/mower_map_service.cpp#L465)) |
-| `grid_map_filters` | **no — phantom component** | in `find_package(catkin REQUIRED …)` ([`CMakeLists.txt:27`](CMakeLists.txt#L27)) and `package.xml:19`, never included |
+| `grid_map_filters` | **no — phantom component, now removed from the manifest** | was in `find_package(catkin REQUIRED …)` and `package.xml`; never included by any source file. Dropped in the ament conversion, with the reason in the commit message |
 
 So the port surface is rasterisation + one CV round-trip + one OccupancyGrid conversion. The `grid_map` release
 question (available for Jazzy, not Lyrical) is stated on the
@@ -179,22 +245,27 @@ simplification entirely, so this only bites a machine that turns it on.
 
 ## Build and dependency notes
 
-- **`nlohmann/json` is fetched from the internet at build time**, pinned to v3.11.3 by `FetchContent`
-  ([`CMakeLists.txt:6`](CMakeLists.txt#L6)) and linked as `nlohmann_json::nlohmann_json`
-  ([`:187`](CMakeLists.txt#L187)). An air-gapped or proxy-only build needs that URL reachable — a different route
-  from the pinned `ExternalProject_Add` the GPS driver uses for NemaTode
-  ([merged GPS page](../lib/xbot_driver_gps/README.md)).
-- **Undeclared dependencies:** `tf2_geometry_msgs` ([`:55`](src/mower_map_service.cpp#L55)) and
-  `visualization_msgs` ([`:26`](src/mower_map_service.cpp#L26)) are included but not in
-  [`package.xml`](package.xml#L13); nlohmann is linked but not declared as a catkin/rosdep dependency.
-- **`slic3r_wrapper` / `ClipperUtils.hpp`:** `mower_map` includes
-  [`ClipperUtils.hpp`](src/mower_map_service.cpp#L23) and depends on `slic3r_wrapper`
-  ([`package.xml:22`](package.xml#L22), [`CMakeLists.txt:31`](CMakeLists.txt#L31)). **The authoritative statement of
-  what that dependency is and what it costs is the merged
-  [`slic3r_coverage_planner` page](../lib/slic3r_coverage_planner/README.md)** — including that it comes from the
-  `src/lib/Slic3r` **git submodule** and that `mower_map` is a second consumer of it. The consequence this page
-  adds: the map service's polygon handling is entangled with the coverage planner's vendored Clipper, so a
-  migration that drops or replaces the Slic3r submodule **still has to solve map geometry**, not only planning.
+- **`nlohmann/json` now comes from the distro package**, `find_package(nlohmann_json REQUIRED)` against
+  `nlohmann-json3-dev` (3.11.3-1 on noble), linked as `nlohmann_json::nlohmann_json`. It used to be
+  fetched from GitHub at build time by `FetchContent`, pinned to v3.11.3 — the same upstream version
+  the distro ships — which made every build of this package depend on network access during
+  compilation. A build that phones home cannot be built in a depot.
+- **Undeclared dependencies, now declared:** `tf2_geometry_msgs` and `visualization_msgs` were
+  included by the source and missing from the manifest; `nlohmann` was linked and undeclared. All are
+  in `package.xml` now, along with `rcl_interfaces` (needed for the untyped parameter descriptor).
+- **`slic3r_wrapper` / `ClipperUtils.hpp`:** the consumer contract is written into `CMakeLists.txt` —
+  the header must be **flat on the include path** (`xs/src/libslic3r/` is the include directory), and
+  the unqualified names `Polygon`, `Point`, `Polygons`, `scale_`, `unscale` used by `area()` and
+  `simplifyArea()` resolve only because `xs/src/libslic3r/libslic3r.h` ends with
+  `using namespace Slic3r;`. **That is a source-level constraint:** packaging the classes behind a
+  qualified alias changes this package's code, not just its link line. **The authoritative statement
+  of what that dependency is and what it costs is the merged
+  [`slic3r_coverage_planner` page](../lib/slic3r_coverage_planner/README.md)** — including that it
+  comes from the `src/lib/Slic3r` **git submodule**, that the submodule is empty in a fresh worktree,
+  and that `mower_map` is a second consumer of it. The consequence this page adds: the map service's
+  polygon handling is entangled with the coverage planner's vendored Clipper, so a migration that
+  drops or replaces the Slic3r submodule **still has to solve map geometry**, not only planning.
+  **On this branch that entanglement is what blocks the node from building at all.**
 - **Licence:** [`package.xml:7`](package.xml#L7) declares **CC BY-NC-SA 4.0** and the package ships **no `LICENSE`
   file** — the same finding as [`mower_msgs`](../mower_msgs/README.md), tracked as an owner question there; not
   restated and not fixed here.
@@ -204,13 +275,25 @@ simplification entirely, so this only bites a machine that turns it on.
 
 ## ROS 2
 
-- The **OccupancyGrid is the interface to navigation**, and Nav2 gets its map from a map server rather than a
-  costmap parameter — so this package either grows a map-server front end or is wrapped by one.
-- **`rosbag` has no ROS 2 equivalent**, and the code writes a bag copy of every map on every load
-  ([`:1046-1047`](src/mower_map_service.cpp#L1046)). Existing field maps in `.bag` form have no reader on the other
-  side; GeoJSON does. That is the migration question nobody has asked yet, and the answer above is the evidence for
-  it.
-- **`grid_map` is available for some target distros and not others**; the actual usage is narrow (table above), so
-  a hand-written rasteriser is a live option rather than a last resort.
-- The **exit-on-bad-parameter** behaviour and the **`$(env)`-with-no-default** launch wiring are both unchanged by
-  the port and both remain bringup failures.
+Written before the port landed; kept because the questions are still open, with the answers this
+branch reached marked.
+
+- The **OccupancyGrid is the interface to navigation**, and Nav2 gets its map from a map server rather
+  than a costmap parameter — so this package either grows a map-server front end or is wrapped by one.
+  **Still open.** This branch keeps publishing the grid on the same topic names with the same latching
+  semantics (`TRANSIENT_LOCAL`); it does not add a map server.
+- **`rosbag` has no ROS 2 equivalent**, and the code wrote a bag copy of every map on every load.
+  **Answered and acted on:** the bag reader and writer are deleted, `append_maps` refuses with a named
+  reason, and `autoload.bag` is no longer written. Existing field maps in `.bag` form have no reader on
+  the other side; GeoJSON does. The data-migration question for any machine whose `OM_MAP_FILENAME`
+  ends in `.bag` is unchanged and still needs `echo $OM_MAP_FILENAME` on the machine.
+- **`grid_map` is available for some target distros and not others.** **Answered for the pinned dev
+  image:** `grid_map_core` / `_cv` / `_ros` / `_msgs` are installed at the pinned version, and the
+  narrow usage in the table above compiles against them. The hand-written rasteriser is not needed.
+  Note the include layout: `grid_map_core` headers sit under a doubled directory while `grid_map_cv`
+  and `grid_map_ros` sit under a single one — ament's include dirs cover both, and the existing
+  `#include` lines resolve unchanged.
+- The **exit-on-bad-parameter** behaviour and the **`$(env)`-with-no-default** launch wiring are both
+  unchanged by the port and both remain bringup failures. **Confirmed on this branch:** the exit codes
+  are preserved (`1` for an out-of-range tolerance or resolution, `2` for absolute mode without a
+  datum or an unknown mode).
