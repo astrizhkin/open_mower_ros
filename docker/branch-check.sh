@@ -11,22 +11,34 @@
 # So this is not a refactor of an existing gate: **it is the first runner.** An instrument
 # nobody invokes is not a gate (TEAM.md §3).
 #
-# WHAT IT RUNS, IN THIS ORDER — 10 steps
+# WHAT IT RUNS, IN THIS ORDER — 11 steps
 #   1 tools/check_manifests.py                      pre-build: every package.xml must parse
 #   2 docker/gen-colcon-ignore.sh                   the marker set, derived from the tree
 #   3 tools/config_census/census.py --expect        the config surface: state + name sets
 #   4 tools/config_census/plain_reads.py --expect   the same fixture assertion + the plain reads
-#   5 tools/image_recipe_check.py                   pre-build: the recipe vs the image it runs in
-#   6 submodule_precondition                        the vendored Slic3r fork: populated, and
+#   5 tools/image_recipe_check.py                   pre-build: the DEV recipe vs the image it runs in
+#   6 tools/recipe_source_delete_check.py           pre-build: the PRODUCTION recipes vs the tree's
+#                                                 configure-time source paths (a gitlink a recipe
+#                                                 deletes, or hands to colcon unignored)
+#   7 submodule_precondition                        the vendored Slic3r fork: populated, and
 #                                                 ignored by colcon. Pre-build, and it MUTATES
 #                                                 the tree: it creates src/lib/Slic3r/COLCON_IGNORE
-#   7 colcon build --merge-install                  the build itself
-#   8 tools/package_state.py check                  post-build: state list vs tree
-#   9 src/open_mower/launch/tools/dep_crosscheck.py launch tree vs manifest vs pinned lists
-#  10 src/open_mower/launch/tools/deployed_params_check.py
+#   8 colcon build --merge-install                  the build itself
+#   9 tools/package_state.py check                  post-build: state list vs tree
+#  10 src/open_mower/launch/tools/dep_crosscheck.py launch tree vs manifest vs pinned lists
+#  11 src/open_mower/launch/tools/deployed_params_check.py
 #                                                 params/deployed/ wraps vs the deployed files
 #
-# Step 6 exists because the build used to answer differently depending on whether someone had
+# Step 6 is task-276's, and it exists because step 5 only ever read ONE recipe. At `ros2_dev`
+# both production recipes were broken and nothing could see it: `docker/Dockerfile.proxy` ran
+# `rm -rf /opt/open_mower_ros/src/lib/Slic3r` with the stage that builds that tree commented out,
+# and `docker/Dockerfile` never deleted nor ignored the fetched submodule, so its main build died
+# on `Duplicate package names not supported`. One defect, two symptoms. The step is static — it
+# reads the recipes and the tree, costs milliseconds — and it sits with the other pre-build
+# environment checks, before the build is paid for. Its failure lines name the recipe FILE and LINE
+# and the SOURCE PATH, because a gate that says "inconsistent" without naming both is not actionable.
+#
+# Step 7 exists because the build used to answer differently depending on whether someone had
 # happened to fetch a submodule, and neither answer named itself. `src/lib/Slic3r` is a gitlink
 # (mode 160000 in `git ls-files -s`, listed in `.gitmodules`), so it is EMPTY in a fresh worktree:
 #   empty      -> `slic3r_wrapper`'s own CMakeLists refuses (the `SLIC3R_VENDORED_DIR` guard)
@@ -49,14 +61,14 @@
 # in this tree that consumes the fork (its CMakeLists names `../Slic3r`). If that package ever
 # goes, this step goes in the same commit — a conditional here could skip.
 #
-# Step 10 is task-244's, and it carries the runner's only HOST dependency: it reads the
+# Step 11 is task-244's, and it carries the runner's only HOST dependency: it reads the
 # machine's deployed parameter directory, so the invocation must bind-mount it read-only
 # (`-v $WS/striga-container/mower_params:/data/mower_params:ro` — the root AGENTS.md runner
 # block owns the line). Without the mount the step exits **2 — could not ask — and stops the
 # run**: a runner that passed because the owner's directory was not mounted would be a green
 # coat, not a gate. The step never writes to the deployed side.
 #
-# Steps 1, 2 and 8 are the ones TEAM.md §2.2 already named, in the same positions: the
+# Steps 1, 2 and 9 are the ones TEAM.md §2.2 already named, in the same positions: the
 # manifest check and the ignore generator BEFORE the build, the package-state check AFTER
 # it. Steps 3, 4 and 9 are the ones nothing used to run.
 #
@@ -77,7 +89,7 @@
 #
 # ENVIRONMENT
 # Run it inside the ROS 2 dev image, where the image entrypoint has sourced
-# /opt/ros/jazzy/setup.bash. Override the entrypoint and step 7 dies with 127 /
+# /opt/ros/jazzy/setup.bash. Override the entrypoint and step 8 dies with 127 /
 # "Could not find ament_cmake" — that is an environment fault, not a code fault, and the
 # line below says which. Native amd64 on this host (§4.5); the header prints the arch so
 # the evidence names what it measured.
@@ -86,7 +98,7 @@
 #   docker run --rm --platform linux/amd64 -v $WS/wt/<tree>:/ws \
 #     -v $WS/striga-container/mower_params:/data/mower_params:ro <image> \
 #     bash -lc 'cd /ws && ./docker/branch-check.sh'
-# (the mower_params ro-mount is required by step 10; without it step 10 exits 2 — could not
+# (the mower_params ro-mount is required by step 11; without it step 11 exits 2 — could not
 #  ask — which is the honest red, not a skip. The canonical line is owned by root AGENTS.md.)
 #
 # WHICH IMAGE step 5 compares against — and why no id is written in this file
@@ -157,7 +169,7 @@ printf '== step 5 image argument: %s\n' \
   "${IMAGE:-none — step 5 inspects the image this run is executing in}"
 
 # ---------------------------------------------------------------------------------------
-# Step 6 — the vendored Slic3r submodule, populated and ignored (see the header)
+# Step 7 — the vendored Slic3r submodule, populated and ignored (see the header)
 # ---------------------------------------------------------------------------------------
 SLIC3R_SUBMODULE="src/lib/Slic3r"
 # The same populated test `src/lib/slic3r_wrapper/CMakeLists.txt` applies to
@@ -201,12 +213,13 @@ RECIPE_ARGS=(--dockerfile docker/dev/ros2/Dockerfile)
 if [ -n "$IMAGE" ]; then RECIPE_ARGS+=(--image "$IMAGE"); fi
 run_step 5 "image recipe vs image"  python3 -B tools/image_recipe_check.py "${RECIPE_ARGS[@]}"
 
-run_step 6 "vendored Slic3r submodule precondition" submodule_precondition
+run_step 6 "production recipes vs configure-time sources" python3 -B tools/recipe_source_delete_check.py
+run_step 7 "vendored Slic3r submodule precondition" submodule_precondition
 
-run_step 7 "colcon build --merge-install" colcon build --merge-install
-run_step 8 "package_state check"    python3 -B tools/package_state.py check
-run_step 9 "dep_crosscheck"         python3 -B src/open_mower/launch/tools/dep_crosscheck.py
-run_step 10 "deployed params vs wraps" python3 -B src/open_mower/launch/tools/deployed_params_check.py --deployed /data/mower_params
+run_step 8 "colcon build --merge-install" colcon build --merge-install
+run_step 9 "package_state check"    python3 -B tools/package_state.py check
+run_step 10 "dep_crosscheck"        python3 -B src/open_mower/launch/tools/dep_crosscheck.py
+run_step 11 "deployed params vs wraps" python3 -B src/open_mower/launch/tools/deployed_params_check.py --deployed /data/mower_params
 
 printf '\nBRANCH CHECK PASSED: %d steps, every one exit 0.\n' "$STEPS"
 exit 0

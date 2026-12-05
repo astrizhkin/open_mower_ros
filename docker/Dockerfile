@@ -39,20 +39,43 @@ WORKDIR /opt/open_mower_ros
 RUN git submodule update --init --recursive
 
 
-# ---- slic3r_coverage_planner: DEAD UNDER THIS RULING, kept visible, not deleted ----
-# The old file built src/lib/Slic3r with catkin and installed it to /opt/prebuilt/slic3r so that
-# slic3r_coverage_planner could link it, then blacklisted slic3r_wrapper from the main build.
-# slic3r_coverage_planner is a catkin manifest, so under this ruling it is EXCLUDED from the build;
-# the prebuilt stage therefore feeds nothing, and the CATKIN_BLACKLIST that went with it names a
-# package colcon never sees. The stage is left commented rather than removed because the planner is a
-# port target, and the related prebuilt-path defect is tracked as task-98 on the flat branch
-# (deprioritised by the owner, 2026-12-01). When the planner is ported, this stage comes back as a
-# colcon stage, not as this one.
-#
-# FROM base AS slic3r
-# COPY --link --from=fetch /opt/open_mower_ros/src/lib/Slic3r /opt/slic3r_workspace/src
-# WORKDIR /opt/slic3r_workspace
-# RUN colcon build ...
+# ---- the Slic3r layer: the vendored fork's geometry library, built once, installed to a prefix ----
+# Restored 2026-12-05 by the owner's ruling that the coverage planner stays in the product, built on
+# Slic3r as before. The 2026-12-02 ruling that this branch has ONE build system was a ruling about
+# build systems, not permission to delete a feature: the planner's manifest is ament_cmake now, and
+# the layer below is the colcon form of the ROS 1 recipe's `slic3r` stage. The layer builds the
+# ament wrapper src/lib/slic3r_wrapper - libslic3r plus the geometry libraries the fork bundles - and
+# NOT the fork's own application, which the wrapper configures with EXCLUDE_FROM_ALL and never
+# compiles. Nothing inside src/lib/Slic3r is edited here.
+FROM base AS slic3r
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# The submodule is FETCHED, not copied: the fetch stage ran `git submodule update --init
+# --recursive`, which checks out the gitlink this branch records - src/lib/Slic3r =
+# 48ab075c4c114e07aa935880bcb8f5732cdb37c6, remote https://github.com/astrizhkin/Slic3r. Both
+# directories land at their repository-relative layout because the wrapper resolves the fork as
+# `${CMAKE_CURRENT_SOURCE_DIR}/../Slic3r` (src/lib/slic3r_wrapper/CMakeLists.txt).
+COPY --link --from=fetch /opt/open_mower_ros/src/lib/Slic3r /opt/slic3r_workspace/src/lib/Slic3r
+COPY --link --from=fetch /opt/open_mower_ros/src/lib/slic3r_wrapper /opt/slic3r_workspace/src/lib/slic3r_wrapper
+
+# The fork carries its own ROS 1 wrapper manifest whose <name> is ALSO `slic3r_wrapper`. Colcon
+# indexes it next to the ament wrapper and dies with "Duplicate package names not supported" before
+# building anything. A COLCON_IGNORE inside a submodule belongs to the fork, so it cannot be
+# committed from this repository: it is created here, at build time, and never versioned.
+RUN touch /opt/slic3r_workspace/src/lib/Slic3r/COLCON_IGNORE
+
+WORKDIR /opt/slic3r_workspace
+
+RUN rosdep install --from-paths src --ignore-src --rosdistro ${ROS_DISTRO} -r --simulate | \
+    sed --expression '1d' | sort | tr -d '\n' | sed --expression 's/  apt-get install//g' > apt-install_list && \
+    cat apt-install_list && \
+    apt-get update && apt-get install --no-install-recommends --yes $(cat apt-install_list) && \
+    rm -rf /var/lib/apt/lists/* apt-install_list
+
+# Installed to a prefix with a setup.bash of its own, which is what the assemble stage below sources.
+RUN bash -c "source /opt/ros/$ROS_DISTRO/setup.bash && \
+    colcon build --merge-install --install-base /opt/prebuilt/slic3r --packages-select slic3r_wrapper"
 
 
 # Dependency resolution. rosdep does NOT honour COLCON_IGNORE, so pointing it at the whole tree asks
@@ -78,6 +101,9 @@ FROM base AS assemble
 
 ENV DEBIAN_FRONTEND=noninteractive
 
+#Fetch the slic3r layer built above, this only changes if the fork or the wrapper changed (probably never)
+COPY --link --from=slic3r /opt/prebuilt/slic3r /opt/prebuilt/slic3r
+
 COPY --link --from=dependencies /apt-install_list /apt-install_list
 RUN cat /apt-install_list
 RUN apt-get update && \
@@ -86,15 +112,24 @@ RUN apt-get update && \
 
 COPY --link --from=fetch /opt/open_mower_ros /opt/open_mower_ros
 
+# Deleted only now, after the slic3r stage above has already been built and installed from this tree: the main build below excludes the wrapper, so nothing after this line reads the fork's sources.
+RUN rm -rf /opt/open_mower_ros/src/lib/Slic3r
+
 WORKDIR /opt/open_mower_ros
 
-# The build, and the count that gives the green its meaning.
-RUN bash -c "source /opt/ros/$ROS_DISTRO/setup.bash && \
-    colcon build --event-handlers console_direct+ && \
+# The build, and the count that gives the green its meaning. The main workspace build consumes the
+# Slic3r layer: sourcing the prefix puts slic3r_wrapper on CMAKE_PREFIX_PATH and AMENT_PREFIX_PATH,
+# so find_package(slic3r_wrapper) in src/lib/slic3r_coverage_planner/CMakeLists.txt resolves the
+# prebuilt archives instead of rebuilding them. --packages-ignore is the colcon form of the ROS 1
+# -DCATKIN_BLACKLIST_PACKAGES=slic3r_wrapper: the wrapper is built ONCE, in the slic3r stage, and the
+# planner is built here against it.
+RUN bash -c "source /opt/ros/$ROS_DISTRO/setup.bash && source /opt/prebuilt/slic3r/setup.bash && \
+    colcon build --packages-ignore slic3r_wrapper --event-handlers console_direct+ && \
     echo '=============================================================' && \
     echo 'IMAGE BUILD COVERAGE - this is not a statement that the product works' && \
     bash docker/gen-colcon-ignore.sh | grep -E '^== (examined|excluded|kept|UNKNOWN)' && \
     echo 'built packages:' && ls install && \
+    echo 'slic3r_wrapper: NOT in that list by design - built in the slic3r stage, installed to /opt/prebuilt/slic3r, excluded from this build' && \
     echo '============================================================='"
 
 RUN echo "export OM_SOFTWARE_VERSION=$(git describe --tags || git describe --always || echo "v0.0.0")" > version_info.env
