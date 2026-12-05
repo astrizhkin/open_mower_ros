@@ -411,7 +411,8 @@ Two consequences worth knowing before you automate a mowing run in sim:
   the robot still.
 - **The mowing checkpoint is a file, not a topic.** `checkpoint()` writes `checkpoint.bag` into the
   process's working directory (`MowingBehavior.cpp:755`) and `restore_checkpoint()` reads it back
-  (`:779`). No launch file in this repo sets `cwd=`, so under roslaunch that directory is the node
+  (`:779`). Under the ROS 2 port the name is the same but the contents are a rosbag2 *directory* and the
+  message's fields are snake_case — see "What the ROS 2 port moved in this contract". No launch file in this repo sets `cwd=`, so under roslaunch that directory is the node
   default — `ROS_HOME`, normally `~/.ros`. The checkpoint therefore survives restarts, lives outside the
   repo, and is not per-map: it is honoured only if the SHA-256 digest of the planned poses still matches
   (`:255-280`), otherwise the area restarts from the beginning.
@@ -425,6 +426,71 @@ Two consequences worth knowing before you automate a mowing run in sim:
 - **`redirect_joystick()` is the gate on `/joy_vel`.** A gamepad moves the robot only in `MANUAL` and
   `AREA_RECORDING`; in `IDLE`, `MOWING` and `DOCKING` the joystick is read and discarded (`:930`).
 - **`mower_logic` is not `required`** in `open_mower.launch:23`, so its death is silent at the stack level.
+
+---
+
+## What the ROS 2 port moved in this contract (task-278)
+
+The package is now `ament_cmake` and builds. Four things a reader of an old recording, an external
+tool, or another package's launch file needs to know. The long form, with the measurements, is
+[PORT-NOTES.md](PORT-NOTES.md); this is the short form that belongs on the package page.
+
+### `msg/CheckPoint.msg` field names — renamed, and the old names are what old data uses
+
+`rosidl` refuses a message field that is not `[a-z][a-z0-9_]*`, so the ROS 1 camelCase fields could not
+be generated at all. The rename is at the message and at its accesses only; `MowingBehavior`'s own
+member variables keep their ROS 1 spelling because they are not a contract.
+
+| ROS 1 (and any recording made before this port) | now |
+|---|---|
+| `currentMowingPath` | `current_mowing_path` |
+| `currentMowingAreaName` | `current_mowing_area_name` |
+| `currentMowingPoseIndex` | `current_mowing_pose_index` |
+| `currentMowingPlanDigest` | `current_mowing_plan_digest` |
+| `currentMowingAngleIncrementSum` | `current_mowing_angle_increment_sum` |
+
+Anyone reading an old `checkpoint.bag`, or writing a tool against the message, must use the left column
+for old data and the right column for new. Nothing in this repo reads the old names: the grep that says
+so is in PORT-NOTES §3, with the rosidl error quoted.
+
+### The checkpoint file format changed — a checkpoint written by the reference cannot be restored
+
+`rosbag::Bag` has no ROS 2 equivalent, so the store moved to the rosbag2 C++ API. That changes what is
+on disk: the reference wrote a single rosbag1 file, the port writes a rosbag2 storage directory (a
+`metadata.yaml` plus one or more sqlite4 files) under the same name `checkpoint.bag`. **A checkpoint
+written before this port is not read by the port.** `restore_checkpoint()` finds no message and returns
+false, so the mowing area restarts from its beginning rather than failing. That is a behaviour change
+visible to a user mid-session, and it is stated here so it is not discovered by losing a mowing run.
+
+### Navigation goals: different action names and types
+
+The reference used `actionlib` with `mbf_msgs`. The port uses `rclcpp_action` with the nav2 action
+types that exist in this tree.
+
+| reference exposed | the port exposes |
+|---|---|
+| action `/move_base_flex/exe_path` (`mbf_msgs/ExePathAction`) | action `/follow_path` (`nav2_msgs/action/FollowPath`) |
+| action `/move_base_flex/move_base` (`mbf_msgs/MoveBaseAction`) | action `/compute_path_to_pose` (`nav2_msgs/action/NavigateToPose`) |
+| service `/move_base_flex/FTCPlanner/planner_get_progress` | service `FTCPlanner/planner_get_progress` (and `/DockingFTCPlanner/planner_get_progress` for the docking controller) |
+
+Consumers checked: the launch tree's recording lists and the parameter files (the two stale
+`src/open_mower/launch/ros2/...` recording entries that still name the old topics are listed in
+PORT-NOTES §2; they are not this package's files to fix).
+
+### Parameters: the same 61 names, types and defaults — but the launch's string spelling is accepted
+
+`dynamic_reconfigure` is gone; the 61 parameters of `cfg/MowerLogic.cfg` are declared on the node with
+their recorded defaults (15 int / 33 double / 11 bool / 2 string; the table is in PORT-NOTES §4). The
+launch tree substitutes environment values, which arrive as strings, and a strictly typed declaration
+kills the node at startup with `InvalidParameterTypeException` — measured, exit code -6. The
+declarations therefore carry `dynamic_typing` and `readConfig()` coerces a string to the declared type,
+logging the coercion. Names, types and defaults are unchanged; what changed is that a value the
+deployment wrote as a string is used instead of being rejected.
+
+The `.cfg`'s min/max bounds are **not** re-enforced as ROS 2 parameter constraints. That is a deliberate
+change, recorded in PORT-NOTES §4 as a product change, because the bounds in the `.cfg` were never
+validated against the deployed files here and enforcing them would be a new failure mode nobody asked
+for.
 
 ---
 
