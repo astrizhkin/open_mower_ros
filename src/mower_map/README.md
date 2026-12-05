@@ -6,38 +6,46 @@ the source of the occupancy grid both navigation costmaps consume. The package h
 
 ## ROS 2 status on this branch (task-263) — read this before the rest
 
-The package is **ported as far as it can go and is still not runnable**. Say it in those words,
-because the build is green and the green is narrower than it looks.
+The package is **ported, built, and the node runs and agrees with the ROS 1 baseline.**
 
 | | state |
 |---|---|
 | manifest, build file | **ament_cmake**, no catkin left, no dual-compat conditional, no second manifest |
-| the 13 interfaces (`MapArea` + 12 services) | **built and installed** — rosidl generates them and the typesupport `.so` files are in the install space |
-| `mower_map_service` (the node) | **NOT built, NOT installed.** Its target is behind `option(MOWER_MAP_BUILD_NODE ... OFF)` |
-| product-form simulation start | **still stops at this package.** Measured on this branch: `package 'mower_map' found at '/ws/install', but libexec directory '/ws/install/lib/mower_map' does not exist`, launch exit 1, 6 processes started. The wording changed from the pre-port `package 'mower_map' not found` — the package is now in the ament index and what is missing is the executable — **but the product-start failure marker did not move** |
+| the 13 interfaces (`MapArea` + 12 services) | **built and installed** — typesupport `.so` files and `include/mower_map/mower_map/msg/map_area.hpp` verified present in the install space |
+| `mower_map_service` (the node) | **built and installed** at `lib/mower_map/mower_map_service`, behind `option(MOWER_MAP_BUILD_NODE ... ON)` |
+| node started **with** its parameters | **runs; exit 0 on SIGINT.** Published grid: `1309x1008`, res `0.100000001`, origin `(-26.447005, -23.567435)`, frame `map`, **1,319,472 cells, 80 distinct values, min 0 max 100**, content md5 `4d945b4c07037f9b65855cc21ec41a8f` |
+| the same grid vs the recorded ROS 1 baseline | **`diff_grid.py` exit 0 — `cells differing: 0 of 1319472 (0.0000%)`, geometry identical, empty histogram delta.** The bar was "it agrees", not "it runs" |
+| node started **without** its parameters | **exit 2**, with `You need to provide datum_lat and datum_long and datum_height in order to use the absolute mode` |
+| product-form simulation start | **the failure marker moved off this package.** It now dies naming `mower_logic`: `package 'mower_logic' not found, searching: ['/ws/install', '/opt/ros/jazzy']`, launch exit 1, 7 processes started, `mower_map_service-7` among them. With the shipped env (teleop on) it still dies on `joy_teleop.py` — a separate gap, unchanged by this port |
 
-**Why the node is off, named at the target:** the node's geometry comes from the vendored Slic3r
-fork (`ClipperUtils.hpp`, consumed as the CMake package `slic3r_wrapper`), and **`slic3r_wrapper` is
-not resolvable in this workspace** — the work that builds it exists but is not merged into the
-integration branch this branch is based on. The claim is deliberately tree-relative: "the vendored
-Slic3r has no ROS 2 build" is a statement about the project, it was already false elsewhere, and it
-rots silently. Owner ruling, 2026-12-05: build the vendored library and keep the geometry calls as
-written — do not re-implement `Polygon::area()` / `Polygon::simplify()` on a packaged Clipper. The
-reason is a comment and a configure-time `message(WARNING)` in `CMakeLists.txt`, so it appears in
-build output rather than only to someone who goes looking. Re-checking is
-`-DMOWER_MAP_BUILD_NODE=ON` once `slic3r_wrapper` is merged into the tree being built.
+**Two build steps are required and neither is versioned in this repository.** Both bite, and
+`src/lib/slic3r_wrapper/CMakeLists.txt` says the same:
 
-**Why the `COLCON_IGNORE` marker could not stay:** `docker/gen-colcon-ignore.sh` derives the marker
-set from each `package.xml`'s build type and removes the marker once a package is ament. A
-hand-re-added marker would make that generator report more kept packages than `colcon` builds — an
-instrument green because it looked at nothing. So the marker is gone, colcon sees the package, and
-what colcon builds is the interfaces.
+1. `git submodule update --init src/lib/Slic3r` — the submodule is empty in a fresh worktree and
+   the wrapper fails with a `FATAL_ERROR` naming the remedy.
+2. `src/lib/Slic3r/COLCON_IGNORE` must exist at build time. The fork's own `package.xml` declares
+   the **same package name** (`slic3r_wrapper`, build type `catkin`), so without the marker colcon
+   dies with `Duplicate package names not supported: slic3r_wrapper`. The marker lives inside a
+   submodule and cannot be committed from here; creating it makes `git status` report
+   `M src/lib/Slic3r`, which is why the clean-tree stamp on this branch shows exactly one line.
 
-**What `tools/package_state.py` now says, and where it overstates:** `mower_map` is recorded as
-`ros2-code`. The tool classifies by looking for declared targets in `CMakeLists.txt` and cannot see
-that the only target is behind an OFF option. The accurate reading is "interfaces built, node not".
-`xbot_driver_gps`, by contrast, is recorded as `interfaces-only (18 unbuilt source files)`, which is
-exactly what that package is.
+**Why the node target is behind an option at all, and why it now defaults ON:** it defaulted OFF
+while `slic3r_wrapper` was not resolvable in the tree. That reason expired when task-269 merged the
+wrapper. The option stays for the mirror-image case — a workspace that does **not** carry the wrapper
+can still build the rosidl half with `-DMOWER_MAP_BUILD_NODE=OFF`. The statement is tree-relative in
+both directions; "the vendored Slic3r has no ROS 2 build" would be a claim about the project and
+would rot.
+
+**The `COLCON_IGNORE` marker of this package could not stay:** `docker/gen-colcon-ignore.sh` derives
+the marker set from each `package.xml`'s build type and removes the marker once a package is ament. A
+hand-re-added marker would make that generator report more kept packages than `colcon` builds.
+
+**What `tools/package_state.py` says:** `mower_map` is recorded as `ros2-code`, which is now accurate.
+`xbot_driver_gps` is recorded as `interfaces-only (18 unbuilt source files)`, which is exactly what
+that package is. One caveat the regeneration exposed: with the Slic3r submodule populated the list
+also contains `slic3r_wrapper  catkin  ros1-not-built (278 source files)  src/lib/Slic3r` — the fork's
+own manifest — so this generated file is not reproducible between a worktree with the submodule
+populated and one without it.
 
 **The rclcpp port of `src/mower_map_service.cpp` has never been compiled.** It is on this branch as
 a reviewed diff, not as verified code. The first compile is a fresh risk and will need its own
@@ -81,6 +89,40 @@ comparison against the epic-0 raster baseline.
 - **The declared licence is unchanged: `CC BY-NC-SA 4.0`.** It was briefly changed to `MIT` in an
   earlier revision of this port and reverted; the licence question is an owner question and is
   recorded as one below, not answered by a port.
+
+### Running the node, and the two things that went wrong when it first ran
+
+The parameters the product supplies are `map_filename`, `mode`, and in absolute mode `datum_lat`,
+`datum_long`, `datum_height` — see `src/open_mower/launch/ros2/open_mower.launch.py`. `areaPerimeterTolerance`,
+`mapResolution` and `simplifyOnLoad` are left to the code defaults.
+
+`map_filename` is resolved against the **node's working directory**, and the shipped
+`OM_MAP_FILENAME=map.geojson` is relative. The node also **writes `autoload.geojson` into that same
+working directory on every load**. So: run with a CWD you own, and pass an absolute path under a
+read-only mount. Measured — a run with CWD `/tmp/nodecwd` and
+`map_filename=/data/ros_home/map.geojson` left exactly one new file, `autoload.geojson`, in the CWD.
+No `autoload.bag`: the bag writer is gone.
+
+Two defects surfaced only when the node was actually started, and neither a compile nor the map test
+would have shown them:
+
+- **Shutdown order.** The rclcpp objects (`executor`, `ros_node`, the three publishers, the datum
+  client) live at namespace scope because the service callbacks use them directly — a ROS 1 shape.
+  `rclcpp::shutdown(); return N;` leaves them alive until static destruction, which runs after the
+  context is gone. The node therefore reached its intended "provide datum_*" error and then aborted:
+  `terminate called after throwing an instance of 'std::system_error' what(): Invalid argument`,
+  exit **134** instead of the intended **2**; started correctly and interrupted with SIGINT it exited
+  **139** (SIGSEGV). Fixed by releasing the objects in dependency order before every shutdown. After
+  the fix: exit **2** with no parameters, exit **0** on SIGINT with them.
+- **The map test would have passed with a crashing node in it.** The grid matched the baseline byte
+  for byte *before* this fix existed. That is the concrete reason "it runs" and "it agrees" are two
+  claims and neither one is "it compiles".
+
+**Not resolved, and not attributed:** in the product-form launch the map node exits `-6` (SIGABRT)
+alongside `mower_comms_sim` and `xbot_positioning`, with FastRTPS shared-memory errors
+(`Failed to create segment fastrtps_…: No such file or directory`). Standalone, the same binary
+exits 0 on SIGINT in the same image, so this is not demonstrated to be a defect of this port — but
+it is not excluded either, and it is recorded rather than explained away.
 
 ## The twelve services
 
