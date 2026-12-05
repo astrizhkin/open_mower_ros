@@ -40,10 +40,20 @@
 //           robot_localization::navsat_conversions (lower case) rather than the ROS 1
 //           RobotLocalization::NavsatConversions. Both call forms used here exist as
 //           overloads in Jazzy; verified against the shipped header, not from memory.
+//   PORT-G  two log-output format changes, recorded because operators grep these strings:
+//             - analyzeMap() casts area_type to int before streaming it. rosidl maps uint8
+//               to uint8_t, and operator<< would print it as a CHARACTER, not a number. The
+//               cast keeps the ROS 1 rendering.
+//             - the simplifyOnLoad default is streamed without std::boolalpha, so it still
+//               prints 0/1 as ROS 1 printed it.
+//           The docking-pose line is a third, forced one: ROS 1 generated operator<< for
+//           message types and rclcpp does not, so the pose is printed field by field.
 //
-// STATUS: this file has NOT been compiled. The vendored Slic3r library is a prerequisite
-// that does not build on the ROS 2 line yet, so this package keeps its COLCON_IGNORE
-// marker and nothing here has been through a compiler. Treat every line as unverified.
+// STATUS: this file has NOT been compiled. The package's COLCON_IGNORE marker is REMOVED
+// and colcon does see this package — it builds the rosidl interfaces — but the node target
+// is switched off by option(MOWER_MAP_BUILD_NODE ... OFF) because the vendored Slic3r
+// library it links has no ROS 2 build yet. So nothing in this file has been through a
+// compiler. Treat every line as unverified.
 
 #include <algorithm>
 #include <chrono>
@@ -1477,6 +1487,15 @@ int main(int argc, char **argv) {
   // remapping, exactly as it did under ROS 1.
   ros_node = std::make_shared<rclcpp::Node>("mower_map_service");
   executor = std::make_shared<rclcpp::executors::MultiThreadedExecutor>();
+  // The node is added to the executor HERE, before anything can make a service call.
+  // This ordering is a real bug I introduced and a reviewer caught, not a style point:
+  // readMapFromFile() -> setBasePoint() -> the datum call below waits on a future through
+  // the executor, and if the node is not in the executor its waitables are not in the wait
+  // set, so the response can never be delivered. The symptom is a silent 5s stall at every
+  // absolute-mode startup plus a spurious "base_point was not published!" warning where the
+  // ROS 1 blocking call() worked. A compiler cannot see this and a build cannot see it; it is
+  // only visible by reasoning about who pumps the graph.
+  executor->add_node(ros_node);
   has_docking_point = false;
 
   // PORT-B: declared with no value and dynamic_typing so that "absent" and "present but the
@@ -1521,8 +1540,11 @@ int main(int argc, char **argv) {
   }
 
   if (!readParamBool("simplifyOnLoad", simplifyOnLoad)) {
+    // PORT-G: no std::boolalpha here. ROS 1 streamed a bool as 0/1 and this line is one of
+    // the strings an operator greps for. "true"/"false" is nicer and is a log-format change
+    // nobody asked for.
     RCLCPP_WARN_STREAM(mm_logger(), "[mower_map_service] No simplifyOnLoad parameter specified. Using default "
-                                         << std::boolalpha << simplifyOnLoad);
+                                         << simplifyOnLoad);
   }
 
   // PORT-A: ROS 1 latched these three topics with advertise(..., true). The ROS 2
@@ -1615,7 +1637,9 @@ int main(int argc, char **argv) {
   rclcpp::Service<mower_map::srv::NewMapSrv>::SharedPtr new_map_srv =
       ros_node->create_service<mower_map::srv::NewMapSrv>("mower_map_service/new_map", newMap);
 
-  executor->add_node(ros_node);
+  // No add_node() here: the node joined the executor at the top of main(), before the map
+  // load could make a datum call. `spinning` only records that the executor is now being
+  // pumped by this thread, which selects how setBasePoint() waits for its response.
   spinning = true;
   executor->spin();
 
