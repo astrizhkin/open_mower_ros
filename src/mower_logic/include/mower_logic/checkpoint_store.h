@@ -41,6 +41,8 @@
 
 #include <memory>
 #include <string>
+#include <filesystem>
+#include <system_error>
 
 #include "mower_logic/msg/check_point.hpp"
 
@@ -59,6 +61,32 @@ inline const char* checkpointTopic() {
 
 inline bool writeCheckpoint(const mower_logic::msg::CheckPoint& cp, const rclcpp::Time& stamp) {
   try {
+    // THE STORE IS REPLACED, NOT APPENDED, AND IT HAS TO BE.
+    // The reference's `bag.open("checkpoint.bag", bagmode::Write)` truncated the file in place, and
+    // `MowingBehavior::checkpoint()` re-opens that same path on every checkpoint. That is legal on
+    // ROS 1 — measured in the pinned ROS 1 reference image fc4fe13be727: three successive
+    // `rosbag.Bag(path, "w")` opens on one path all succeed. rosbag2 is not like that. Its Writer
+    // refuses an existing store directory:
+    //     [checkpoint] failed to write checkpoint: Bag directory already exists (checkpoint),
+    //     can't overwrite existing bag
+    // which is what this branch's own M6 harness printed on the second write
+    // (team/epic/epic-1-ros2/artifacts/task-278/m6-roundtrip-*.log). Since `checkpoint()` ignores
+    // the return value, the effect on the product is silent: exactly one checkpoint is written per
+    // fresh environment, every later one fails, and a restart resumes at the pose index of the
+    // FIRST checkpoint of the first session rather than the last position reached.
+    // Removing the store first is the smallest change that restores the reference's semantics. The
+    // gap between removing and writing is the same gap the reference already had — truncating the
+    // file discards the old content immediately too — so this does not open a new one.
+    std::error_code ec;
+    if (std::filesystem::exists(checkpointStoreUri(), ec) && !ec) {
+      std::filesystem::remove_all(checkpointStoreUri(), ec);
+      if (ec) {
+        RCLCPP_ERROR(rclcpp::get_logger("mower_logic"), "[checkpoint] could not replace %s: %s",
+                     checkpointStoreUri().c_str(), ec.message().c_str());
+        return false;
+      }
+    }
+
     rosbag2_cpp::Writer writer;
     rosbag2_storage::StorageOptions storage_options;
     storage_options.uri = checkpointStoreUri();
