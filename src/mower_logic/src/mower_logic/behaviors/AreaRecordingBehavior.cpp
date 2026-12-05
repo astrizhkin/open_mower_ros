@@ -72,7 +72,7 @@ Behavior *AreaRecordingBehavior::execute() {
         bool success = recordNewPolygon(poly, result_overlay);
         sub_state = 0;
         if (success) {
-          std_msgs::ColorRGBA color;
+          std_msgs::msg::ColorRGBA color;
           // first polygon is outline
           has_outline = true;
           result.area = poly;
@@ -206,7 +206,7 @@ void AreaRecordingBehavior::finish_area(uint8_t areaType, std::string reason) {
   finished_all = true;
 }
 
-void AreaRecordingBehavior::joy_received(const sensor_msgs::msg::Joy &joy_msg) {
+void AreaRecordingBehavior::joy_received(const sensor_msgs::msg::Joy::SharedPtr joy_msg) {
   if (joy_msg->buttons[1] && !last_joy.buttons[1]) {
     // B was pressed. We toggle recording state
     RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] B PRESSED");
@@ -296,7 +296,7 @@ bool AreaRecordingBehavior::recordNewPolygon(geometry_msgs::msg::Polygon &polygo
   marker.scale.z = 0.05;
   marker.frame_locked = true;
 
-  std_msgs::ColorRGBA color;
+  std_msgs::msg::ColorRGBA color;
   color.b = 1.0f;
   color.a = 1.0f;
 
@@ -308,7 +308,7 @@ bool AreaRecordingBehavior::recordNewPolygon(geometry_msgs::msg::Polygon &polygo
 
   // push a new poly to the visualization overlay
   {
-    xbot_msgs::MapOverlayPolygon poly_viz;
+    xbot_msgs::msg::MapOverlayPolygon poly_viz;
     poly_viz.closed = false;
     poly_viz.line_width = 0.1;
     poly_viz.color = "blue";
@@ -330,7 +330,7 @@ bool AreaRecordingBehavior::recordNewPolygon(geometry_msgs::msg::Polygon &polygo
     auto pose_in_map = last_pose.pose.pose;
     if (polygon.points.empty()) {
       // add the first point
-      geometry_msgs::Point32 pt;
+      geometry_msgs::msg::Point32 pt;
       pt.x = pose_in_map.position.x;
       pt.y = pose_in_map.position.y;
       pt.z = 0.0;
@@ -344,7 +344,8 @@ bool AreaRecordingBehavior::recordNewPolygon(geometry_msgs::msg::Polygon &polygo
         marker.points.push_back(vpt);
       }
 
-      marker.header.seq++;
+      // header.seq: std_msgs/Header has no seq field in ROS 2; the reference
+      // incremented it and nothing read it.
       marker.header.stamp = nowT();
       marker.header.frame_id = "map";
 
@@ -363,7 +364,7 @@ bool AreaRecordingBehavior::recordNewPolygon(geometry_msgs::msg::Polygon &polygo
       bool is_point_manual_collected = !auto_point_collecting && collect_point && is_new_point_far_enough;
 
       if (is_point_auto_collected || is_point_manual_collected) {
-        geometry_msgs::Point32 pt;
+        geometry_msgs::msg::Point32 pt;
         pt.x = pose_in_map.position.x;
         pt.y = pose_in_map.position.y;
         pt.z = 0.0;
@@ -376,7 +377,8 @@ bool AreaRecordingBehavior::recordNewPolygon(geometry_msgs::msg::Polygon &polygo
           marker.points.push_back(vpt);
         }
 
-        marker.header.seq++;
+        // header.seq: std_msgs/Header has no seq field in ROS 2; the reference
+      // incremented it and nothing read it.
         marker.header.stamp = nowT();
         marker.header.frame_id = "map";
 

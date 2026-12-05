@@ -789,13 +789,10 @@ bool MowingBehavior::restore_checkpoint() {
           currentMowingPlanDigest = cp->current_mowing_plan_digest;
           currentMowingAngleIncrementSum = cp->current_mowing_angle_increment_sum;
           found = true;
-          break;
         } else {
           RCLCPP_INFO_STREAM(lg(), "[MowingBehavior] Restore checkpoint area missing "<<cp->current_mowing_area_name);
         }
       }
-    }
-    bag.close();
   }
   return found;
 }

@@ -67,7 +67,7 @@ inline bool writeCheckpoint(const mower_logic::msg::CheckPoint& cp, const rclcpp
     // product writes and the store the tooling reads are the same thing.
     writer.open(storage_options);
     writer.write(cp, checkpointTopic(), stamp);
-    writer.reset();  // closes the store and writes metadata
+    writer.close();  // measured: rosbag2_cpp::Writer exposes open()/close(), not reset()
     return true;
   } catch (const std::exception& e) {
     RCLCPP_ERROR(rclcpp::get_logger("mower_logic"), "[checkpoint] failed to write %s: %s", checkpointStoreUri().c_str(),

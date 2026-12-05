@@ -44,7 +44,7 @@ static void perimeterReceived(const mower_msgs::msg::Perimeter::SharedPtr msg) {
 
 static Behavior* shutdownConnections() {
   mower_logic::ServiceCall<mower_msgs::srv::PerimeterControlSrv> p;
-  p.request.listenOn = 0;
+  p.request.listen_on = 0;
   if (mower_logic::callService(*perimeterClient, nodeContext, p, std::chrono::seconds(10))) {
     RCLCPP_INFO(lg(), "Perimeter deactivated.");
   } else {
@@ -115,7 +115,7 @@ Behavior* PerimeterSearchBehavior::execute() {
   vel.linear.x = SEARCH_SPEED;
   tries = 10;  // One second to next perimeter msg.
   while (tries-- > 0) {
-    cmd_vel_pub.publish(vel);
+    cmd_vel_pub->publish(vel);
     rate.sleep();
     if (isPerimeterUpdated()) {
       tries = 10;
@@ -130,7 +130,7 @@ Behavior* PerimeterSearchBehavior::execute() {
 
   /* Move further until the wheels are over the perimeter (approx. 30 cm) */
   for (tries = 20; tries-- > 0;) {
-    cmd_vel_pub.publish(vel);
+    cmd_vel_pub->publish(vel);
     rate.sleep();
   }
 
@@ -169,9 +169,9 @@ Behavior* PerimeterUndockingBehavior::execute() {
   vel.linear.x = -SEARCH_SPEED;
   double travelled = 0;
   while (travelled < 0.5) {
-    cmd_vel_pub.publish(vel);
+    cmd_vel_pub->publish(vel);
     rate.sleep();
-    travelled += rate.expectedCycleTime().seconds() * SEARCH_SPEED;
+    travelled += std::chrono::duration<double>(\1.period()).count() * SEARCH_SPEED;
   }
 
   // Determine polarity of the cable.
@@ -188,7 +188,7 @@ Behavior* PerimeterUndockingBehavior::execute() {
   vel.linear.x = 0;
   tries = 240;
   while (innerSignal() > 0 && --tries) {
-    cmd_vel_pub.publish(vel);
+    cmd_vel_pub->publish(vel);
     rate.sleep();
     if (isPerimeterUpdated()) {
       float x = lastPerimeter.left * calibrationLeft;
@@ -251,14 +251,14 @@ Behavior* PerimeterFollowBehavior::execute() {
   double averageInterval = 5;  // Average five seconds.
   while (nodeContext->is_valid() && !(toReturn = arrived())) {
     if (!isPerimeterUpdated()) {
-      cmd_vel_pub.publish(vel);
+      cmd_vel_pub->publish(vel);
       rate.sleep();
       if (tries && --tries == 0) {
         RCLCPP_ERROR(lg(), "Timeout of action %d", state);
         toReturn = &IdleBehavior::INSTANCE;
         break;
       }
-      double d = rate.expectedCycleTime().seconds();
+      double d = std::chrono::duration<double>(\1.period()).count();
       travelled += d * vel.linear.x;
       travelTimeSinceUpdate += d;
       continue;
@@ -312,7 +312,7 @@ Behavior* PerimeterFollowBehavior::execute() {
   /* And stop */
   vel.linear.x = 0;
   vel.angular.z = 0;
-  cmd_vel_pub.publish(vel);
+  cmd_vel_pub->publish(vel);
   shutdownConnections();
   return toReturn;
 }
@@ -356,7 +356,7 @@ int PerimeterBase::setupConnections() {
   perimeterClient = n->create_client<mower_msgs::srv::PerimeterControlSrv>("/mower_service/perimeter_listen");
   mower_logic::ServiceCall<mower_msgs::srv::PerimeterControlSrv> p;
   direction = config.perimeter_signal > 0 ? 1 : -1;
-  p.request.listenOn = direction * config.perimeter_signal;
+  p.request.listen_on = direction * config.perimeter_signal;
   if (mower_logic::callService(*perimeterClient, nodeContext, p, std::chrono::seconds(10))) {
     RCLCPP_INFO(lg(), "Perimeter activated");
     return 1;
