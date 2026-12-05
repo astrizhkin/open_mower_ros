@@ -735,13 +735,13 @@ void MowingBehavior::update_actions(bool enable) {
 
 void MowingBehavior::checkpoint() {
   mower_logic::msg::CheckPoint cp;
-  cp.currentMowingPath = currentMowingPath;
-  cp.currentMowingAreaName = currentMowingArea < mowingAreas.size() ? mowingAreas[currentMowingArea] : "-";
-  cp.currentMowingPoseIndex = currentMowingPoseIndex;
-  cp.currentMowingPlanDigest = currentMowingPlanDigest;
-  cp.currentMowingAngleIncrementSum = currentMowingAngleIncrementSum;
+  cp.current_mowing_path = currentMowingPath;
+  cp.current_mowing_area_name = currentMowingArea < mowingAreas.size() ? mowingAreas[currentMowingArea] : "-";
+  cp.current_mowing_pose_index = currentMowingPoseIndex;
+  cp.current_mowing_plan_digest = currentMowingPlanDigest;
+  cp.current_mowing_angle_increment_sum = currentMowingAngleIncrementSum;
 
-  RCLCPP_INFO_STREAM(lg(), "[MowingBehavior] Save checkpoint area "<<cp.currentMowingAreaName<<" path index "<<cp.currentMowingPath<<" pose index "<<cp.currentMowingPoseIndex);
+  RCLCPP_INFO_STREAM(lg(), "[MowingBehavior] Save checkpoint area "<<cp.current_mowing_area_name<<" path index "<<cp.current_mowing_path<<" pose index "<<cp.current_mowing_pose_index);
 
   // The store moved from a ROS 1 bag file to a rosbag2 store. That is a product-visible
   // format change and it is documented in the package README and in
@@ -771,7 +771,7 @@ bool MowingBehavior::restore_checkpoint() {
     if (cp) {
         int32_t cpAreaIndex = -1;
         for(int32_t i = 0;i<mowingAreas.size();i++) {
-          if(mowingAreas[i] == cp->currentMowingAreaName) {
+          if(mowingAreas[i] == cp->current_mowing_area_name) {
             cpAreaIndex = i;
             break;
           }
@@ -779,19 +779,19 @@ bool MowingBehavior::restore_checkpoint() {
 
         if(cpAreaIndex != -1) {        
           RCLCPP_INFO_STREAM(lg(), "[MowingBehavior] Restoring checkpoint for plan ("
-                        << cp->currentMowingPlanDigest << ")"
-                        << " area: " << cp->currentMowingAreaName << " path: " << cp->currentMowingPath
-                        << " index: " << cp->currentMowingPoseIndex
-                        << " angle increment sum: " << cp->currentMowingAngleIncrementSum);
-          currentMowingPath = cp->currentMowingPath;
+                        << cp->current_mowing_plan_digest << ")"
+                        << " area: " << cp->current_mowing_area_name << " path: " << cp->current_mowing_path
+                        << " index: " << cp->current_mowing_pose_index
+                        << " angle increment sum: " << cp->current_mowing_angle_increment_sum);
+          currentMowingPath = cp->current_mowing_path;
           currentMowingArea = cpAreaIndex;
-          currentMowingPoseIndex = cp->currentMowingPoseIndex;
-          currentMowingPlanDigest = cp->currentMowingPlanDigest;
-          currentMowingAngleIncrementSum = cp->currentMowingAngleIncrementSum;
+          currentMowingPoseIndex = cp->current_mowing_pose_index;
+          currentMowingPlanDigest = cp->current_mowing_plan_digest;
+          currentMowingAngleIncrementSum = cp->current_mowing_angle_increment_sum;
           found = true;
           break;
         } else {
-          RCLCPP_INFO_STREAM(lg(), "[MowingBehavior] Restore checkpoint area missing "<<cp->currentMowingAreaName);
+          RCLCPP_INFO_STREAM(lg(), "[MowingBehavior] Restore checkpoint area missing "<<cp->current_mowing_area_name);
         }
       }
     }
