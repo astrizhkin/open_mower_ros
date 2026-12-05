@@ -87,14 +87,26 @@ linked worktree bind-mounted into a container has a `.git` *pointer file* to a h
 
 **What that does not change is colcon itself.** Colcon's own discovery still finds the fork's
 catkin manifest in a populated submodule, so the marker remains a **build-step requirement**,
-not a tracked file: it is the `touch` line in the build block above, and the image recipe has
-to create the same file there.
+not a tracked file.
 
-Without it, colcon sees the catkin manifest and the build dies on a package this branch
-does not build. With it, `git status --porcelain` in the superproject prints
-` M src/lib/Slic3r` (untracked content inside a submodule) — so a tree-clean proof must be
-taken with that marker absent, and the recipe must create it. This is a decision for the
-image recipe (DevOps), not something to hide in a build file.
+**Who creates it changed on 2026-12-05 (task-273), and this page used to say the wrong thing.**
+It said the marker "is the `touch` line in the build block above, and the image recipe has to
+create the same file there", and that "a tree-clean proof must be taken with that marker absent".
+Both are now false for anything run through the runner: `docker/branch-check.sh` has a
+**pre-build gate** that (a) refuses with **exit 2** and prints
+`git submodule update --init src/lib/Slic3r` when the fork is absent — it tests
+`src/lib/Slic3r/src/CMakeLists.txt`, the same test `slic3r_wrapper`'s own configure uses, so the
+runner and the package cannot disagree about what "populated" means — and (b) **creates
+`src/lib/Slic3r/COLCON_IGNORE` itself** if it is missing, and says which of the two it did.
+
+The consequence for a clean-tree proof is the opposite of what this page used to instruct.
+**After a runner pass the tree WILL report ` M src/lib/Slic3r`, because the runner put the marker
+there.** A proof that demands the marker absent now fails on a tree that is actually clean, and a
+proof that silently reports zero dirty lines is hiding the marker. The correct proof prints the
+porcelain output and names the single line.
+
+The image recipe (DevOps) still has to create the marker for a **production** image build, which
+does not go through the runner — that part of the old sentence was right about the wrong audience.
 
 **Every package count in this repository is now gitlink-independent, and this page states the
 rule and carries no number.** The same index rule applies to every tree-walking instrument —
