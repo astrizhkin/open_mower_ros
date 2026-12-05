@@ -181,8 +181,8 @@ with the same names, types and defaults as the `.cfg`.** The census instrument a
 Deliberate changes, each a product change and each named:
 
 1. **The 33 `min`/`max` bounds in the `.cfg` are not re-enforced.** A ROS 2 parameter declaration
-   has no range; out-of-range values are accepted. A wrong-typed value is logged and its default
-   kept.
+   has no range; out-of-range values are accepted. A value of a type this node cannot parse is a
+   different matter and is not accepted — see item 5.
 2. **The dynamic_reconfigure push is gone.** `mower_logic` re-reads its own parameters through a
    set-parameters callback; `monitoring` pulls the 61 values from `/mower_logic` on a 1 s timer
    instead of being pushed them.
@@ -215,6 +215,31 @@ Deliberate changes, each a product change and each named:
    true.` Names, types and defaults are unchanged; what changed is that a value the deployment wrote
    as a string is used instead of killing the node. ROS 1's parameter server typed these from YAML and
    never showed the node a string, so there is no ROS 1 behaviour to compare against.
+
+   **Coercion is not permission to guess (review finding F2).** The first version of this port logged
+   an ERROR for a value it could not parse, kept the built-in default, and started anyway. In its own
+   product-graph run that fired on seven battery and charge voltages at once — 136 ERROR lines,
+   because the change callback re-read the whole set — and the node mowed with
+   `battery_empty_voltage = 0.0`, the threshold that decides when the mower docks to charge. The cause
+   is external and real: the owner's env file writes an inline comment
+   (`striga-container/striga.env:204` `OM_BATTERY_EMPTY_VOLTAGE=40 #2.5*16`, and the same shape at
+   `mower.env:119`), `docker run --env-file` keeps the comment as part of the value, and the strict
+   parse rejects a value whose tail is not a number. Truncating it to `40` would be worse than
+   refusing it, so the parse stays strict — but the answer to an unparseable value is now:
+
+   - **at startup**: name every such parameter with the value as it arrived, and exit **6**. The node
+     does not run.
+   - **at runtime** (`ros2 param set`): refuse the change — the set-parameters callback returns
+     `successful = false` with the parameter and value in the reason, and neither the store nor
+     `last_config` moves.
+
+   One case is deliberately *not* fatal: the empty string. That is what
+   `src/open_mower/launch/ros2/om_env.py`'s `optional()` returns for a name the deployment left
+   unset, reproducing roslaunch's `$(optenv NAME)`, and the launch says so in its own log
+   ("substituting the empty string, as roslaunch does"). An empty string means **not supplied**, and
+   the default is the right answer; refusing to start over it would break a case the reference
+   handled. A non-empty string that does not parse is the case that stops the node. The three cases
+   are separated in `mower_logic::ConfigRead::rejected` and `mower_logic::isUnsetSpelling()`.
 
 4. **`ignore_charging_current` is read from `/mower_logic` by `monitoring`** — it is not one of the
    61 `.cfg` parameters; it is a parameter the launch passes to `mower_logic` (default `false`) and

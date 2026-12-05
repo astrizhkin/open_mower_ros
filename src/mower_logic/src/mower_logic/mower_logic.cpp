@@ -39,6 +39,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "behaviors/AreaRecordingBehavior.h"
@@ -813,13 +814,44 @@ void checkSafety() {
 // The dynamic_reconfigure callback is gone with the server. What replaces the "the app changed a
 // parameter" path is the ROS 2 parameter-change callback below: it re-reads the declared set into
 // last_config, which is what reconfigureCB did.
-void onParametersSet(const std::vector<rclcpp::Parameter>& parameters) {
+//
+// It returns a verdict, and that is the runtime half of F2. A change this node cannot parse is
+// REFUSED: the store keeps its previous value and `last_config` is not touched. Applying it and
+// falling back to the default is what let a battery threshold become 0 while the machine kept mowing.
+rcl_interfaces::msg::SetParametersResult onParametersSet(const std::vector<rclcpp::Parameter>& parameters) {
+  rcl_interfaces::msg::SetParametersResult result;
+  result.successful = true;
   if (parameters.empty()) {
-    return;
+    return result;
   }
-  RCLCPP_INFO_STREAM(lg(), "[mower_logic] Setting mower_logic config (" << parameters.size() << " parameter change(s))");
+
+  auto rejected = mower_logic::validateChange(parameters);
   std::lock_guard<std::recursive_mutex> lk{mower_logic_mutex};
-  last_config = mower_logic::readConfig(n);
+  if (rejected.empty()) {
+    // Defensive second check: the store can also hold a value that did not arrive through this
+    // callback (a params file reloaded by another path). Same rule — refuse, do not default.
+    auto read = mower_logic::readConfig(n);
+    rejected = std::move(read.rejected);
+    if (rejected.empty()) {
+      RCLCPP_INFO_STREAM(lg(),
+                         "[mower_logic] Setting mower_logic config (" << parameters.size() << " parameter change(s))");
+      last_config = std::move(read.config);
+      return result;
+    }
+  }
+
+  std::ostringstream why;
+  bool first = true;
+  for (const auto& r : rejected) {
+    why << (first ? "" : "; ") << r;
+    first = false;
+  }
+  RCLCPP_ERROR(lg(), "[mower_logic] refusing %d parameter change(s) this node cannot parse — %s. The previous "
+                     "values stay in force.",
+               static_cast<int>(parameters.size()), why.str().c_str());
+  result.successful = false;
+  result.reason = why.str();
+  return result;
 }
 
 bool handleNewMapAction(const std::string& map_name);
@@ -1130,16 +1162,27 @@ static int run(int argc, char** argv) {
 
   // The 61 parameters of cfg/MowerLogic.cfg, declared with their recorded defaults.
   mower_logic::declareParameters(n);
-  last_config = mower_logic::readConfig(n);
+  auto config_read = mower_logic::readConfig(n);
+  if (!config_read.rejected.empty()) {
+    // F2. A parameter the deployment SUPPLIED in a form this node cannot parse is not a parameter
+    // this node may answer with a default. Name every one, with the value as it arrived, and stop:
+    // `battery_empty_voltage` decides when the mower docks to charge, and 0.0 is not a milder answer,
+    // it is a different machine. Exit 6 is this path and nothing else.
+    RCLCPP_ERROR(lg(), "[mower_logic] %zu of the %zu parameters were supplied in a form this node cannot parse:",
+                 config_read.rejected.size(), mower_logic::parameterCount());
+    for (const auto& r : config_read.rejected) {
+      RCLCPP_ERROR(lg(), "[mower_logic]   %s", r.c_str());
+    }
+    RCLCPP_ERROR(lg(), "[mower_logic] refusing to start. These are values the deployment set; running on the "
+                       "built-in default instead is a mower configured wrong. Correct the value, or remove the "
+                       "name to take the default deliberately.");
+    return finish(6);
+  }
+  last_config = std::move(config_read.config);
   RCLCPP_INFO(lg(), "[mower_logic] Declared and read %zu parameters (the cfg/MowerLogic.cfg set)",
               mower_logic::parameterCount());
   param_cb_handle = n->add_on_set_parameters_callback(
-      [](const std::vector<rclcpp::Parameter>& params) {
-        rcl_interfaces::msg::SetParametersResult result;
-        result.successful = true;
-        onParametersSet(params);
-        return result;
-      });
+      [](const std::vector<rclcpp::Parameter>& params) { return onParametersSet(params); });
 
   declareEndpointParameters();
 

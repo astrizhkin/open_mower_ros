@@ -333,6 +333,8 @@ and cannot be paused. In order, it:
 
 `mower_logic` does not start its behaviour loop until the world is present:
 
+- it reads its 61 parameters first, and **a value it cannot parse stops it there with exit 6** —
+  see "A parameter this node cannot parse stops the node" below;
 - it waits **indefinitely** for the first `/mower/status`, `/xbot_positioning/xb_pose` and
   `/xbot_positioning/odom_3d_out` (`:1037-1067`);
 - then it waits **60 s each** for `mower_service/emergency`, `slic3r_coverage_planner/plan_path`,
@@ -491,6 +493,33 @@ The `.cfg`'s min/max bounds are **not** re-enforced as ROS 2 parameter constrain
 change, recorded in PORT-NOTES §4 as a product change, because the bounds in the `.cfg` were never
 validated against the deployed files here and enforcing them would be a new failure mode nobody asked
 for.
+
+### A parameter this node cannot parse stops the node — it does not become a default
+
+Three different events, three different answers:
+
+| what arrived | what the node does |
+|---|---|
+| nothing for that name, or the empty string the launch substitutes for an unset `$(optenv)` | uses the declared default and logs a WARN |
+| a value it can parse, including the launch tree's string spelling (`"True"`, `"3"`) | coerces it, logs the coercion at WARN, and **uses the operator's value** |
+| a value it **cannot** parse — a string that does not reduce to the declared type, or a type it was not | **refuses to start**, naming every such parameter with the value as it arrived, and exits **6** |
+
+The third row is the contract, and it is the reason the second row is safe. A deployment value the
+node could not read used to log an ERROR, keep the built-in default, and carry on mowing. In the
+port's own product-graph run that hit seven battery and charge voltages at once — the owner's env
+file writes `OM_BATTERY_EMPTY_VOLTAGE=40 #2.5*16`, and `docker run --env-file` keeps the inline
+comment as part of the value — so the node ran with `battery_empty_voltage = 0.0`, the threshold
+that decides when the mower docks to charge. A node that quietly substitutes defaults for values an
+operator explicitly set is the same family of defect as a node that publishes zero for a sensor it
+does not have.
+
+A change made at runtime (`ros2 param set`) is refused the same way: the set-parameters callback
+validates the proposed value, returns `successful = false` with the parameter and the value in the
+reason, and leaves both the store and the running config on the last value that meant something.
+
+The empty string counts as "not supplied" on purpose: that is what the launch tree substitutes for a
+name the deployment left unset, and refusing to start over it would break a case the reference
+handled. A non-empty string that does not parse is the case that stops the node.
 
 ---
 

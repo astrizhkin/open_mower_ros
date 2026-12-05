@@ -313,16 +313,73 @@ inline bool coerceBool(const rclcpp::Parameter& v, bool& out) {
   return false;
 }
 
+// "This value, for this parameter, is not of this type" — one line, with the value quoted so a
+// trailing inline comment is visible in the log instead of inferred from the exit code.
+inline std::string rejectedText(const char* name, const rclcpp::Parameter& v, const char* expected) {
+  std::string shown;
+  switch (v.get_type()) {
+    case rclcpp::ParameterType::PARAMETER_INTEGER:
+      shown = std::to_string(v.as_int());
+      break;
+    case rclcpp::ParameterType::PARAMETER_DOUBLE:
+      shown = std::to_string(v.as_double());
+      break;
+    case rclcpp::ParameterType::PARAMETER_BOOL:
+      shown = v.as_bool() ? "true" : "false";
+      break;
+    case rclcpp::ParameterType::PARAMETER_STRING:
+      shown = std::string("\"") + v.as_string() + "\"";
+      break;
+    default:
+      shown = std::string("<") + v.get_type_name() + ">";
+      break;
+  }
+  return std::string(name) + " = " + shown + " (received " + v.get_type_name() + ", expected " + expected + ")";
+}
+
+// A name the deployment did not set, in the launch tree's own spelling.
+// `om_env.optional()` returns the empty string for an unset name, because roslaunch's
+// `$(optenv NAME)` with no default substituted the empty string and the launch tree reproduces that
+// on purpose — it logs it too: "NOTE $(optenv OM_PERIMETER_SIGNAL) has no default: substituting the
+// empty string, as roslaunch does" (src/open_mower/launch/ros2/om_env.py). An empty string is
+// therefore NOT SUPPLIED, and the declaration's default is the right answer for it. Treating it as
+// "supplied and unparseable" would make the node refuse to start over a name the reference
+// defaulted — a new failure mode nobody asked for. A NON-empty string this node cannot parse is the
+// other case, and that one stops the node.
+inline bool isUnsetSpelling(const rclcpp::Parameter& v) {
+  return v.get_type() == rclcpp::ParameterType::PARAMETER_STRING && v.as_string().empty();
+}
+
+// The result of reading the parameter store.
+//
+// `rejected` is the F2 contract, and it is why this is a struct and not a bare config. A parameter
+// the deployment SUPPLIED in a form this node cannot parse is not the same event as a parameter
+// that was not supplied. The first used to log an ERROR, keep the default, and carry on mowing on a
+// threshold nobody set: in the port's own product-graph run that hit seven battery and charge
+// voltages at once (`OM_BATTERY_EMPTY_VOLTAGE=40 #2.5*16` — Docker keeps an inline comment as part
+// of the value), printed 136 times because the change callback re-read the whole set.
+// `battery_empty_voltage` decides when the mower docks to charge. A node that quietly substitutes
+// defaults for values an operator wrote is the same family as a node that publishes zero for a
+// sensor it does not have.
+//
+// `rejected` non-empty means the caller must not start. The fields are still filled with their
+// defaults so the struct is well-formed for the error path — never so the node can run on them.
+struct ConfigRead {
+  MowerLogicConfig config;
+  std::vector<std::string> rejected;
+};
+
 // Read the whole config back out of the parameter store.
-// A parameter of the wrong type is reported and the default is kept: one mistyped name in a
-// deployed file must not take the whole state machine down, and it must be loud in the log.
-inline MowerLogicConfig readConfig(const rclcpp::Node::SharedPtr& node) {
-  MowerLogicConfig cfg;
+// "not supplied" -> default, warned. "supplied and parseable in the launch tree's string spelling"
+// -> coerced, warned. "supplied and NOT parseable" -> recorded in `rejected`, and the caller stops.
+inline ConfigRead readConfig(const rclcpp::Node::SharedPtr& node) {
+  ConfigRead out;
+  MowerLogicConfig& cfg = out.config;
   for (const auto& p : intParams()) {
     const auto v = node->get_parameter(p.name);
     if (v.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER) {
       cfg.*(p.field) = static_cast<int>(v.as_int());
-    } else if (v.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET) {
+    } else if (v.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET || isUnsetSpelling(v)) {
       RCLCPP_WARN(node->get_logger(), "[mower_logic] parameter '%s' not set, using default %d", p.name, p.def);
       cfg.*(p.field) = p.def;
     } else if (v.get_type() == rclcpp::ParameterType::PARAMETER_STRING && coerceInt(v, cfg.*(p.field))) {
@@ -331,9 +388,9 @@ inline MowerLogicConfig readConfig(const rclcpp::Node::SharedPtr& node) {
                   "(the launch tree substitutes environment values as strings).",
                   p.name, v.as_string().c_str(), cfg.*(p.field));
     } else {
+      out.rejected.push_back(rejectedText(p.name, v, "integer"));
       RCLCPP_ERROR(node->get_logger(),
-                   "[mower_logic] parameter '%s' has the wrong type (%s), expected integer. Keeping default %d.",
-                   p.name, v.get_type_name().c_str(), p.def);
+                   "[mower_logic] parameter %s — this node cannot parse it. NOT defaulting it to %d.", p.name, p.def);
       cfg.*(p.field) = p.def;
     }
   }
@@ -344,7 +401,7 @@ inline MowerLogicConfig readConfig(const rclcpp::Node::SharedPtr& node) {
     } else if (v.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER) {
       // ROS 1 dynamic_reconfigure accepted an int written where a double was declared.
       cfg.*(p.field) = static_cast<double>(v.as_int());
-    } else if (v.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET) {
+    } else if (v.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET || isUnsetSpelling(v)) {
       RCLCPP_WARN(node->get_logger(), "[mower_logic] parameter '%s' not set, using default %g", p.name, p.def);
       cfg.*(p.field) = p.def;
     } else if (v.get_type() == rclcpp::ParameterType::PARAMETER_STRING && coerceDouble(v, cfg.*(p.field))) {
@@ -352,9 +409,9 @@ inline MowerLogicConfig readConfig(const rclcpp::Node::SharedPtr& node) {
                   "[mower_logic] parameter '%s' arrived as the string \"%s\"; read as double %g.",
                   p.name, v.as_string().c_str(), cfg.*(p.field));
     } else {
+      out.rejected.push_back(rejectedText(p.name, v, "double"));
       RCLCPP_ERROR(node->get_logger(),
-                   "[mower_logic] parameter '%s' has the wrong type, expected double. Keeping default %g.", p.name,
-                   p.def);
+                   "[mower_logic] parameter %s — this node cannot parse it. NOT defaulting it to %g.", p.name, p.def);
       cfg.*(p.field) = p.def;
     }
   }
@@ -362,7 +419,7 @@ inline MowerLogicConfig readConfig(const rclcpp::Node::SharedPtr& node) {
     const auto v = node->get_parameter(p.name);
     if (v.get_type() == rclcpp::ParameterType::PARAMETER_BOOL) {
       cfg.*(p.field) = v.as_bool();
-    } else if (v.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET) {
+    } else if (v.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET || isUnsetSpelling(v)) {
       RCLCPP_WARN(node->get_logger(), "[mower_logic] parameter '%s' not set, using default %s", p.name,
                   p.def ? "true" : "false");
       cfg.*(p.field) = p.def;
@@ -371,8 +428,9 @@ inline MowerLogicConfig readConfig(const rclcpp::Node::SharedPtr& node) {
                   "[mower_logic] parameter '%s' arrived as the string \"%s\"; read as boolean %s.",
                   p.name, v.as_string().c_str(), cfg.*(p.field) ? "true" : "false");
     } else {
+      out.rejected.push_back(rejectedText(p.name, v, "boolean"));
       RCLCPP_ERROR(node->get_logger(),
-                   "[mower_logic] parameter '%s' has the wrong type, expected boolean. Keeping default %s.", p.name,
+                   "[mower_logic] parameter %s — this node cannot parse it. NOT defaulting it to %s.", p.name,
                    p.def ? "true" : "false");
       cfg.*(p.field) = p.def;
     }
@@ -385,13 +443,97 @@ inline MowerLogicConfig readConfig(const rclcpp::Node::SharedPtr& node) {
       RCLCPP_WARN(node->get_logger(), "[mower_logic] parameter '%s' not set, using default '%s'", p.name, p.def);
       cfg.*(p.field) = p.def;
     } else {
+      out.rejected.push_back(rejectedText(p.name, v, "string"));
       RCLCPP_ERROR(node->get_logger(),
-                   "[mower_logic] parameter '%s' has the wrong type, expected string. Keeping default '%s'.", p.name,
-                   p.def);
+                   "[mower_logic] parameter %s — this node cannot parse it. NOT defaulting it to '%s'.", p.name, p.def);
       cfg.*(p.field) = p.def;
     }
   }
-  return cfg;
+  return out;
+}
+
+// Is this one of the 61 parameters of cfg/MowerLogic.cfg? The set-parameters callback uses this to
+// ignore the node's own endpoint declarations — see `onParametersSet` in mower_logic.cpp.
+inline bool isConfigParameter(const std::string& name) {
+  for (const auto& p : intParams()) {
+    if (name == p.name) {
+      return true;
+    }
+  }
+  for (const auto& p : dblParams()) {
+    if (name == p.name) {
+      return true;
+    }
+  }
+  for (const auto& p : boolParams()) {
+    if (name == p.name) {
+      return true;
+    }
+  }
+  for (const auto& p : strParams()) {
+    if (name == p.name) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Validate a PROPOSED change before the parameter store takes it. The set-parameters callback runs
+// before the store is updated, so `readConfig()` cannot see the new values there — the incoming
+// parameters are checked directly. A change this node cannot parse is refused, which keeps both the
+// store and the running config on the last value that meant something.
+// Returns the reasons to refuse; empty means every value parses.
+inline std::vector<std::string> validateChange(const std::vector<rclcpp::Parameter>& changes) {
+  std::vector<std::string> rejected;
+  int dummy_int = 0;
+  double dummy_double = 0.0;
+  bool dummy_bool = false;
+  for (const auto& v : changes) {
+    if (!isConfigParameter(v.get_name())) {
+      continue;
+    }
+    if (v.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET || isUnsetSpelling(v)) {
+      continue;  // "not supplied" — the declaration's default answers it
+    }
+    bool ok = false;
+    const char* expected = "integer, double, boolean or string";
+    for (const auto& p : intParams()) {
+      if (v.get_name() != p.name) {
+        continue;
+      }
+      expected = "integer";
+      ok = v.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER ||
+           (v.get_type() == rclcpp::ParameterType::PARAMETER_STRING && coerceInt(v, dummy_int));
+    }
+    for (const auto& p : dblParams()) {
+      if (v.get_name() != p.name) {
+        continue;
+      }
+      expected = "double";
+      ok = v.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE ||
+           v.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER ||
+           (v.get_type() == rclcpp::ParameterType::PARAMETER_STRING && coerceDouble(v, dummy_double));
+    }
+    for (const auto& p : boolParams()) {
+      if (v.get_name() != p.name) {
+        continue;
+      }
+      expected = "boolean";
+      ok = v.get_type() == rclcpp::ParameterType::PARAMETER_BOOL ||
+           (v.get_type() == rclcpp::ParameterType::PARAMETER_STRING && coerceBool(v, dummy_bool));
+    }
+    for (const auto& p : strParams()) {
+      if (v.get_name() != p.name) {
+        continue;
+      }
+      expected = "string";
+      ok = v.get_type() == rclcpp::ParameterType::PARAMETER_STRING;
+    }
+    if (!ok) {
+      rejected.push_back(rejectedText(v.get_name().c_str(), v, expected));
+    }
+  }
+  return rejected;
 }
 
 }  // namespace mower_logic
