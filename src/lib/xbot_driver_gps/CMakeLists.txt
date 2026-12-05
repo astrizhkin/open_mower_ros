@@ -1,112 +1,41 @@
-cmake_minimum_required(VERSION 3.0.2)
-include(ExternalProject)
+cmake_minimum_required(VERSION 3.8)
 project(xbot_driver_gps)
 
+# INTERFACES ONLY ON THE ROS 2 LINE (coordinator ruling, task-263).
+#
+# This package owns exactly one interface file, srv/SetDatumSrv.srv, and nothing else:
+# zero .msg, zero .action. `mower_map` includes the generated type at compile time and
+# calls the service at runtime, so the type has to exist for the map service to build.
+#
+# The driver node itself is NOT built here. Its sources stay in src/ untouched, and no
+# add_executable() is declared for them, so colcon configures and generates the interface
+# and stops. This is the same exclusion mechanism task-259 used in mower_utils (exclude by
+# CMake target selection, not by splitting the tree into a second one-file package), and
+# tools/package_state.py already has a word for the result: `interfaces-only`, which the
+# tool defines as "rosidl interfaces only, NO target, unbuilt sources present, therefore
+# NOT a ported package". The ignore generator counts this package as kept, so the built
+# count moves by one while the ported-package count does not.
+#
+# Why no split: a separate *_interfaces package would force the driver, when it is
+# eventually ported, to re-point its include and its Request/Response names into a new
+# namespace. Keeping the interface in its own package means zero source churn then.
+#
+# The driver's real dependencies (serial, NemaTode fetched from GitHub at build time,
+# GeographicLib, rtcm_msgs, e3_lib, nmea_msgs) are deliberately NOT find_package()d here.
+# Declaring them would make this package depend on things nothing in it uses, and would
+# pull the network fetch back into the build. They are recorded in package.xml as a
+# comment for whoever ports the node.
 
-find_package(catkin REQUIRED COMPONENTS
-        geometry_msgs
-        xbot_msgs
-        roscpp
-        serial
-        robot_localization
-        tf2_geometry_msgs
-        tf2
-        rosgraph_msgs
-        message_generation
-        e3_lib
-        rtcm_msgs
-        )
+find_package(ament_cmake REQUIRED)
+find_package(rosidl_default_generators REQUIRED)
 
-add_service_files(
-        FILES
-        SetDatumSrv.srv
-        )
-
-## Generate added messages and services with any dependencies listed here
-generate_messages(
-        DEPENDENCIES
-#        std_msgs
-#        geometry_msgs
+# The field names in srv/SetDatumSrv.srv are reproduced verbatim, including the upstream
+# typo `longitute`. That name is on the wire: a client built against the ROS 1 definition
+# sends `longitute`, and rosidl puts the field name straight into the serialised message.
+# "Fixing" the spelling is a wire-format break, not a cleanup.
+rosidl_generate_interfaces(${PROJECT_NAME}
+  "srv/SetDatumSrv.srv"
 )
 
-# Geographiclib installs FindGeographicLib.cmake to this non-standard location
-set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "/usr/share/cmake/geographiclib/")
-find_package(GeographicLib REQUIRED)
-
-
-set(EP_NEMATODE "NemaTode")
-ExternalProject_Add(
-        ${EP_NEMATODE}
-
-        PREFIX ${EP_NEMATODE}
-        GIT_REPOSITORY https://github.com/astrizhkin/NemaTode
-        GIT_TAG 66cc95850cda40b4a29e513ba455848217cc900b
-        GIT_SHALLOW OFF
-
-        BUILD_ALWAYS OFF
-
-        INSTALL_COMMAND cmake -E echo "Skipping install step."
-
-        CMAKE_CACHE_ARGS
-        BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --config Release
-)
-
-
-find_package(
-        Boost
-)
-
-
-catkin_package(
-        #  INCLUDE_DIRS include
-        #  LIBRARIES mower_comms
-        #  CATKIN_DEPENDS mower_msgs roscpp serial
-        #  DEPENDS system_lib
-        DEPENDS GeographicLib
-)
-
-###########
-## Build ##
-###########
-
-ExternalProject_Get_property(${EP_NEMATODE} SOURCE_DIR)
-message("Source dir of ${EP_NEMATODE} = ${SOURCE_DIR}")
-include_directories(${SOURCE_DIR}/include)
-
-
-include_directories(
-        # include
-        ${catkin_INCLUDE_DIRS}
-)
-
-add_executable(driver_gps_node
-        src/driver_gps_node.cpp
-        src/gps_log.h
-        src/devices/gps_device.cpp
-        src/devices/gps_device.h
-        src/devices/serial_gps_device.cpp
-        src/devices/serial_gps_device.h
-        src/devices/tcp_gps_device.cpp
-        src/devices/tcp_gps_device.h
-        src/interfaces/gps_interface.cpp
-        src/interfaces/gps_interface.h
-        src/interfaces/nmea_gps_interface.cpp
-        src/interfaces/nmea_gps_interface.h
-        src/interfaces/ublox_gps_interface.cpp
-        src/interfaces/ublox_gps_interface.h
-        src/interfaces/ubx_datatypes.h
-)
-
-add_executable(radio_node
-        src/radio_node.cpp
-        src/radio/rtcmparser.h
-        src/radio/rtcmparser.cpp
-)
-
-add_dependencies(driver_gps_node ${catkin_EXPORTED_TARGETS} ${${PROJECT_NAME}_EXPORTED_TARGETS})
-add_dependencies(driver_gps_node ${EP_NEMATODE})
-add_dependencies(radio_node ${catkin_EXPORTED_TARGETS} ${${PROJECT_NAME}_EXPORTED_TARGETS})
-
-ExternalProject_Get_property(${EP_NEMATODE} BINARY_DIR)
-target_link_libraries(driver_gps_node ${catkin_LIBRARIES} ${GeographicLib_LIBRARIES} ${BINARY_DIR}/libNemaTode.a)
-target_link_libraries(radio_node ${catkin_LIBRARIES})
+ament_export_dependencies(rosidl_default_runtime)
+ament_package()

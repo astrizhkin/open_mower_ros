@@ -1,40 +1,39 @@
 <?xml version="1.0"?>
-<package format="2">
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
   <name>xbot_driver_gps</name>
   <version>0.0.0</version>
-  <description>The xbot_driver_gps package</description>
+  <description>
+    GPS driver package. On the ROS 2 line this package is INTERFACES ONLY: it generates
+    srv/SetDatumSrv.srv and declares no executable target, so the driver node in src/ is
+    present in the tree but not built. See CMakeLists.txt for why, and
+    tools/PACKAGE_STATE.txt for the state the instrument records for this shape.
+  </description>
   <maintainer email="clemens.elflein@googlemail.com">Clemens Elflein</maintainer>
   <license>MIT</license>
 
   <url type="website">https://github.com/ClemensElflein</url>
 
-  <buildtool_depend>catkin</buildtool_depend>
-  <build_depend>xbot_msgs</build_depend>
-  <build_depend>roscpp</build_depend>
-  <build_depend>serial</build_depend>
-  <build_depend>robot_localization</build_depend>
-  <build_depend>tf2</build_depend>
-  <build_depend>tf2_geometry_msgs</build_depend>
-  <build_depend>sensor_msgs</build_depend>
-  <build_depend>rosgraph_msgs</build_depend>
-  <build_depend>message_generation</build_depend>
-  <build_depend>e3_lib</build_depend>
-  <build_depend>rtcm_msgs</build_depend>
-  <exec_depend>rtcm_msgs</exec_depend>
-  <build_export_depend>sensor_msgs</build_export_depend>
-  <build_export_depend>e3_lib</build_export_depend>
-  <build_export_depend>xbot_msgs</build_export_depend>
-  <build_export_depend>roscpp</build_export_depend>
-  <build_export_depend>serial</build_export_depend>
-  <exec_depend>sensor_msgs</exec_depend>
-  <exec_depend>xbot_msgs</exec_depend>
-  <exec_depend>roscpp</exec_depend>
-  <exec_depend>serial</exec_depend>
-  <depend>nmea_msgs</depend>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>rosidl_default_generators</buildtool_depend>
 
-  <!-- The export tag contains other, unspecified, tags -->
+  <exec_depend>rosidl_default_runtime</exec_depend>
+  <member_of_group>rosidl_interface_packages</member_of_group>
+
+  <!--
+    The driver node is not built on this branch, so its dependencies are deliberately NOT
+    declared: declaring them would make an interfaces-only package depend on packages
+    nothing in it uses, and one of them (NemaTode) was fetched from GitHub by the old
+    catkin build. They are listed here as a comment so the person who ports the node does
+    not have to rediscover the list from the catkin manifest's history:
+      roscpp, serial, robot_localization, tf2, tf2_geometry_msgs, sensor_msgs,
+      rosgraph_msgs, e3_lib, rtcm_msgs, nmea_msgs, GeographicLib, Boost,
+      and the ExternalProject NemaTode at commit 66cc95850cda40b4a29e513ba455848217cc900b.
+    Converting those to ament dependencies is part of porting the node, not part of this
+    carve-out.
+  -->
+
   <export>
-    <!-- Other tools can request additional information be placed here -->
-
+    <build_type>ament_cmake</build_type>
   </export>
 </package>
