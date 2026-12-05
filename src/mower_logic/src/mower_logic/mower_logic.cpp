@@ -1004,7 +1004,7 @@ struct EndpointNames {
 EndpointNames endpoints;
 
 void declareEndpointParameters() {
-  auto declare = [n](const char* name, const char* def) {
+  auto declare = [](const char* name, const char* def) {
     n->declare_parameter(name, def);
     return n->get_parameter(name).as_string();
   };
@@ -1196,7 +1196,7 @@ int main(int argc, char** argv) {
   // ros::ServiceClient::call() used its own socket.
   executor = std::make_shared<rclcpp::executors::MultiThreadedExecutor>(rclcpp::ExecutorOptions(), 2);
   executor->add_node(n->get_node_base_interface());
-  spinThread = std::thread([executor] { executor->spin(); });
+  spinThread = std::thread([] { executor->spin(); });
   spinStarted = true;
 
   rclcpp::Rate r(1.0);

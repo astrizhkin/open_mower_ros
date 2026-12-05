@@ -204,13 +204,13 @@ bool MowingBehavior::create_mowing_plan(const std::string &area_name) {
   }
 
   // calculate coverage
-  slic3r_coverage_planner::srv::PlanPath pathSrv;
+  mower_logic::ServiceCall<slic3r_coverage_planner::srv::PlanPath> pathSrv;
   //pathSrv.request.angle = angle;
   pathSrv.request.outline_count = config.outline_count;
   pathSrv.request.outline_overlap_count = config.outline_overlap_count;
   pathSrv.request.outline = getArea.response->area.area;
   pathSrv.request.holes = getArea.response->prohibited_areas;
-  pathSrv.request.fill_type = slic3r_coverage_planner::PlanPathRequest::FILL_LINEAR;
+  pathSrv.request.fill_type = slic3r_coverage_planner::srv::PlanPath_Request::FILL_LINEAR;
   pathSrv.request.outer_offset = config.outline_offset;
   pathSrv.request.distance = config.tool_width;
   pathSrv.request.silent = true;
@@ -303,7 +303,7 @@ double MowingBehavior::evaluate_path(std::vector<slic3r_coverage_planner::msg::P
 }
 
 int getCurrentMowPoseIndex() {
-  ftc_local_planner::srv::PlannerGetProgress progressSrv;
+  mower_logic::ServiceCall<ftc_local_planner::srv::PlannerGetProgress> progressSrv;
   int currentIndex = -1;
   if (mower_logic::callService(*pathProgressClient, nodeContext, progressSrv, std::chrono::seconds(10))) {
     currentIndex = progressSrv.response->index;
@@ -313,7 +313,7 @@ int getCurrentMowPoseIndex() {
   return (currentIndex);
 }
 
-void printNavState(int state) {
+void printNavState(mower_logic::NavState state) {
   switch (state) {
     case mower_logic::NavState::PENDING: RCLCPP_INFO(lg(), "[MowingBehavior] State: Pending"); break;
     case mower_logic::NavState::ACTIVE: RCLCPP_INFO(lg(), "[MowingBehavior] State: Active"); break;

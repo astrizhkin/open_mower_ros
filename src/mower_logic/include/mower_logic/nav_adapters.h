@@ -46,6 +46,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <ostream>
 #include <string>
 
 namespace mower_logic {
@@ -83,6 +84,12 @@ inline const char* navStateName(NavState s) {
       return "LOST";
   }
   return "UNKNOWN";
+}
+
+// The reference streamed actionlib's state object directly. Rather than rewrite every log site,
+// NavState streams through navStateName() — one definition, and a new log site cannot get it wrong.
+inline std::ostream& operator<<(std::ostream& os, NavState s) {
+  return os << navStateName(s);
 }
 
 // Bounded wait on a future, in slices, so a shutdown that arrives while a goal is being sent
