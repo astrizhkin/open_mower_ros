@@ -75,7 +75,27 @@ INSTALL_PREFIX_RE = re.compile(r"(?:--install-base=|--install-base|-DCMAKE_INSTA
 COLCON_BUILD_RE = re.compile(r"\bcolcon\s+build\b", re.IGNORECASE)
 CATKIN_BUILD_RE = re.compile(r"\bcatkin_make\b|\bcatkin_build\b", re.IGNORECASE)
 SUBMODULE_FETCH_RE = re.compile(r"\bgit\b[^\n]*\bsubmodule\b[^\n]*\b(update|init)\b", re.IGNORECASE)
-PACKAGES_IGNORE_RE = re.compile(r"--packages-ignore(?:=|\s+)(\S+)")
+def packages_ignored(text):
+    """Every package name a `--packages-ignore` in this stage excludes.
+
+    The flag takes a LIST. Reading only the first name would make the check report a package as
+    still-built when the recipe excludes it, i.e. a false red — and a gate that cries wolf is a gate
+    people route around. Tokens run to the next flag or the end of the command.
+    """
+    names = set()
+    for command in simple_commands(text):
+        tokens = command.split()
+        for index, token in enumerate(tokens):
+            if token.startswith("--packages-ignore="):
+                for name in re.split(r"[,\s]+", token.split("=", 1)[1]):
+                    if name:
+                        names.add(name)
+            elif token == "--packages-ignore":
+                for following in tokens[index + 1:]:
+                    if following.startswith("-"):
+                        break
+                    names.add(following.strip('"').strip("'"))
+    return names
 
 
 class Finding:
@@ -365,10 +385,7 @@ def analyse(recipe_path, root, gitlink_paths, kept, needs):
     excluded = set()
     if main_stage is not None:
         for lineno, keyword, text in main_stage["instructions"]:
-            for value in PACKAGES_IGNORE_RE.findall(text):
-                for name in re.split(r"[,\s]+", value):
-                    if name:
-                        excluded.add(name)
+            excluded |= packages_ignored(text)
         for _, rel in main_stage.get("markers", []):
             for pkg in kept:
                 if pkg["dir"] == rel:
