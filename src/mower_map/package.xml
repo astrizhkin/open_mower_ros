@@ -1,46 +1,72 @@
 <?xml version="1.0"?>
-<package format="2">
-    <name>mower_map</name>
-    <version>0.0.0</version>
-    <description>The mower_map package</description>
-    <maintainer email="clemens1@familie-elflein.de">Clemens Elflein</maintainer>
-    <license>CC BY-NC-SA 4.0</license>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>mower_map</name>
+  <version>0.0.0</version>
+  <description>The mower_map package</description>
+  <maintainer email="clemens1@familie-elflein.de">Clemens Elflein</maintainer>
+  <license>CC BY-NC-SA 4.0</license>
 
-    <url type="website">https://github.com/ClemensElflein/OpenMower</url>
+  <url type="website">https://github.com/ClemensElflein/OpenMower</url>
 
-    <buildtool_depend>catkin</buildtool_depend>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>rosidl_default_generators</buildtool_depend>
 
-    <build_depend>roscpp</build_depend>
-    <build_depend>message_generation</build_depend>
-    <build_depend>robot_localization</build_depend>
-    <build_depend>geometry_msgs</build_depend>
-    <build_depend>grid_map_core</build_depend>
-    <build_depend>grid_map_ros</build_depend>
-    <build_depend>grid_map_filters</build_depend>
-    <build_depend>grid_map_cv</build_depend>
-    <build_depend>rosbag</build_depend>
-    <build_depend>slic3r_wrapper</build_depend>
-    <build_depend>xbot_driver_gps</build_depend>
-    
+  <depend>rclcpp</depend>
+  <depend>rcl_interfaces</depend>
+  <depend>builtin_interfaces</depend>
+  <depend>std_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>visualization_msgs</depend>
+  <depend>tf2_geometry_msgs</depend>
+  <depend>grid_map_core</depend>
+  <depend>grid_map_cv</depend>
+  <depend>grid_map_ros</depend>
+  <depend>xbot_msgs</depend>
+  <!--
+    xbot_driver_gps is depended on for one generated type only: srv/SetDatumSrv.srv.
+    That package is interfaces-only on this branch (it declares no executable target), so
+    this dependency does not pull in a GPS driver. The runtime call is still guarded by a
+    service-availability check, so a machine with no GPS driver still starts this node.
+  -->
+  <depend>xbot_driver_gps</depend>
+  <!--
+    Used for robot_localization::navsat_conversions (LLtoUTM / UTMtoLL) on the geojson load
+    path. Header-only in Jazzy. The claim that this dependency is enough was WRONG and the
+    linker proved it: the inline functions call into the compiled GeographicLib library and
+    robot_localization does not export it (its export list names `geographic_msgs`, a
+    different package). The library is therefore linked explicitly in CMakeLists.txt.
+  -->
+  <depend>robot_localization</depend>
+  <build_depend>libgeographiclib-dev</build_depend>
 
-    <build_export_depend>roscpp</build_export_depend>
-    <build_export_depend>message_generation</build_export_depend>
-    <build_export_depend>geometry_msgs</build_export_depend>
-    <build_export_depend>grid_map_core</build_export_depend>
-    <build_export_depend>grid_map_ros</build_export_depend>
-    <build_export_depend>grid_map_filters</build_export_depend>
-    <build_export_depend>grid_map_cv</build_export_depend>
-    <build_export_depend>rosbag</build_export_depend>
-    <build_export_depend>slic3r_wrapper</build_export_depend>
+  <exec_depend>rosidl_default_runtime</exec_depend>
+  <member_of_group>rosidl_interface_packages</member_of_group>
 
-    <exec_depend>roscpp</exec_depend>
-    <exec_depend>geometry_msgs</exec_depend>
-    <depend>xbot_msgs</depend>
+  <!--
+    Non-ROS build dependencies, all satisfied by the dev image recipe:
+      libopencv-dev        4.6.0+dfsg, for the cv::Mat round trip in buildMap()
+      nlohmann-json3-dev   3.11.3,    the geojson reader and writer
+    The previous build file downloaded nlohmann/json from GitHub at compile time instead
+    of using the distro package; that fetch is gone. See CMakeLists.txt.
+  -->
+  <build_depend>libopencv-dev</build_depend>
+  <build_depend>nlohmann-json3-dev</build_depend>
 
+  <!--
+    The vendored Slic3r fork, consumed as the CMake package `slic3r_wrapper`. Declared as
+    a build_depend so the dependency is visible in the manifest even though the ament-side
+    equivalent of the old catkin COMPONENT lookup does not exist yet; see CMakeLists.txt
+    for exactly which headers and symbols this package uses. It is a prerequisite owned by
+    the Slic3r-on-ROS-2 task. Until that lands the node target is switched off by
+    MOWER_MAP_BUILD_NODE=OFF, so this package builds its rosidl interfaces only and the
+    mower_map_service executable is not produced.
+  -->
+  <build_depend>slic3r_wrapper</build_depend>
 
-    <!-- The export tag contains other, unspecified, tags -->
-    <export>
-        <!-- Other tools can request additional information be placed here -->
-
-    </export>
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
 </package>

@@ -82,11 +82,14 @@ colcon build --merge-install
 # `<n>` is the kept count printed by `./docker/gen-colcon-ignore.sh` in the same tree; read both
 # from the same run. No count is carried on this page: they move with every port, and a number
 # written here goes false before the next merge does.
+# Say, for every build you report, whether it was COLD (build/install/log removed first) or
+# INCREMENTAL (reused a previous build tree). The same exit code means different things in the
+# two states, and only the cold one proves a fresh clone can build.
 
 colcon test --merge-install --packages-select <pkg>   # NOT the verdict — see the trap below
 colcon test-result --verbose             # the verdict's exit code is THIS one's
-# exit 0. proving line — read the count:
-# Summary: 11 tests, 0 errors, 0 failures, 0 skipped
+# exit 0. proving line — read the count, and do not copy it out of a previous run either:
+# Summary: <n> tests, 0 errors, 0 failures, 0 skipped
 ```
 
 **The trap, stated next to the command:** `colcon test` exits **0** even when a package reports test

@@ -10,6 +10,45 @@ Upstream attribution: the driver is Clemens Elflein's, MIT-licensed
 Configuration section still reads *"TODO"* and whose topic list names two topics this node does not publish
 — see [Stale upstream claims](#stale-upstream-claims).
 
+## ROS 2 status on this branch (task-263) — read this before the rest
+
+**On this branch this package builds one file and nothing else.** The manifest is `ament_cmake`, and
+`CMakeLists.txt` contains exactly one build step: `rosidl_generate_interfaces()` over
+`srv/SetDatumSrv.srv`. **There is no `add_executable`, so `driver_gps_node` and `radio_node` are not
+built and not installed.** The 18 sources under `src/` are present in the tree and unbuilt. The
+launch entries in the table below still reference both executables; on this branch they would fail to
+resolve.
+
+**The headline of this page — "the clone every build performs" — is no longer true here.** The
+`ExternalProject_Add` of NemaTode is not in the current `CMakeLists.txt`, so a clean build of this
+package no longer needs network access to GitHub. **That is not a fix; it is a consequence of the
+node not being built.** The hazard is intact and will return the moment the node target is written:
+the pin, the full-history clone, and the direct `${BINARY_DIR}/libNemaTode.a` link line are all still
+the only way that dependency is obtained.
+
+**Why the shape is what it is:** `mower_map` includes the generated `SetDatumSrv` type at compile
+time, so the type has to exist on the ROS 2 line. The coordinator ruling was to convert this package's
+own manifest and declare **no executable target**, rather than split a one-file package out of it.
+`tools/package_state.py` records the result as **`interfaces-only (18 unbuilt source files)`** —
+"rosidl interfaces only, NO target, unbuilt sources present → **not a ported package**".
+
+**Two things the port preserved deliberately:**
+
+- The field typo **`longitute`** in `SetDatumSrv.srv` is kept verbatim. It is on the wire: rosidl puts
+  the field name into the serialised message, so a client built against the ROS 1 definition sends
+  `longitute`. Renaming it is a wire-format break, not a cleanup.
+- The driver's real dependencies (`serial`, `robot_localization`, `tf2`, `tf2_geometry_msgs`,
+  `sensor_msgs`, `rosgraph_msgs`, `e3_lib`, `rtcm_msgs`, `nmea_msgs`, GeographicLib, Boost, NemaTode)
+  are **not** declared in the manifest, because nothing built here uses them and declaring NemaTode
+  would drag the network fetch back in. They are listed as a comment in `package.xml` so the person
+  who ports the node does not have to reconstruct the list from history.
+
+**Everything below this section cites line numbers in the pre-port catkin `CMakeLists.txt`** — the
+`ExternalProject_Add` block, `find_package(GeographicLib)` with the forced module path,
+`catkin_package(DEPENDS GeographicLib)`, and the per-target link lines. Those lines do not exist in
+the current file. The analysis they support is still valid and still unaddressed; only the pointers
+are stale.
+
 ## Two executables, two configs
 
 | executable | launched by | when |
