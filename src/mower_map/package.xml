@@ -53,7 +53,7 @@
     of using the distro package; that fetch is gone. See CMakeLists.txt.
   -->
   <build_depend>libopencv-dev</build_depend>
-  <build_depend>nlohmann-json3-dev</build_depend>
+  <build_depend>nlohmann-json-dev</build_depend>
 
   <!--
     The vendored Slic3r fork, consumed as the CMake package `slic3r_wrapper`. Declared as
