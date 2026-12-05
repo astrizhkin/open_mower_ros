@@ -1,0 +1,39 @@
+// Node-wide handles shared by mower_logic.cpp and the behaviour classes.
+//
+// The ROS 1 file kept file-scope globals (ros::NodeHandle *n, ...) and each behaviour re-declared
+// the ones it used through `extern`. That shape is kept — plan §12.5 rules the port a thin
+// adapter over the existing C++ behaviour state machine, and moving the state machine's plumbing
+// into objects is a rewrite. What changes is the TYPE of the handles: rclcpp instead of roscpp.
+//
+// This header exists so the three handles and the three accessors are declared once instead of
+// nine times.
+
+#ifndef MOWER_LOGIC_NODE_STATE_H
+#define MOWER_LOGIC_NODE_STATE_H
+
+#include <rclcpp/rclcpp.hpp>
+
+#include "mower_logic/MowerLogicConfig.h"
+
+extern rclcpp::Node::SharedPtr n;
+extern rclcpp::Clock::SharedPtr nodeClock;
+extern rclcpp::Context::SharedPtr nodeContext;
+
+// Valid only after the node exists. Every call site in this package is reached from main() after
+// rclcpp::init and the node construction, or from a callback the executor runs.
+inline rclcpp::Logger lg() {
+  return n->get_logger();
+}
+
+inline rclcpp::Clock& clk() {
+  return *nodeClock;
+}
+
+// The node clock, so every timestamp in the package has the same clock type. ROS 1's
+// nowT() was wall/sim time; RCL_ROS_TIME is the rclcpp equivalent (system time unless a
+// /clock source is republished).
+inline rclcpp::Time nowT() {
+  return nodeClock->now();
+}
+
+#endif  // MOWER_LOGIC_NODE_STATE_H
