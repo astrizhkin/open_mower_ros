@@ -79,8 +79,11 @@ inline std::string sha256Hex(const void* data, size_t len) {
     return "";
   }
 
-  // CryptoPP's HexEncoder emits lowercase hex with no separator; match it byte for byte.
-  static const char* hex = "0123456789abcdef";
+  // Measured, not assumed: CryptoPP's HexEncoder emits UPPER-CASE hex with no separator (the A/B
+  // harness in the epic's task-278 artifacts ran the reference block and this function over the
+  // same bytes and the only difference was case). The digest string is a stored, compared value, so
+  // the case is part of the contract and is matched here.
+  static const char* hex = "0123456789ABCDEF";
   std::string out;
   out.reserve(static_cast<size_t>(digest_len) * 2);
   for (unsigned int i = 0; i < digest_len; i++) {
