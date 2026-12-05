@@ -47,10 +47,12 @@ also contains `slic3r_wrapper  catkin  ros1-not-built (278 source files)  src/li
 own manifest — so this generated file is not reproducible between a worktree with the submodule
 populated and one without it.
 
-**The rclcpp port of `src/mower_map_service.cpp` has never been compiled.** It is on this branch as
-a reviewed diff, not as verified code. The first compile is a fresh risk and will need its own
-evidence, including the two node-start runs (parameters supplied, parameters absent) and the map-load
-comparison against the epic-0 raster baseline.
+**The rclcpp port of `src/mower_map_service.cpp` has been compiled, linked, started and compared.**
+That sentence used to read "has never been compiled — the first compile is a fresh risk", which
+contradicted the table 26 lines below it on this same page. What the compile and the runs found is in
+the "Running the node" subsection below and in the epic's raw transcripts; the map-load comparison is
+`raw/180-diff-grid-baseline-vs-ros2-capture-…` and the two node-start runs are `raw/140-…` and
+`raw/141-…`.
 
 ### What the port changed in behaviour, not just in spelling
 
