@@ -260,7 +260,7 @@ void rssi_received(const std_msgs::msg::Float32::SharedPtr msg) {
   auto sc_it = sensor_configs.find("om_rssi");
   if (sc_it != std::end(sensor_configs)) {
     xbot_msgs::msg::SensorDataDouble sensor_data;
-    sensor_data.stamp = nowT().to_msg();
+    sensor_data.stamp = mower_logic::nowMsg();
     sensor_data.data = msg->data;
     sc_it->second.data_pub->publish(sensor_data);
   }
@@ -374,16 +374,16 @@ void refreshLogicConfig() {
   }
   mower_logic::MowerLogicConfig fresh;
   for (const auto& p : mower_logic::intParams()) {
-    *(fresh.*(p.field)) = static_cast<int>(logicParams->get_parameter(p.name, static_cast<int64_t>(p.def)));
+    fresh.*(p.field) = static_cast<int>(logicParams->get_parameter(p.name, static_cast<int64_t>(p.def)));
   }
   for (const auto& p : mower_logic::dblParams()) {
-    *(fresh.*(p.field)) = logicParams->get_parameter(p.name, p.def);
+    fresh.*(p.field) = logicParams->get_parameter(p.name, p.def);
   }
   for (const auto& p : mower_logic::boolParams()) {
-    *(fresh.*(p.field)) = logicParams->get_parameter(p.name, p.def);
+    fresh.*(p.field) = logicParams->get_parameter(p.name, p.def);
   }
   for (const auto& p : mower_logic::strParams()) {
-    *(fresh.*(p.field)) = logicParams->get_parameter(p.name, std::string(p.def));
+    fresh.*(p.field) = logicParams->get_parameter(p.name, std::string(p.def));
   }
 
   const bool changed = fresh.motor_hot_temperature != mower_logic_config.motor_hot_temperature ||

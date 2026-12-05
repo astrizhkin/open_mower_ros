@@ -36,4 +36,33 @@ inline rclcpp::Time nowT() {
   return nodeClock->now();
 }
 
+namespace mower_logic {
+
+// A zero timestamp with the same clock type the node uses, so comparisons never throw.
+// It lives here rather than in service_call.h because the executables that call no service
+// (monitoring, mag_calibration) still compare timestamps.
+inline rclcpp::Time zeroTime() {
+  return rclcpp::Time(0, 0, RCL_ROS_TIME);
+}
+
+// rclcpp::Time has no to_msg() on Jazzy (measured: no such member in rclcpp/time.hpp), and the
+// generated messages carry a builtin_interfaces::msg::Time. nanoseconds() is the accessor that
+// exists, so the conversion is one field assignment.
+inline builtin_interfaces::msg::Time nowMsg() {
+  builtin_interfaces::msg::Time out;
+  out.nanoseconds = nowT().nanoseconds();
+  return out;
+}
+
+// Same for a duration: rclcpp::Duration has no to_msg() on Jazzy either.
+inline builtin_interfaces::msg::Duration durationMsg(double seconds) {
+  const int64_t ns = static_cast<int64_t>(seconds * 1e9);
+  builtin_interfaces::msg::Duration out;
+  out.sec = static_cast<int32_t>(ns / 1000000000LL);
+  out.nanosec = static_cast<uint32_t>(ns % 1000000000LL);
+  return out;
+}
+
+}  // namespace mower_logic
+
 #endif  // MOWER_LOGIC_NODE_STATE_H

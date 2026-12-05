@@ -286,7 +286,7 @@ inline MowerLogicConfig readConfig(const rclcpp::Node::SharedPtr& node) {
   }
   for (const auto& p : boolParams()) {
     const auto v = node->get_parameter(p.name);
-    if (v.get_type() == rclcpp::ParameterType::PARAMETER_BOOLEAN) {
+    if (v.get_type() == rclcpp::ParameterType::PARAMETER_BOOL) {
       cfg.*(p.field) = v.as_bool();
     } else if (v.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET) {
       RCLCPP_WARN(node->get_logger(), "[mower_logic] parameter '%s' not set, using default %s", p.name,

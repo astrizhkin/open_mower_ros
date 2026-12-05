@@ -25,11 +25,6 @@
 
 namespace mower_logic {
 
-// A zero timestamp with the same clock type the node uses, so comparisons never throw.
-inline rclcpp::Time zeroTime() {
-  return rclcpp::Time(0, 0, RCL_ROS_TIME);
-}
-
 // One service call. Returns the response, or nullptr if the call did not complete — because the
 // context went away (shutdown) or because the wait timed out.
 // The context is passed in because rclcpp::Client does not expose the node it was created on.

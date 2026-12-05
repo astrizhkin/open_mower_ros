@@ -129,7 +129,7 @@ class FollowPathClient : public PollableNav {
   FollowPathClient(rclcpp::Node::SharedPtr node, const std::string& action_name)
       : node_(std::move(node)),
         client_(rclcpp_action::create_client<ActionT>(node_, action_name)),
-        context_(node_->get_context()),
+        context_(node_->get_node_base_interface()->get_context()),
         action_name_(action_name) {}
 
   bool waitServer(std::chrono::nanoseconds timeout) {
@@ -208,11 +208,16 @@ class FollowPathClient : public PollableNav {
         return state_;
       }
     }
-    if (goal_handle_ && goal_handle_->is_active()) {
-      return NavState::ACTIVE;
-    }
     if (goal_handle_) {
-      return mapStatus(goal_handle_->get_status());
+      // Jazzy's ClientGoalHandle exposes get_status(), which returns the
+      // action_msgs::msg::GoalStatus STATUS_* value as an int8_t. There is no is_active().
+      const int8_t status = goal_handle_->get_status();
+      if (status == action_msgs::msg::GoalStatus::STATUS_ACCEPTED ||
+          status == action_msgs::msg::GoalStatus::STATUS_EXECUTING ||
+          status == action_msgs::msg::GoalStatus::STATUS_CANCELING) {
+        return NavState::ACTIVE;
+      }
+      return mapStatus(status);
     }
     return state_;
   }
@@ -222,16 +227,22 @@ class FollowPathClient : public PollableNav {
     if (!context_ || !context_->is_valid()) {
       return;
     }
-    if (goal_handle_ && goal_handle_->is_active()) {
+    if (goal_handle_) {
       client_->async_cancel_goal(goal_handle_);
     }
   }
 
   void cancelAllGoals() override {
+    // Jazzy has no "cancel every goal" overload: async_cancel_goal() takes the handle. This
+    // adapter tracks at most one goal at a time, which is what the behaviours send, so
+    // cancelling the tracked goal IS "cancel all" here.
+    std::lock_guard<std::mutex> lk(mutex_);
     if (!context_ || !context_->is_valid()) {
       return;
     }
-    client_->async_cancel_goal();
+    if (goal_handle_) {
+      client_->async_cancel_goal(goal_handle_);
+    }
   }
 
   // Release order on every shutdown path: this object holds an action client, which must go
@@ -244,25 +255,22 @@ class FollowPathClient : public PollableNav {
   }
 
  private:
-  static NavState mapStatus(rclcpp_action::GoalStatus status) {
+  // action_msgs::msg::GoalStatus defines seven STATUS_* values (UNKNOWN, ACCEPTED, EXECUTING,
+  // CANCELING, SUCCEEDED, CANCELED, ABORTED). REJECTED is not one of them: a rejected goal never
+  // produces a handle, which is why sendGoal() sets REJECTED from the send response instead.
+  static NavState mapStatus(int8_t status) {
     switch (status) {
-      case rclcpp_action::GoalStatus::STATUS_ACCEPTED:
-      case rclcpp_action::GoalStatus::STATUS_EXECUTING:
+      case action_msgs::msg::GoalStatus::STATUS_ACCEPTED:
+      case action_msgs::msg::GoalStatus::STATUS_EXECUTING:
+      case action_msgs::msg::GoalStatus::STATUS_CANCELING:
         return NavState::ACTIVE;
-      case rclcpp_action::GoalStatus::STATUS_GOAL_PENDING:
-        return NavState::PENDING;
-      case rclcpp_action::GoalStatus::STATUS_CANCELING:
-      case rclcpp_action::GoalStatus::STATUS_CANCELED:
+      case action_msgs::msg::GoalStatus::STATUS_CANCELED:
         return NavState::PREEMPTED;
-      case rclcpp_action::GoalStatus::STATUS_ABORTED:
+      case action_msgs::msg::GoalStatus::STATUS_ABORTED:
         return NavState::ABORTED;
-      case rclcpp_action::GoalStatus::STATUS_REJECTED:
-        return NavState::REJECTED;
-      case rclcpp_action::GoalStatus::STATUS_RECALLED:
-        return NavState::RECALLED;
-      case rclcpp_action::GoalStatus::STATUS_SUCCEEDED:
+      case action_msgs::msg::GoalStatus::STATUS_SUCCEEDED:
         return NavState::SUCCEEDED;
-      case rclcpp_action::GoalStatus::STATUS_UNKNOWN:
+      case action_msgs::msg::GoalStatus::STATUS_UNKNOWN:
       default:
         return NavState::LOST;
     }
@@ -298,7 +306,7 @@ class DriveToPoseClient : public PollableNav {
       : node_(std::move(node)),
         planner_client_(rclcpp_action::create_client<PlanT>(node_, planner_action)),
         follow_(follow),
-        context_(node_->get_context()),
+        context_(node_->get_node_base_interface()->get_context()),
         planner_action_(planner_action),
         follow_action_(follow_action) {}
 
