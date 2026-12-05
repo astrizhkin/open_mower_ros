@@ -23,10 +23,11 @@ bug.
 ```bash
 cd /ws                                     # the image's shell starts at /
 ./docker/gen-colcon-ignore.sh              # dry run — writes nothing
-# exit 0. proving lines — the counts are the generator's, and they move as ports land:
-# == examined: 29 package.xml files under /ws (find, all depths; build/install/log skipped) ==
-# == excluded (catkin -> COLCON_IGNORE): 19
-# == kept (ament -> built by colcon):    10
+# exit 0. proving lines — the counts are the generator's, and they move as ports land, so they
+# are read from this output and never copied into a page or a report:
+# == examined: <n> package.xml files under /ws (find, all depths; build/install/log skipped) ==
+# == excluded (catkin -> COLCON_IGNORE): <n>
+# == kept (ament -> built by colcon):    <n>
 
 ./docker/gen-colcon-ignore.sh --apply      # MUTATES THE TREE: writes COLCON_IGNORE files and
                                            # removes stale ones from ported packages

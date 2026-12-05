@@ -1,9 +1,13 @@
 # open_mower_ros — agent guide
 
-The ROS 2 (ament / colcon) workspace for the Striga mower: **29 packages in the tree, 10 built on this
-branch, 19 excluded from the build on purpose.** Those three figures are what `./docker/gen-colcon-ignore.sh`
-prints (`== examined: 29`, `== kept (ament -> built by colcon): 10`, `== excluded (catkin -> COLCON_IGNORE): 19`)
-— read them from its output, do not carry them in your head: they move every time a package is ported.
+The ROS 2 (ament / colcon) workspace for the Striga mower: some packages in the tree are built on
+this branch and some are excluded from the build on purpose. **This page deliberately carries no
+counts.** The three figures are produced by one command — `./docker/gen-colcon-ignore.sh`, which
+prints `== examined:`, `== kept (ament -> built by colcon):` and `== excluded (catkin ->
+COLCON_IGNORE):` — and they move every time a package is ported, so a number written here is stale
+the moment it is written and gets read as a gate by the next reader even when the prose disclaims
+it. Run the command.
+
 What the system *is* and how it meets its five neighbours: [README.md](README.md). The MQTT topic
 contract: [MQTT.md](MQTT.md).
 
@@ -53,9 +57,11 @@ deployed side. If you add a checker, add it to the runner: a check nobody runs i
 ```bash
 cd /ws                                     # the image's shell starts at / — see above
 colcon build --merge-install
-# exit 0. the proving line is colcon's own — quote it, never a hand-timed number:
-# Summary: 10 packages finished [2min 49s]
-# The package count in that line is the kept count from the ignore generator; it moves as ports land.
+# exit 0. the proving line is colcon's own — quote it, never a hand-timed number, and never
+# copy the package count out of a previous run:
+# Summary: <n> packages finished [<elapsed>]
+# <n> is the kept count from the ignore generator; it moves as ports land. Quote the line from
+# the run you are reporting, and say whether the build was cold or incremental.
 
 colcon test --merge-install --packages-select <pkg>   # NOT the verdict — see the trap below
 colcon test-result --verbose             # the verdict's exit code is THIS one's
