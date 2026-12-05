@@ -37,8 +37,24 @@ examined nothing exits 2, never 0):
         the main build (not excluded)                                        -> FAIL
     R3  the recipe's main build sees G populated — a fetch stage ran
         `git submodule update`, the main stage copies the whole workspace, nothing deletes G —
-        and the recipe creates no build-time `COLCON_IGNORE` for it, and G's own manifest declares
-        a package name this repository also declares                         -> FAIL
+        and the recipe creates no build-time `COLCON_IGNORE` for it, and either
+          * G's own manifest uses a build system this recipe does not build at all (catkin), so
+            colcon configures it and the build dies at `find_package(catkin)`, or
+          * G's manifest declares a package name this repository also declares, so colcon dies
+            with `Duplicate package names not supported`                     -> FAIL
+
+A build-time marker counts wherever the main build inherits it: created in the main stage itself,
+or in the stage the main stage copies its whole workspace from. The production recipes mark in the
+`fetch` stage, because that is the stage whose tree every later stage copies — marking there is what
+makes the fetched tree buildable rather than making one stage survivable.
+
+**Why R3 was widened (2026-12-05, same task).** As first written R3 fired only on the duplicate-name
+case, so it examined `src/lib/ntrip_client` and reported nothing about it: that submodule declares
+`ntrip_client`, which no package of this repository declares, so there was no clash to find. The
+production build then died exactly there — `1 package failed: ntrip_client`, at `find_package(catkin)`
+— after the Slic3r layer had already gone green. **A gate that examined the path and said nothing
+about it is the gap this rule now closes: the failure mode is "this recipe cannot build that manifest",
+not only "two packages share a name".**
 
 A commented-out instruction never counts: that is the exact defect this file was written for.
 
@@ -307,17 +323,34 @@ def configure_time_requirements(root, kept, gitlink_paths):
     return needs
 
 
-def submodule_manifest_name(root, gitlink):
-    """The package name a populated submodule declares, or None where it was never fetched."""
+def submodule_manifest(root, gitlink):
+    """(package name, build system) declared by a populated submodule's own manifest.
+
+    Returns (None, None) where the submodule was never fetched, so the caller says `not examined`
+    instead of guessing. The build-system classification is the one `docker/gen-colcon-ignore.sh` and
+    `kept_packages()` above apply — <build_type>, or no <build_type> with a catkin buildtool_depend —
+    because this check must not disagree with the generator about what this branch can build.
+    """
     manifest = os.path.join(root, gitlink, "package.xml")
     if not os.path.exists(manifest):
-        return None
+        return None, None
     try:
         text = open(manifest, encoding="utf-8", errors="replace").read()
     except OSError:
-        return None
-    found = re.search(r"<name>\s*([^<]*?)\s*</name>", text)
-    return found.group(1) if found else None
+        return None, None
+    name = re.search(r"<name>\s*([^<]*?)\s*</name>", text)
+    build_type = re.search(r"<build_type>\s*([^<]*?)\s*</build_type>", text)
+    kind = build_type.group(1) if build_type else ""
+    if kind == "catkin" or (not kind and
+                            re.search(r"<buildtool_depend>\s*catkin\s*</buildtool_depend>", text)):
+        kind = "catkin"
+    elif kind:
+        kind = "ament:" + kind
+    elif re.search(r"<buildtool_depend>\s*ament_cmake\s*</buildtool_depend>", text):
+        kind = "ament (buildtool)"
+    else:
+        kind = "unknown"
+    return (name.group(1) if name else None), kind
 
 
 def analyse(recipe_path, root, gitlink_paths, kept, needs):
@@ -485,29 +518,64 @@ def analyse(recipe_path, root, gitlink_paths, kept, needs):
         copied_whole = any(s is main_stage for s, _, _ in whole_workspace_copies)
         if not (fetched and copied_whole and main_stage is not None):
             continue
-        ignored = any(rel == gitlink for _, rel in main_stage.get("markers", []))
-        if ignored:
-            notes.append("%s: populated in the main build and ignored by a build-time marker" % gitlink)
+        # A build-time marker counts wherever the main build inherits it: created in the main stage
+        # itself, or in the stage whose whole tree the main stage copies in. The production recipes
+        # mark in `fetch`, because that is the stage every later stage copies from — marking there is
+        # what makes the fetched tree buildable at all. A check that looked only at the main stage
+        # would report a false red against a recipe that fixed the defect one stage earlier, and a
+        # gate that cries wolf is a gate people route around.
+        markers_by_stage = {stage["name"]: stage for stage in stages}
+        ignored_at = None                      # (stage name, line) of the marker covering this path
+        for lineno, rel in main_stage.get("markers", []):
+            if rel == gitlink:
+                ignored_at = (main_stage["name"], lineno)
+                break
+        if ignored_at is None:
+            for stage, _, from_stage in whole_workspace_copies:
+                if stage is not main_stage or from_stage not in markers_by_stage:
+                    continue
+                for lineno, rel in markers_by_stage[from_stage].get("markers", []):
+                    if rel == gitlink:
+                        ignored_at = (from_stage, lineno)
+                        break
+                if ignored_at is not None:
+                    break
+        if ignored_at is not None:
+            notes.append("%s: populated in the main build and ignored by a build-time marker created "
+                         "in stage '%s' at line %d" % (gitlink, ignored_at[0], ignored_at[1]))
             continue
-        declared = submodule_manifest_name(root, gitlink)
-        if declared is None:
+        declared, kind = submodule_manifest(root, gitlink)
+        if kind is None:
             notes.append("%s: NOT EXAMINED — populated in the main build and unignored, but the "
-                         "submodule was never fetched in the tree this check runs in, so the "
-                         "package name it declares is unreadable here" % gitlink)
+                         "submodule was never fetched in the tree this check runs in, so the manifest "
+                         "it carries is unreadable here" % gitlink)
             counts["unexamined"] = counts.get("unexamined", 0) + 1
             continue
-        clash = [pkg["name"] for pkg in kept if pkg["name"] == declared]
+        reasons = []
+        if kind == "catkin":
+            reasons.append(
+                "its own manifest declares the catkin build system (%s/package.xml), which this "
+                "recipe does not build at all, so colcon configures it and the build dies at "
+                "find_package(catkin)" % gitlink)
+        clash = [pkg["name"] for pkg in kept if declared and pkg["name"] == declared]
         if clash:
+            reasons.append(
+                "it declares the package name '%s' (%s/package.xml), which this repository also "
+                "declares at '%s', so colcon dies with 'Duplicate package names not supported' "
+                "before building anything" % (declared, gitlink, clash[0]))
+        if reasons:
             copy_line = next((ln for s, ln, _ in whole_workspace_copies if s is main_stage),
                              main_stage["lineno"])
             findings.append(Finding(
                 "R3", rel_name, copy_line,
-                "the main build sees the submodule '%s' populated and unignored; it declares the "
-                "package name '%s' (%s/package.xml), which this repository also declares at '%s', "
-                "so colcon dies with 'Duplicate package names not supported' before building "
-                "anything — delete the tree after the layer that needs it is built, or create "
-                "%s/COLCON_IGNORE at build time" % (
-                    gitlink, declared, gitlink, clash[0], gitlink)))
+                "the main build sees the submodule '%s' populated and unignored; %s — delete the tree "
+                "after the stage that needs it is built, or create %s/COLCON_IGNORE at build time" % (
+                    gitlink, "; ".join(reasons), gitlink)))
+        else:
+            notes.append("%s: populated and unignored in the main build; its manifest declares '%s' "
+                         "(build system %s), which neither clashes with a kept package nor uses a "
+                         "build system this recipe lacks — so colcon WILL build it. If that is not "
+                         "intended, exclude it and say why." % (gitlink, declared, kind))
 
     return findings, notes, counts
 

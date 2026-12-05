@@ -44,6 +44,40 @@ WORKDIR /opt/open_mower_ros
 
 RUN git submodule update --init --recursive
 
+# ---- build-time ignore markers: every fetched submodule this branch cannot build ----
+# A fully-fetched tree is NOT a buildable tree on this branch. Each gitlink carries a manifest of its
+# own, and this recipe has ONE build system (ament/colcon), so colcon must never index a submodule's
+# manifest directly. The exclusions are written out below rather than inferred: an exclusion you can
+# grep for is a decision, one you have to infer is a gap.
+#   src/lib/Slic3r        the vendored fork. Its library IS built here, but through the ament wrapper
+#                         src/lib/slic3r_wrapper in the `slic3r` stage below - never from the fork's
+#                         own manifest, whose <name> is ALSO `slic3r_wrapper`, which makes colcon die
+#                         with "Duplicate package names not supported" before building anything.
+#   src/lib/ntrip_client  the RTK/NTRIP client. Not ported on this branch. Left unignored it is
+#                         indexed as `ntrip_client (ros.catkin)` - measured with `colcon list` in the
+#                         pinned dev image with both submodules fetched - and the main build dies at
+#                         find_package(catkin). That is the reason the RTK/NTRIP chain is absent from
+#                         this image; it is a product gap, recorded as one, not a build detail.
+# Neither marker can be committed: a file inside a submodule belongs to the fork. And
+# docker/gen-colcon-ignore.sh cannot write one either - gitlink paths are skipped by design, because a
+# marker there is not versionable from this repository. So the recipe creates them here, at build time,
+# and they are never versioned.
+# The guard after the touches makes the list complete by construction rather than by hand-maintenance:
+# a gitlink this recipe fetches but does not name fails the build naming it, instead of reaching colcon
+# unexamined. The path list is the committed .gitmodules declaration, the same fallback
+# docker/gen-colcon-ignore.sh and tools/gitlinks.py use when the git index is not readable.
+RUN touch /opt/open_mower_ros/src/lib/Slic3r/COLCON_IGNORE \
+        /opt/open_mower_ros/src/lib/ntrip_client/COLCON_IGNORE && \
+    for p in $(sed -n 's/^[[:space:]]*path[[:space:]]*=[[:space:]]*//p' .gitmodules | sed 's/[[:space:]]*$//'); do \
+      if test -f "/opt/open_mower_ros/$p/COLCON_IGNORE"; then \
+        echo "SUBMODULE EXCLUDED FROM THE COLCON BUILD (build-time COLCON_IGNORE, never committed): $p"; \
+      else \
+        echo "FATAL: this recipe fetches submodule $p but neither excludes it above nor builds it in its own stage. Decide which it is: add a named touch with a reason, or add a stage that builds it. Refusing to hand it to colcon unexamined."; \
+        exit 1; \
+      fi; \
+    done && \
+    echo "SUBMODULE EXCLUSIONS COMPLETE: every gitlink declared in .gitmodules is named above or built in its own stage"
+
 
 # ---- the Slic3r layer: the vendored fork's geometry library, built once, installed to a prefix ----
 # This is the ROS 1 recipe's `slic3r` stage, restored for colcon. The owner's ruling of 2026-12-05
