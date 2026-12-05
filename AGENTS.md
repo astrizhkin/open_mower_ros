@@ -1,13 +1,11 @@
 # open_mower_ros — agent guide
 
-The ROS 2 (ament / colcon) workspace for the Striga mower: some packages in the tree are built on
-this branch and some are excluded from the build on purpose. **This page deliberately carries no
-counts.** The three figures are produced by one command — `./docker/gen-colcon-ignore.sh`, which
-prints `== examined:`, `== kept (ament -> built by colcon):` and `== excluded (catkin ->
-COLCON_IGNORE):` — and they move every time a package is ported, so a number written here is stale
-the moment it is written and gets read as a gate by the next reader even when the prose disclaims
-it. Run the command.
-
+The ROS 2 (ament / colcon) workspace for the Striga mower: **how many packages are examined, built and
+excluded is what `./docker/gen-colcon-ignore.sh` prints in its dry run** — the `== examined:`,
+`== kept (ament -> built by colcon):` and `== excluded (catkin -> COLCON_IGNORE):` lines. Read those
+counts from its output; do not carry them in your head and do not restate them in a header — a number
+in a header gets read as a gate even when the prose disclaims it, and the counts move every time a
+package is ported.
 What the system *is* and how it meets its five neighbours: [README.md](README.md). The MQTT topic
 contract: [MQTT.md](MQTT.md).
 
