@@ -18,19 +18,17 @@
 #ifndef SRC_DOCKINGBEHAVIOR_H
 #define SRC_DOCKINGBEHAVIOR_H
 
-#include <actionlib/client/simple_action_client.h>
-#include <mbf_msgs/ExePathAction.h>
-#include <mbf_msgs/MoveBaseAction.h>
-#include <mower_map/GetDockingPointSrv.h>
-#include <nav_msgs/Odometry.h>
+#include "mower_logic/nav_adapters.h"
+#include "mower_map/srv/get_docking_point_srv.hpp"
+#include "nav_msgs/msg/odometry.hpp"
 #include <tf2/LinearMath/Transform.h>
 
 #include "Behavior.h"
 #include "DockingBehavior.h"
 #include "IdleBehavior.h"
-#include "mower_msgs/Status.h"
-#include "ros/ros.h"
-#include "tf2_geometry_msgs/tf2_geometry_msgs.h"
+#include "mower_msgs/msg/status.hpp"
+#include "mower_logic/node_state.h"
+#include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
 
 class DockingBehavior : public Behavior {
  public:
@@ -39,7 +37,7 @@ class DockingBehavior : public Behavior {
  private:
   uint retryCount;
   bool inApproachMode;
-  geometry_msgs::PoseStamped docking_pose_stamped;
+  geometry_msgs::msg::PoseStamped docking_pose_stamped;
 
   bool approach_docking_point();
 
@@ -47,9 +45,9 @@ class DockingBehavior : public Behavior {
 
   void update_actions();
 
-  actionlib::SimpleClientGoalState sendGoalAndWait(mbf_msgs::MoveBaseGoal &goal);
-  actionlib::SimpleClientGoalState sendGoalAndWait(mbf_msgs::ExePathGoal &goal);
-  template <typename T> actionlib::SimpleClientGoalState waitRunningGoal(actionlib::SimpleActionClient<T> *client);
+  mower_logic::NavState sendGoalAndWait(mower_logic::DriveToPoseGoal &goal);
+  mower_logic::NavState sendGoalAndWait(nav2_msgs::action::FollowPath::Goal &goal);
+  template <typename T> mower_logic::NavState waitRunningGoal(actionlib::SimpleActionClient<T> *client);
 
  public:
   DockingBehavior();

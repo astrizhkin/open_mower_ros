@@ -14,19 +14,20 @@
 // SOFTWARE.
 //
 //
+#include "mower_logic/service_call.h"
 #include "DebugBehavior.h"
 
-extern ros::ServiceClient dockingPointClient;
-extern actionlib::SimpleActionClient<mbf_msgs::ExePathAction> *mbfClientExePath;
-extern xbot_msgs::AbsolutePose getPose();
-extern mower_msgs::Status getStatus();
+extern rclcpp::Client<mower_map::srv::GetDockingPointSrv>::SharedPtr dockingPointClient;
+extern mower_logic::FollowPathClient* mbfClientExePath;
+extern xbot_msgs::msg::AbsolutePose getPose();
+extern mower_msgs::msg::Status getStatus();
 
-extern void setRobotPose(geometry_msgs::Pose &pose, std::string reason);
+extern void setRobotPose(geometry_msgs::msg::Pose &pose, std::string reason);
 extern void stopMoving(std::string reason);
 extern bool isGpsGood();
 extern bool setGPS(bool enabled, std::string reason);
 
-extern void registerActions(std::string prefix, const std::vector<xbot_msgs::ActionInfo> &actions);
+extern void registerActions(std::string prefix, const std::vector<xbot_msgs::msg::ActionInfo> &actions);
 
 DebugBehavior DebugBehavior::INSTANCE;
 
@@ -34,8 +35,8 @@ std::string DebugBehavior::state_name() {
     return "DEBUG";
 }
 
-void DebugBehavior::ellipse(nav_msgs::Path &path, double hRad, double vRad) {
-    xbot_msgs::AbsolutePose pose = getPose();
+void DebugBehavior::ellipse(nav_msgs::msg::Path &path, double hRad, double vRad) {
+    xbot_msgs::msg::AbsolutePose pose = getPose();
 
     int point_count = 12;
 
@@ -44,7 +45,7 @@ void DebugBehavior::ellipse(nav_msgs::Path &path, double hRad, double vRad) {
         while(angle > M_PI) {
             angle -= 2 * M_PI;
         }
-        geometry_msgs::PoseStamped docking_pose_stamped_front;
+        geometry_msgs::msg::PoseStamped docking_pose_stamped_front;
         docking_pose_stamped_front.pose = pose.pose.pose;
         docking_pose_stamped_front.header = pose.header;
         docking_pose_stamped_front.pose.position.x += cos(angle) * hRad;
@@ -58,16 +59,16 @@ void DebugBehavior::ellipse(nav_msgs::Path &path, double hRad, double vRad) {
 
 }
 
-void DebugBehavior::circle(nav_msgs::Path &path, double radius) {
+void DebugBehavior::circle(nav_msgs::msg::Path &path, double radius) {
     ellipse(path, radius, radius);
 }
 
-void DebugBehavior::square(nav_msgs::Path &path, double width) {
+void DebugBehavior::square(nav_msgs::msg::Path &path, double width) {
     rectangle(path, width, width);
 }
 
-void DebugBehavior::rectangle(nav_msgs::Path &path, double width, double height) {
-   xbot_msgs::AbsolutePose pose = getPose();
+void DebugBehavior::rectangle(nav_msgs::msg::Path &path, double width, double height) {
+   xbot_msgs::msg::AbsolutePose pose = getPose();
 
     double wOffset = 0;
     double hOffset = 0;
@@ -83,7 +84,7 @@ void DebugBehavior::rectangle(nav_msgs::Path &path, double width, double height)
         while(tangentAngle >= M_PI) {
             tangentAngle -= 2 * M_PI;
         }
-        geometry_msgs::PoseStamped docking_pose_stamped_front;
+        geometry_msgs::msg::PoseStamped docking_pose_stamped_front;
         docking_pose_stamped_front.pose = pose.pose.pose;
         docking_pose_stamped_front.header = pose.header;
         docking_pose_stamped_front.pose.position.x += xPos;
@@ -101,7 +102,7 @@ void DebugBehavior::rectangle(nav_msgs::Path &path, double width, double height)
         while(tangentAngle >= M_PI) {
             tangentAngle -= 2 * M_PI;
         }
-        geometry_msgs::PoseStamped docking_pose_stamped_front;
+        geometry_msgs::msg::PoseStamped docking_pose_stamped_front;
         docking_pose_stamped_front.pose = pose.pose.pose;
         docking_pose_stamped_front.header = pose.header;
         docking_pose_stamped_front.pose.position.x += xPos;
@@ -119,7 +120,7 @@ void DebugBehavior::rectangle(nav_msgs::Path &path, double width, double height)
         while(tangentAngle >= M_PI) {
             tangentAngle -= 2 * M_PI;
         }
-        geometry_msgs::PoseStamped docking_pose_stamped_front;
+        geometry_msgs::msg::PoseStamped docking_pose_stamped_front;
         docking_pose_stamped_front.pose = pose.pose.pose;
         docking_pose_stamped_front.header = pose.header;
         docking_pose_stamped_front.pose.position.x += xPos;
@@ -137,7 +138,7 @@ void DebugBehavior::rectangle(nav_msgs::Path &path, double width, double height)
         while(tangentAngle >= M_PI) {
             tangentAngle -= 2 * M_PI;
         }
-        geometry_msgs::PoseStamped docking_pose_stamped_front;
+        geometry_msgs::msg::PoseStamped docking_pose_stamped_front;
         docking_pose_stamped_front.pose = pose.pose.pose;
         docking_pose_stamped_front.header = pose.header;
         docking_pose_stamped_front.pose.position.x += xPos;
@@ -149,18 +150,18 @@ void DebugBehavior::rectangle(nav_msgs::Path &path, double width, double height)
     }
 }
 
-void DebugBehavior::eight(nav_msgs::Path &path, double hRad, double vRad) {
+void DebugBehavior::eight(nav_msgs::msg::Path &path, double hRad, double vRad) {
 
 }
 
-void DebugBehavior::zigzag(nav_msgs::Path &path, double length, double height) {
+void DebugBehavior::zigzag(nav_msgs::msg::Path &path, double length, double height) {
 
 }
 
 
 Behavior *DebugBehavior::execute() {
-    mbf_msgs::ExePathGoal exePathGoal;
-    nav_msgs::Path path;
+    nav2_msgs::action::FollowPath::Goal exePathGoal;
+    nav_msgs::msg::Path path;
 
     //circle(path, 0.6);
     //ellipse(path, 0.6, 0.4);
@@ -175,19 +176,20 @@ Behavior *DebugBehavior::execute() {
     ellipse(path, 1.5, 0.3);
     //rectangle(path, 3,2);
 
+    // ExePathGoal carried angle_tolerance / dist_tolerance / tolerance_from_action. nav2
+    // FollowPath has none of those fields — the goal checker configured on the
+    // controller host owns the tolerances — and the FTC plugin never read them on
+    // the ROS 1 line (plan §11.1). Dropped, and recorded in PORT-NOTES.md.
     exePathGoal.path = path;
-    exePathGoal.angle_tolerance = 1.0 * (M_PI / 180.0);
-    exePathGoal.dist_tolerance = 0.1;
-    exePathGoal.tolerance_from_action = true;
-    exePathGoal.controller = "FTCPlanner";
+    exePathGoal.controller_id = "FTCPlanner";
 
     int cycle = 0;
     setMowerEnabled(false);
     while(!aborted && cycle<20) {
         auto result = mbfClientExePath->sendGoalAndWait(exePathGoal);
-        bool success = result.state_ == actionlib::SimpleClientGoalState::SUCCEEDED;
+        bool success = result == mower_logic::NavState::SUCCEEDED;
         if (!success) {
-            ROS_ERROR_STREAM("[DebugBehavior] Error executing debug path. MBF/FTCPlanner state is " << result.toString());
+            RCLCPP_ERROR_STREAM(lg(), "[DebugBehavior] Error executing debug path. MBF/FTCPlanner state is " << result.toString());
         }
         cycle++;
     }
@@ -196,11 +198,11 @@ Behavior *DebugBehavior::execute() {
     // stop the bot for now
     stopMoving("debug safety stop");
 
-    ROS_INFO_STREAM("[DebugBehavior] Debug finished.");
+    RCLCPP_INFO_STREAM(lg(), "[DebugBehavior] Debug finished.");
     //bool hasGps = waitForGPS();
 
     //if (!hasGps) {
-    //    ROS_ERROR_STREAM("[DebugBehavior] Could not get GPS.");
+    //    RCLCPP_ERROR_STREAM(lg(), "[DebugBehavior] Could not get GPS.");
     //}
     return &IdleBehavior::INSTANCE;
 }
@@ -210,14 +212,14 @@ void DebugBehavior::enter() {
     mower_enabled_flag_before_pause = mower_enabled_flag = paused = aborted = false;
 
     // Get the docking pose in map
-    mower_map::GetDockingPointSrv get_docking_point_srv;
-    dockingPointClient.call(get_docking_point_srv);
+    mower_map::srv::GetDockingPointSrv get_docking_point_srv;
+    mower_logic::callService(*dockingPointClient, nodeContext, get_docking_point_srv, std::chrono::seconds(10));
     docking_pose_stamped.pose = get_docking_point_srv.response.docking_pose;
     docking_pose_stamped.header.frame_id = "map";
-    docking_pose_stamped.header.stamp = ros::Time::now();
+    docking_pose_stamped.header.stamp = nowT();
 
     // set the robot's position to the dock
-    ROS_INFO_STREAM("[DebugBehavior] Always set pose to the docks pose.");
+    RCLCPP_INFO_STREAM(lg(), "[DebugBehavior] Always set pose to the docks pose.");
     setRobotPose(docking_pose_stamped.pose, "debug init");
     update_actions(true);
 }
@@ -237,22 +239,22 @@ bool DebugBehavior::needs_gps() {
 bool DebugBehavior::waitForGPS() {
     gpsRequired = false;
     setGPS(true,"undocking finished");
-    ros::Rate odom_rate(1.0);
-    while (ros::ok() && !aborted) {
+    rclcpp::Rate odom_rate(1.0);
+    while (nodeContext->is_valid() && !aborted) {
         if (isGpsGood()) {
-            ROS_INFO("[DebugBehavior] Got good gps, let's go");
+            RCLCPP_INFO(lg(), "[DebugBehavior] Got good gps, let's go");
             break;
         } else {
-            ROS_INFO_STREAM("[DebugBehavior] waiting for gps. current accuracy: " << getPose().position_accuracy);
+            RCLCPP_INFO_STREAM(lg(), "[DebugBehavior] waiting for gps. current accuracy: " << getPose().position_accuracy);
             odom_rate.sleep();
         }
     }
-    if (!ros::ok() || aborted) {
+    if (!nodeContext->is_valid() || aborted) {
         return false;
     }
 
     // wait additional time for odometry filters to converge
-    ros::Rate r(ros::Duration(config.gps_wait_time, 0));
+    rclcpp::Rate r(rclcpp::Duration(std::chrono::seconds(config.gps_wait_time) + std::chrono::nanoseconds(0)));
     r.sleep();
 
     gpsRequired = true;
@@ -273,7 +275,7 @@ bool DebugBehavior::redirect_joystick() {
 
 
 uint8_t DebugBehavior::get_state() {
-    return mower_msgs::HighLevelStatus::HIGH_LEVEL_STATE_AUTONOMOUS;
+    return mower_msgs::msg::HighLevelStatus::HIGH_LEVEL_STATE_AUTONOMOUS;
 }
 
 void DebugBehavior::update_actions(bool enable) {
@@ -291,7 +293,7 @@ void DebugBehavior::update_actions(bool enable) {
 
 void DebugBehavior::handle_action(const std::string& action, const std::string& parameters) {
     if (action == "mower_logic:behavior/abort") {
-        ROS_INFO_STREAM("[DebugBehavior] got abort command");
+        RCLCPP_INFO_STREAM(lg(), "[DebugBehavior] got abort command");
         this->abort();
     } 
     update_actions(true);

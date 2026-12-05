@@ -15,20 +15,21 @@
 // SOFTWARE.
 //
 //
+#include "mower_logic/service_call.h"
 #include "DockingBehavior.h"
 
 #include "PerimeterDocking.h"
 
-extern ros::ServiceClient dockingPointClient;
-extern actionlib::SimpleActionClient<mbf_msgs::MoveBaseAction> *mbfClient;
-extern actionlib::SimpleActionClient<mbf_msgs::ExePathAction> *mbfClientExePath;
-extern mower_msgs::Status getStatus();
+extern rclcpp::Client<mower_map::srv::GetDockingPointSrv>::SharedPtr dockingPointClient;
+extern mower_logic::DriveToPoseClient* mbfClient;
+extern mower_logic::FollowPathClient* mbfClientExePath;
+extern mower_msgs::msg::Status getStatus();
 extern mower_logic::MowerLogicConfig getConfig();
 
 extern void stopMoving(std::string reason);
 extern bool setGPS(bool enabled, std::string reason);
 
-extern void registerActions(std::string prefix, const std::vector<xbot_msgs::ActionInfo> &actions);
+extern void registerActions(std::string prefix, const std::vector<xbot_msgs::msg::ActionInfo> &actions);
 
 DockingBehavior DockingBehavior::INSTANCE;
 
@@ -39,39 +40,37 @@ DockingBehavior::DockingBehavior() {
   actions.push_back(createAction("abort_docking", "Stop Docking", 0x0360));
 }
 
-actionlib::SimpleClientGoalState DockingBehavior::sendGoalAndWait(mbf_msgs::ExePathGoal &goal) {
+mower_logic::NavState DockingBehavior::sendGoalAndWait(nav2_msgs::action::FollowPath::Goal &goal) {
   mbfClientExePath->sendGoal(goal);
-  return waitRunningGoal<mbf_msgs::ExePathAction>(mbfClientExePath);
+  return waitRunningGoal<nav2_msgs::action::FollowPath>(mbfClientExePath);
 }
 
-actionlib::SimpleClientGoalState DockingBehavior::sendGoalAndWait(mbf_msgs::MoveBaseGoal &goal) {
+mower_logic::NavState DockingBehavior::sendGoalAndWait(mower_logic::DriveToPoseGoal &goal) {
   mbfClient->sendGoal(goal);
-  return waitRunningGoal<mbf_msgs::MoveBaseAction>(mbfClient);
+  return waitRunningGoal<nav2_msgs::action::FollowPath>(mbfClient);
 }
 
-template actionlib::SimpleClientGoalState DockingBehavior::waitRunningGoal<mbf_msgs::ExePathAction>(actionlib::SimpleActionClient<mbf_msgs::ExePathAction> *client);
-template actionlib::SimpleClientGoalState DockingBehavior::waitRunningGoal<mbf_msgs::MoveBaseAction>(actionlib::SimpleActionClient<mbf_msgs::MoveBaseAction> *client);
 
-template <typename T> actionlib::SimpleClientGoalState DockingBehavior::waitRunningGoal(actionlib::SimpleActionClient<T> *client) {
-//actionlib::SimpleClientGoalState DockingBehavior::waitRunningGoal() {
-  sleep(1);
-  actionlib::SimpleClientGoalState current_status(actionlib::SimpleClientGoalState::PENDING);
-  ros::Rate r(10);
+template <typename T> mower_logic::NavState DockingBehavior::waitRunningGoal(actionlib::SimpleActionClient<T> *client) {
+//mower_logic::NavState DockingBehavior::waitRunningGoal() {
+  std::this_thread::sleep_for(std::chrono::seconds(1));
+  mower_logic::NavState current_status(mower_logic::NavState::PENDING);
+  rclcpp::Rate r(10);
     // wait for path execution to finish
-  while (ros::ok()) {
+  while (nodeContext->is_valid()) {
     current_status = client->getState();
-    if (current_status.state_ == actionlib::SimpleClientGoalState::ACTIVE ||
-        current_status.state_ == actionlib::SimpleClientGoalState::PENDING) {
+    if (current_status == mower_logic::NavState::ACTIVE ||
+        current_status == mower_logic::NavState::PENDING) {
       // path is being executed, everything seems fine.
       // check if we should pause or abort mowing
       if (aborted) {
-        ROS_INFO_STREAM("[DockingBehavior] ABORT was requested - stopping path execution.");
+        RCLCPP_INFO_STREAM(lg(), "[DockingBehavior] ABORT was requested - stopping path execution.");
         client->cancelAllGoals();
-        current_status = actionlib::SimpleClientGoalState::ABORTED;
+        current_status = mower_logic::NavState::ABORTED;
         break;
       }
     } else {
-      ROS_INFO_STREAM("[DockingBehavior] Got status "
+      RCLCPP_INFO_STREAM(lg(), "[DockingBehavior] Got status "
                       << current_status.toString() << " from MBF/FTCPlanner -> Stopping path execution.");
       // we're done, break out of the loop
       break;
@@ -82,7 +81,7 @@ template <typename T> actionlib::SimpleClientGoalState DockingBehavior::waitRunn
 }
 
 bool DockingBehavior::approach_docking_point() {
-  ROS_INFO_STREAM("[DockingBehavior] Calculating approach path");
+  RCLCPP_INFO_STREAM(lg(), "[DockingBehavior] Calculating approach path");
 
   // Calculate a docking approaching point behind the actual docking point
   tf2::Quaternion quat;
@@ -93,42 +92,43 @@ bool DockingBehavior::approach_docking_point() {
 
   // Get the approach start point
   {
-    geometry_msgs::PoseStamped docking_approach_point = docking_pose_stamped;
+    geometry_msgs::msg::PoseStamped docking_approach_point = docking_pose_stamped;
     docking_approach_point.pose.position.x -= cos(yaw) * config.docking_approach_distance;
     docking_approach_point.pose.position.y -= sin(yaw) * config.docking_approach_distance;
-    mbf_msgs::MoveBaseGoal moveBaseGoal;
+    mower_logic::DriveToPoseGoal moveBaseGoal;
     moveBaseGoal.target_pose = docking_approach_point;
     moveBaseGoal.controller = "FTCPlanner";
     
-    ROS_INFO_STREAM("[DockingBehavior] Executing Initial Approach");
-    actionlib::SimpleClientGoalState current_status = sendGoalAndWait(moveBaseGoal);
+    RCLCPP_INFO_STREAM(lg(), "[DockingBehavior] Executing Initial Approach");
+    mower_logic::NavState current_status = sendGoalAndWait(moveBaseGoal);
 
-    if (current_status.state_ != actionlib::SimpleClientGoalState::SUCCEEDED) {
+    if (current_status != mower_logic::NavState::SUCCEEDED) {
       return false;
     }
   }
 
   {
-    mbf_msgs::ExePathGoal exePathGoal;
-    nav_msgs::Path path;
+    nav2_msgs::action::FollowPath::Goal exePathGoal;
+    nav_msgs::msg::Path path;
     int dock_point_count = config.docking_approach_distance * 10.0;
     for (int i = 0; i <= dock_point_count; i++) {
-      geometry_msgs::PoseStamped docking_pose_stamped_front = docking_pose_stamped;
+      geometry_msgs::msg::PoseStamped docking_pose_stamped_front = docking_pose_stamped;
       docking_pose_stamped_front.pose.position.x -= cos(yaw) * ((dock_point_count - i) / 10.0);
       docking_pose_stamped_front.pose.position.y -= sin(yaw) * ((dock_point_count - i) / 10.0);
       path.poses.push_back(docking_pose_stamped_front);
     }
 
+    // ExePathGoal carried angle_tolerance / dist_tolerance / tolerance_from_action. nav2
+    // FollowPath has none of those fields — the goal checker configured on the
+    // controller host owns the tolerances — and the FTC plugin never read them on
+    // the ROS 1 line (plan §11.1). Dropped, and recorded in PORT-NOTES.md.
     exePathGoal.path = path;
-    exePathGoal.angle_tolerance = 1.0 * (M_PI / 180.0);
-    exePathGoal.dist_tolerance = 0.1;
-    exePathGoal.tolerance_from_action = true;
-    exePathGoal.controller = "FTCPlanner";
-    ROS_INFO_STREAM("[DockingBehavior] Executing Docking Approach");
+    exePathGoal.controller_id = "FTCPlanner";
+    RCLCPP_INFO_STREAM(lg(), "[DockingBehavior] Executing Docking Approach");
 
-    actionlib::SimpleClientGoalState current_status = sendGoalAndWait(exePathGoal);
+    mower_logic::NavState current_status = sendGoalAndWait(exePathGoal);
 
-    if (current_status.state_ != actionlib::SimpleClientGoalState::SUCCEEDED) {
+    if (current_status != mower_logic::NavState::SUCCEEDED) {
       return false;
     }
   }
@@ -143,30 +143,27 @@ bool DockingBehavior::dock_straight() {
   double roll, pitch, yaw;
   m.getRPY(roll, pitch, yaw);
 
-  mbf_msgs::ExePathGoal exePathGoal;
+  nav2_msgs::action::FollowPath::Goal exePathGoal;
 
-  nav_msgs::Path path;
+  nav_msgs::msg::Path path;
 
   int dock_point_count = config.docking_distance * 10.0;
   for (int i = 0; i < dock_point_count; i++) {
-    geometry_msgs::PoseStamped docking_pose_stamped_front = docking_pose_stamped;
+    geometry_msgs::msg::PoseStamped docking_pose_stamped_front = docking_pose_stamped;
     docking_pose_stamped_front.pose.position.x += cos(yaw) * (i / 10.0);
     docking_pose_stamped_front.pose.position.y += sin(yaw) * (i / 10.0);
     path.poses.push_back(docking_pose_stamped_front);
   }
 
   exePathGoal.path = path;
-  exePathGoal.angle_tolerance = 1.0 * (M_PI / 180.0);
-  exePathGoal.dist_tolerance = 0.1;
-  exePathGoal.tolerance_from_action = true;
-  exePathGoal.controller = "DockingFTCPlanner";
+  exePathGoal.controller_id = "DockingFTCPlanner";
 
   mbfClientExePath->sendGoal(exePathGoal);
 
   bool dockingSuccess = false;
   bool waitingForResult = true;
 
-  ros::Rate r(10);
+  rclcpp::Rate r(10);
 
   // we can assume the last_state is current since we have a security timer
   while (waitingForResult) {
@@ -176,34 +173,34 @@ bool DockingBehavior::dock_straight() {
     auto mbfState = mbfClientExePath->getState();
 
     if (aborted) {
-      ROS_INFO_STREAM("[DockingBehavior] Docking aborted.");
+      RCLCPP_INFO_STREAM(lg(), "[DockingBehavior] Docking aborted.");
       mbfClientExePath->cancelGoal();
       stopMoving("docking aborted");
       dockingSuccess = false;
       waitingForResult = false;
     }
 
-    switch (mbfState.state_) {
-      case actionlib::SimpleClientGoalState::ACTIVE:
-      case actionlib::SimpleClientGoalState::PENDING:
+    switch (mbfState) {
+      case mower_logic::NavState::ACTIVE:
+      case mower_logic::NavState::PENDING:
         // currently moving. Cancel as soon as we're in the station
         if (last_status.v_charge > 5.0) {
-          ROS_INFO_STREAM("[DockingBehavior] Got a voltage of " << last_status.v_charge << " V. Cancelling docking.");
-          ros::Duration(config.docking_extra_time).sleep();
+          RCLCPP_INFO_STREAM(lg(), "[DockingBehavior] Got a voltage of " << last_status.v_charge << " V. Cancelling docking.");
+          rclcpp::Duration(std::chrono::duration<double>(config.docking_extra_time)).sleep();
           mbfClientExePath->cancelGoal();
           stopMoving("docking success waiting");
           dockingSuccess = true;
           waitingForResult = false;
         }
         break;
-      case actionlib::SimpleClientGoalState::SUCCEEDED:
+      case mower_logic::NavState::SUCCEEDED:
         // we stopped moving because the path has ended. check, if we have docked successfully
-        ROS_INFO_STREAM("[DockingBehavior] Docking stopped, because we reached end pose. Voltage was "
+        RCLCPP_INFO_STREAM(lg(), "[DockingBehavior] Docking stopped, because we reached end pose. Voltage was "
                         << last_status.v_charge << " V.");
 
         if (last_status.v_charge > 5.0 || !getConfig().dock_station_at_home) {
           if(!getConfig().dock_station_at_home) {
-              ROS_INFO("[DockingBehavior] Finish docking as dock station is not configured");
+              RCLCPP_INFO(lg(), "[DockingBehavior] Finish docking as dock station is not configured");
           }
           mbfClientExePath->cancelGoal();
           dockingSuccess = true;
@@ -212,8 +209,8 @@ bool DockingBehavior::dock_straight() {
         waitingForResult = false;
         break;
       default:
-        ROS_WARN_STREAM("[DockingBehavior] Some error during path execution. Docking failed. status value was: "
-                        << mbfState.state_);
+        RCLCPP_WARN_STREAM(lg(), "[DockingBehavior] Some error during path execution. Docking failed. status value was: "
+                        << mbfState);
         waitingForResult = false;
         stopMoving("docking bad MBF state");
         break;
@@ -233,28 +230,28 @@ std::string DockingBehavior::state_name() {
 Behavior *DockingBehavior::execute() {
   // Check if already docked (e.g. carried to base during emergency) and skip
   if (getStatus().v_charge > getConfig().charger_min_voltage) {
-    ROS_INFO_STREAM("[DockingBehavior] Already inside docking station, going directly to idle.");
+    RCLCPP_INFO_STREAM(lg(), "[DockingBehavior] Already inside docking station, going directly to idle.");
     stopMoving("docking unnecessary");
     return &IdleBehavior::DOCKED_INSTANCE;
   }
 
   while (!isGPSGood) {
-    ROS_WARN_STREAM("[DockingBehavior] Waiting for good GPS");
-    ros::Duration(1.0).sleep();
+    RCLCPP_WARN_STREAM(lg(), "[DockingBehavior] Waiting for good GPS");
+    rclcpp::Duration(std::chrono::duration<double>(1.0)).sleep();
   }
 
   bool approachSuccess = approach_docking_point();
 
   if (!approachSuccess) {
-    ROS_ERROR("[DockingBehavior] Error during docking approach.");
+    RCLCPP_ERROR(lg(), "[DockingBehavior] Error during docking approach.");
 
     retryCount++;
     if (retryCount <= config.docking_retry_count && !aborted) {
-      ROS_ERROR("[DockingBehavior] Retrying docking approach");
+      RCLCPP_ERROR(lg(), "[DockingBehavior] Retrying docking approach");
       return &DockingBehavior::INSTANCE;
     }
 
-    ROS_ERROR("[DockingBehavior] Giving up on docking");
+    RCLCPP_ERROR(lg(), "[DockingBehavior] Giving up on docking");
     return &IdleBehavior::INSTANCE;
   }
 
@@ -270,15 +267,15 @@ Behavior *DockingBehavior::execute() {
   bool docked = dock_straight();
 
   if (!docked) {
-    ROS_ERROR("[DockingBehavior] Error during docking.");
+    RCLCPP_ERROR(lg(), "[DockingBehavior] Error during docking.");
 
     retryCount++;
     if (retryCount <= config.docking_retry_count && !aborted) {
-      ROS_ERROR_STREAM("[DockingBehavior] Retrying docking. Try " << retryCount << " / " << config.docking_retry_count);
+      RCLCPP_ERROR_STREAM(lg(), "[DockingBehavior] Retrying docking. Try " << retryCount << " / " << config.docking_retry_count);
       return &UndockingBehavior::RETRY_INSTANCE;
     }
 
-    ROS_ERROR("[DockingBehavior] Giving up on docking");
+    RCLCPP_ERROR(lg(), "[DockingBehavior] Giving up on docking");
     // Reset retryCount
     reset();
     return &IdleBehavior::INSTANCE;
@@ -296,11 +293,11 @@ void DockingBehavior::enter() {
   inApproachMode = true;
 
   // Get the docking pose in map
-  mower_map::GetDockingPointSrv get_docking_point_srv;
-  dockingPointClient.call(get_docking_point_srv);
+  mower_map::srv::GetDockingPointSrv get_docking_point_srv;
+  mower_logic::callService(*dockingPointClient, nodeContext, get_docking_point_srv, std::chrono::seconds(10));
   docking_pose_stamped.pose = get_docking_point_srv.response.docking_pose;
   docking_pose_stamped.header.frame_id = "map";
-  docking_pose_stamped.header.stamp = ros::Time::now();
+  docking_pose_stamped.header.stamp = nowT();
 
   update_actions();
 }
@@ -322,12 +319,12 @@ bool DockingBehavior::redirect_joystick() {
 }
 
 uint8_t DockingBehavior::get_state() {
-  return mower_msgs::HighLevelStatus::HIGH_LEVEL_STATE_AUTONOMOUS;
+  return mower_msgs::msg::HighLevelStatus::HIGH_LEVEL_STATE_AUTONOMOUS;
 }
 
 void DockingBehavior::handle_action(const std::string& action, const std::string& parameters) {
   if (action == "mower_logic:docking/abort_docking") {
-    ROS_INFO_STREAM("[DockingBehavior] got abort docking command");
+    RCLCPP_INFO_STREAM(lg(), "[DockingBehavior] got abort docking command");
     this->abort();
   }
 }

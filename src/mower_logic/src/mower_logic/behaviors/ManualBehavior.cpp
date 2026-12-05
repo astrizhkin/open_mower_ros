@@ -1,7 +1,6 @@
 #include "ManualBehavior.h"
 
-extern ros::NodeHandle *n;
-extern void registerActions(std::string prefix, const std::vector<xbot_msgs::ActionInfo> &actions);
+extern void registerActions(std::string prefix, const std::vector<xbot_msgs::msg::ActionInfo> &actions);
 
 extern void stop();
 
@@ -17,8 +16,8 @@ Behavior *ManualBehavior::execute() {
   setGPS(true, "manual mode");
   sub_state = 0;
 
-  ros::Rate inputDelay(ros::Duration().fromSec(0.1));
-  while (ros::ok() && !aborted) {
+  rclcpp::Rate inputDelay(1.0 / (0.1));  // 0.1 s period, as the ROS 1 line asked for
+  while (nodeContext->is_valid() && !aborted) {
     if(next_desired_mode != nullptr) {
       return next_desired_mode;
     }
@@ -34,9 +33,10 @@ void ManualBehavior::enter() {
 
   update_actions();
 
-  ROS_INFO_STREAM("[ManualBehavior] Starting manual mode");
-  ROS_INFO_STREAM("[ManualBehavior] Subscribing to /joy for user input");
-  joy_sub = n->subscribe("/joy", 100, &ManualBehavior::joy_received, this);
+  RCLCPP_INFO_STREAM(lg(), "[ManualBehavior] Starting manual mode");
+  RCLCPP_INFO_STREAM(lg(), "[ManualBehavior] Subscribing to /joy for user input");
+  joy_sub = n->create_subscription<sensor_msgs::msg::Joy>(
+      "/joy", 100, std::bind(&ManualBehavior::joy_received, this, std::placeholders::_1));
 }
 
 void ManualBehavior::exit() {
@@ -45,7 +45,7 @@ void ManualBehavior::exit() {
   }
   registerActions("mower_logic:manual_mode", actions);
 
-  joy_sub.shutdown();
+  joy_sub.reset();
 }
 
 void ManualBehavior::reset() {
@@ -55,8 +55,8 @@ bool ManualBehavior::needs_gps() {
   return false;
 }
 
-void ManualBehavior::joy_received(const sensor_msgs::Joy &joy_msg) {
-  last_joy = joy_msg;
+void ManualBehavior::joy_received(const sensor_msgs::msg::Joy::SharedPtr joy_msg) {
+  last_joy = *joy_msg;
 }
 
 
@@ -69,7 +69,7 @@ bool ManualBehavior::redirect_joystick() {
 }
 
 uint8_t ManualBehavior::get_state() {
-  return mower_msgs::HighLevelStatus::HIGH_LEVEL_STATE_MANUAL;
+  return mower_msgs::msg::HighLevelStatus::HIGH_LEVEL_STATE_MANUAL;
 }
 
 std::string ManualBehavior::sub_state_name() {
@@ -77,7 +77,7 @@ std::string ManualBehavior::sub_state_name() {
 }
 
 void ManualBehavior::handle_action(const std::string& action, const std::string& parameters) {
-  ROS_INFO_STREAM("[ManualBehavior] Got action " << action);
+  RCLCPP_INFO_STREAM(lg(), "[ManualBehavior] Got action " << action);
   if (action == "mower_logic:manual_mode/start_manual_mowing") {
     setMowerEnabled(true);
   } else if (action == "mower_logic:manual_mode/stop_manual_mowing") {

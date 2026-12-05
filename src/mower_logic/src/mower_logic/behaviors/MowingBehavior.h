@@ -19,10 +19,10 @@
 #define SRC_MOWINGBEHAVIOR_H
 
 #include "UndockingBehavior.h"
-#include "ftc_local_planner/PlannerGetProgress.h"
-#include "slic3r_coverage_planner/Path.h"
-#include "slic3r_coverage_planner/PlanPath.h"
-#include "xbot_msgs/ActionInfo.h"
+#include "ftc_local_planner/srv/planner_get_progress.hpp"
+#include "slic3r_coverage_planner/msg/path.hpp"
+#include "slic3r_coverage_planner/srv/plan_path.hpp"
+#include "xbot_msgs/msg/action_info.hpp"
 
 class MowingBehavior : public Behavior {
 
@@ -31,7 +31,7 @@ private:
   bool skip_area;
   bool skip_path;
   bool create_mowing_plan(const std::string &area_name);
-  double evaluate_path(std::vector<slic3r_coverage_planner::Path> &paths);
+  double evaluate_path(std::vector<slic3r_coverage_planner::msg::Path> &paths);
 
   bool execute_mowing_plan();
   void checkpoint();
@@ -41,12 +41,12 @@ private:
 
 
   // Progress
-  std::vector<slic3r_coverage_planner::Path> currentMowingPaths;
+  std::vector<slic3r_coverage_planner::msg::Path> currentMowingPaths;
 
   //Mowing areas for work on
   std::vector<std::string> mowingAreas;
 
-  ros::Time last_checkpoint;
+  rclcpp::Time last_checkpoint;
   int currentMowingPath;
   int currentMowingArea;
   int currentMowingPoseIndex;

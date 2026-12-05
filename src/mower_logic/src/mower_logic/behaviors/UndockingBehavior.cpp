@@ -15,21 +15,21 @@
 // SOFTWARE.
 //
 //
+#include "mower_logic/service_call.h"
 #include "UndockingBehavior.h"
 
-#include "tf2_eigen/tf2_eigen.h"
 
-extern ros::ServiceClient dockingPointClient;
-extern actionlib::SimpleActionClient<mbf_msgs::ExePathAction> *mbfClientExePath;
-extern xbot_msgs::AbsolutePose getPose();
-extern mower_msgs::Status getStatus();
+extern rclcpp::Client<mower_map::srv::GetDockingPointSrv>::SharedPtr dockingPointClient;
+extern mower_logic::FollowPathClient* mbfClientExePath;
+extern xbot_msgs::msg::AbsolutePose getPose();
+extern mower_msgs::msg::Status getStatus();
 extern mower_logic::MowerLogicConfig getConfig();
 
-extern void setRobotPose(geometry_msgs::Pose &pose, std::string reason);
+extern void setRobotPose(geometry_msgs::msg::Pose &pose, std::string reason);
 extern void stopMoving(std::string reason);
 extern bool isGpsGood();
 extern bool setGPS(bool enabled, std::string reason);
-extern void registerActions(std::string prefix, const std::vector<xbot_msgs::ActionInfo> &actions);
+extern void registerActions(std::string prefix, const std::vector<xbot_msgs::msg::ActionInfo> &actions);
 
 UndockingBehavior UndockingBehavior::INSTANCE(&MowingBehavior::INSTANCE);
 UndockingBehavior UndockingBehavior::RETRY_INSTANCE(&DockingBehavior::INSTANCE);
@@ -42,18 +42,18 @@ Behavior *UndockingBehavior::execute() {
   static bool rng_seeding_required = true;
 
   // get robot's current pose from odometry.
-  xbot_msgs::AbsolutePose pose = getPose();
+  xbot_msgs::msg::AbsolutePose pose = getPose();
   tf2::Quaternion quat;
   tf2::fromMsg(pose.pose.pose.orientation, quat);
   tf2::Matrix3x3 m(quat);
   double roll, pitch, yaw;
   m.getRPY(roll, pitch, yaw);
 
-  mbf_msgs::ExePathGoal exePathGoal;
+  nav2_msgs::action::FollowPath::Goal exePathGoal;
 
-  nav_msgs::Path path;
+  nav_msgs::msg::Path path;
 
-  geometry_msgs::PoseStamped docking_pose_stamped_front;
+  geometry_msgs::msg::PoseStamped docking_pose_stamped_front;
   docking_pose_stamped_front.pose = pose.pose.pose;
   docking_pose_stamped_front.header = pose.header;
 
@@ -68,17 +68,17 @@ Behavior *UndockingBehavior::execute() {
   double angle;
   if (config.undock_fixed_angle) {
     angle = config.undock_angle * M_PI / 180.0;
-    ROS_INFO_STREAM("[UndockingBehavior] Fixed angle undock: " << config.undock_angle);
+    RCLCPP_INFO_STREAM(lg(), "[UndockingBehavior] Fixed angle undock: " << config.undock_angle);
   } else {
     // seed based on first undock time rather than boot so should be ok even without RTC
     if (rng_seeding_required) {
-      srand(ros::Time::now().toSec());
-      ROS_INFO_STREAM("[UndockingBehavior] Random angle undock: Seeded rand()");
+      srand(nowT().seconds());
+      RCLCPP_INFO_STREAM(lg(), "[UndockingBehavior] Random angle undock: Seeded rand()");
       rng_seeding_required = false;
     }
     double random_number = ((double)rand() / RAND_MAX) * 2.0 - 1.0;
     double random_angle_deg = abs(config.undock_angle) * random_number;
-    ROS_INFO_STREAM("[UndockingBehavior] Random angle undock: " << random_angle_deg);
+    RCLCPP_INFO_STREAM(lg(), "[UndockingBehavior] Random angle undock: " << random_angle_deg);
     angle = random_angle_deg * M_PI / 180.0;
   }
 
@@ -96,29 +96,30 @@ Behavior *UndockingBehavior::execute() {
     path.poses.push_back(docking_pose_stamped_front);
   }
 
+  // ExePathGoal carried angle_tolerance / dist_tolerance / tolerance_from_action. nav2
+  // FollowPath has none of those fields — the goal checker configured on the
+  // controller host owns the tolerances — and the FTC plugin never read them on
+  // the ROS 1 line (plan §11.1). Dropped, and recorded in PORT-NOTES.md.
   exePathGoal.path = path;
-  exePathGoal.angle_tolerance = 1.0 * (M_PI / 180.0);
-  exePathGoal.dist_tolerance = 0.1;
-  exePathGoal.tolerance_from_action = true;
-  exePathGoal.controller = "DockingFTCPlanner";
+  exePathGoal.controller_id = "DockingFTCPlanner";
 
   auto result = mbfClientExePath->sendGoalAndWait(exePathGoal);
 
-  bool success = result.state_ == actionlib::SimpleClientGoalState::SUCCEEDED;
+  bool success = result == mower_logic::NavState::SUCCEEDED;
 
   // stop the bot for now
   stopMoving("undocking safety stop");
 
   if (!success) {
-    ROS_ERROR_STREAM("[UndockingBehavior] Error during undock. MBF/FTCPlanner state is " << result.toString());
+    RCLCPP_ERROR_STREAM(lg(), "[UndockingBehavior] Error during undock. MBF/FTCPlanner state is " << result.toString());
     return &IdleBehavior::INSTANCE;
   }
 
-  ROS_INFO_STREAM("[UndockingBehavior] Undock success. Waiting for GPS.");
+  RCLCPP_INFO_STREAM(lg(), "[UndockingBehavior] Undock success. Waiting for GPS.");
   bool hasGps = waitForGPS();
 
   if (!hasGps) {
-    ROS_ERROR_STREAM("[UndockingBehavior] Could not get GPS.");
+    RCLCPP_ERROR_STREAM(lg(), "[UndockingBehavior] Could not get GPS.");
     return &IdleBehavior::INSTANCE;
   }
 
@@ -131,17 +132,16 @@ void UndockingBehavior::enter() {
   mower_enabled_flag_before_pause = mower_enabled_flag = paused = aborted = false;
 
   // Get the docking pose in map
-  mower_map::GetDockingPointSrv get_docking_point_srv;
-  dockingPointClient.call(get_docking_point_srv);
+  mower_map::srv::GetDockingPointSrv get_docking_point_srv;
+  mower_logic::callService(*dockingPointClient, nodeContext, get_docking_point_srv, std::chrono::seconds(10));
   docking_pose_stamped.pose = get_docking_point_srv.response.docking_pose;
   docking_pose_stamped.header.frame_id = "map";
-  docking_pose_stamped.header.stamp = ros::Time::now();
+  docking_pose_stamped.header.stamp = nowT();
 
   // set the robot's position to the dock if we're actually docked
   
   if (getStatus().v_charge > getConfig().charger_min_voltage) {
-    ROS_INFO_STREAM(
-        "[UndockingBehavior] Currently inside the docking station, we set the robot's pose to the docks pose.");
+    RCLCPP_INFO_STREAM(lg(), "[UndockingBehavior] Currently inside the docking station, we set the robot's pose to the docks pose.");
     setRobotPose(docking_pose_stamped.pose, "undocking init");
   }
   update_actions();
@@ -161,22 +161,22 @@ bool UndockingBehavior::needs_gps() {
 bool UndockingBehavior::waitForGPS() {
   gpsRequired = false;
   setGPS(true, "undocking finished");
-  ros::Rate odom_rate(1.0);
-  while (ros::ok() && !aborted) {
+  rclcpp::Rate odom_rate(1.0);
+  while (nodeContext->is_valid() && !aborted) {
     if (isGpsGood()) {
-      ROS_INFO("[UndockingBehavior] Got good gps, let's go");
+      RCLCPP_INFO(lg(), "[UndockingBehavior] Got good gps, let's go");
       break;
     } else {
-      ROS_INFO_STREAM("[UndockingBehavior] waiting for gps. current accuracy: " << getPose().position_accuracy);
+      RCLCPP_INFO_STREAM(lg(), "[UndockingBehavior] waiting for gps. current accuracy: " << getPose().position_accuracy);
       odom_rate.sleep();
     }
   }
-  if (!ros::ok() || aborted) {
+  if (!nodeContext->is_valid() || aborted) {
     return false;
   }
 
   // wait additional time for odometry filters to converge
-  ros::Rate r(ros::Duration(config.gps_wait_time, 0));
+  rclcpp::Rate r(rclcpp::Duration(std::chrono::seconds(config.gps_wait_time) + std::chrono::nanoseconds(0)));
   r.sleep();
 
   gpsRequired = true;
@@ -197,12 +197,12 @@ bool UndockingBehavior::redirect_joystick() {
 }
 
 uint8_t UndockingBehavior::get_state() {
-  return mower_msgs::HighLevelStatus::HIGH_LEVEL_STATE_AUTONOMOUS;
+  return mower_msgs::msg::HighLevelStatus::HIGH_LEVEL_STATE_AUTONOMOUS;
 }
 
 void UndockingBehavior::handle_action(const std::string& action, const std::string& parameters) {
   if (action == "mower_logic:undocking/abort_undocking") {
-    ROS_INFO_STREAM("[DockingBehavior] got abort undocking command");
+    RCLCPP_INFO_STREAM(lg(), "[DockingBehavior] got abort undocking command");
     this->abort();
   }
 }

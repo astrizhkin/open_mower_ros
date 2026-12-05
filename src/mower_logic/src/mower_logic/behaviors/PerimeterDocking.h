@@ -21,16 +21,14 @@
 #include "Behavior.h"
 
 /*
-#include <actionlib/client/simple_action_client.h>
-#include <mbf_msgs/ExePathAction.h>
-#include <mbf_msgs/MoveBaseAction.h>
-#include <mower_map/GetDockingPointSrv.h>
-#include <nav_msgs/Odometry.h>
+#include "mower_logic/nav_adapters.h"
+#include "mower_map/srv/get_docking_point_srv.hpp"
+#include "nav_msgs/msg/odometry.hpp"
 #include <tf2/LinearMath/Transform.h>
 
-#include "mower_msgs/Status.h"
-#include "ros/ros.h"
-#include "tf2_geometry_msgs/tf2_geometry_msgs.h"
+#include "mower_msgs/msg/status.hpp"
+#include "mower_logic/node_state.h"
+#include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
 */
 
 class PerimeterBase : public Behavior {
