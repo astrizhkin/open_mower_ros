@@ -84,21 +84,107 @@ ENV DEBIAN_FRONTEND=noninteractive
 # smoother_server, velocity_smoother, map_server, amcl (all ruled NO), and
 # nav2_lifecycle_manager (§12.2 recommends launch_ros' built-in lifecycle handlers:
 # "no new apt package").
+#
+# Map-service port surface + the simulation graph (2026-12-04). Twelve names added, in ONE
+# apt step: separate steps would multiply the layers for the same closure, and the host is at
+# 97 % disk. Every candidate below was re-measured from a REFRESHED amd64 index inside the
+# image this file built on 2026-12-04 (`apt-get update` rc 0, 38.9 MB fetched, 22 hit/get
+# lines) — an installed list is not an available list, and this image's own index is empty by
+# design (`rm -rf /var/lib/apt/lists/*` below), which is exactly how `twist-mux` came to be
+# recorded as "not available" for days. Evidence:
+# team/epic/epic-1-ros2/artifacts/task-258/ (+ raw/, candidate strings and architectures).
+#
+# grid_map — `grid_map::GridMap`, `PolygonIterator`, `GridMapCvConverter`,
+# `GridMapRosConverter` in the map service. amd64 candidates: core 2.2.2-2noble.20261025.230136,
+# cv 2.2.2-2noble.20261105.103105, ros 2.2.2-2noble.20261105.141014,
+# msgs 2.2.2-2noble.20261105.085856. The epic's pin names the **arm64** build stamps; these are
+# the **amd64** ones — same 2.2.2 series, different build timestamps, and the two sets must not
+# be mixed. `msgs` is in grid_map-ros's own closure but is named anyway: the port's manifests
+# name it, and the recipe check can only see what is declared.
+#   grid_map-filters is deliberately NOT added: plan §2d records it as a phantom component
+#   (declared in mower_map's manifest, included by no source). Measured available at
+#   2.2.2-2noble.20261105.165017 if that ruling ever changes.
+# libopencv-dev 4.6.0+dfsg-13.1ubuntu1 — `cv::Mat`, `cv::blur`, `CV_8UC1` in the map build path.
+# nlohmann-json3-dev 3.11.3-1 (arch `all`) — the geojson reader. This line is the apt half of a
+#   two-part change: the product build FetchContents nlohmann/json **3.11.3** from GitHub
+#   (src/lib/xbot_remote/CMakeLists.txt, src/lib/xbot_monitoring/CMakeLists.txt). The apt
+#   candidate is the same upstream version, so the image now makes the apt route possible; the
+#   CMake switch to `find_package(nlohmann_json REQUIRED)` is a product change and has NOT been
+#   made here. Until it lands, the FetchContent path still runs and still needs network at build
+#   time — this line does not by itself make the build offline-capable.
+# ros-jazzy-robot-localization 3.8.4-1noble.20261105.105419 — NavsatConversions LLtoUTM/UTMtoLL
+#   on every geojson read and write. The Jazzy deb ships `navsat_conversions.hpp` (not `.h`) in
+#   namespace `robot_localization::navsat_conversions`; the include rename is the port's, not this
+#   file's.
+# libgeographiclib-dev 2.3-1build1 — named EXPLICITLY, and that is a decision, not a reflex.
+#   Measured: it is a hard `Depends` of ros-jazzy-robot-localization (alongside
+#   libgeographiclib26), so apt would pull it anyway, and naming it adds zero packages. It is
+#   declared because any translation unit that includes navsat_conversions.hpp includes
+#   <GeographicLib/MGRS.hpp> and <GeographicLib/UTMUPS.hpp> — a direct build dependency of the
+#   product, not an accident of someone else's closure — and because the recipe check asserts
+#   declared ⊆ installed, so an undeclared direct dependency is invisible to it by construction.
+#   The name matters: `libgeographic-dev` has **no candidate at all** on noble (measured
+#   `Candidate: (none)`), and a line typed from memory fails the build.
+#
+# The simulation graph. Under the shipped environment (`OM_TELEOP_ENABLED` default True,
+# `OM_GAMEPAD=xbox_bt`) the ROS 2 launch tree names three packages no recipe on this branch
+# declared; the product-form sim start aborts on `joy` for exactly that reason. Measured from
+# the same refreshed index:
+#   ros-jazzy-joy 3.3.0-3noble.20261105.094108 — `joy_node`, launch/ros2/include/_teleop.launch.py
+#   ros-jazzy-joy-teleop 2.1.0-1noble.20261105.085605 — the `OM_GAMEPAD` != xbox360 path
+#   ros-jazzy-twist-mux 4.5.0-1noble.20261105.114808 — the sole /cmd_vel arbiter
+#     (launch/ros2/open_mower.launch.py, sim_mower_logic, sim_navigation, move_around)
+#   NOT declared, named so nobody re-derives it: ros-jazzy-teleop-twist-joy (measured available,
+#   2.6.5-1noble.20261105.115428) is reachable only with `OM_GAMEPAD=xbox360`, which the shipped
+#   environment does not select. Declaring the three does not make the teleop path start: the
+#   released joy-teleop deb ships `/opt/ros/jazzy/lib/joy_teleop/joy_teleop`, while the launch
+#   tree asks for `joy_teleop.py` — a product defect, not an image gap.
+#
+# ros-jazzy-robot-state-publisher 3.3.4-1noble.20261105.103958 — declared EXPLICITLY, and the
+#   reason it was thought to need a decision was measured wrong: it does NOT arrive through the
+#   nav2 closure (measured: none of the six declared nav2 debs references it), it is a hard
+#   `Depends` of `ros-jazzy-ros-base`, i.e. it comes from the base image's own metapackage. It is
+#   installed today and naming it costs zero extra packages. It is named because the launch graph
+#   names the node (launch/ros2/include/_move_base.launch.py, uss_slowdown_sim.launch.py) and both
+#   pinned expected-node lists require it: a package the graph needs that no recipe declares is
+#   invisible to the recipe check by construction, and a base-image change would drop a node with
+#   nothing going red.
+#
+# libpolyclipping-dev (6.4.2-7, the polygon clipping library) is deliberately NOT declared yet.
+#   The name is a trap worth recording here: `libclipper-dev` (2.1.20201109-2build1) is a
+#   **crystallographic computing kit** — it installs happily and the build still fails. Whether
+#   the map port needs apt Clipper at all is an open ruling: the vendored fork bundles its own
+#   Clipper 6.4.2, so apt Clipper is only needed if the wrapper calls are re-implemented.
+#
+# Size, measured before building: `apt-get install -s` of these 12 names in the previous image
+# = 389 Inst lines, 380 new + 9 already installed.
 RUN apt-get update && apt-get install --no-install-recommends --yes \
         git \
         libboost-regex-dev \
         libboost-system-dev \
         libboost-thread-dev \
+        libgeographiclib-dev \
+        libopencv-dev \
         libwebsocketpp-dev \
+        nlohmann-json3-dev \
         python3-colcon-common-extensions \
+        ros-${ROS2_DISTRO}-grid-map-core \
+        ros-${ROS2_DISTRO}-grid-map-cv \
+        ros-${ROS2_DISTRO}-grid-map-msgs \
+        ros-${ROS2_DISTRO}-grid-map-ros \
+        ros-${ROS2_DISTRO}-joy \
+        ros-${ROS2_DISTRO}-joy-teleop \
         ros-${ROS2_DISTRO}-nav2-core \
         ros-${ROS2_DISTRO}-nav2-costmap-2d \
         ros-${ROS2_DISTRO}-nav2-msgs \
         ros-${ROS2_DISTRO}-nav2-controller \
         ros-${ROS2_DISTRO}-nav2-planner \
         ros-${ROS2_DISTRO}-nav2-navfn-planner \
+        ros-${ROS2_DISTRO}-robot-localization \
+        ros-${ROS2_DISTRO}-robot-state-publisher \
         ros-${ROS2_DISTRO}-ros2doctor \
         ros-${ROS2_DISTRO}-rmw-cyclonedds-cpp \
+        ros-${ROS2_DISTRO}-twist-mux \
     && rm -rf /var/lib/apt/lists/*
 
 # Same convention as the ROS 1 dev image (docker/Dockerfile.omdebug).
