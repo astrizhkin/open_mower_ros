@@ -74,30 +74,59 @@ slic3r_wrapper  src/lib/Slic3r              (ros.catkin)
 slic3r_wrapper  src/lib/slic3r_wrapper      (ros.ament_cmake)
 ```
 
-`docker/gen-colcon-ignore.sh` classifies the first as catkin and marks it — but the marker
-file would live **inside the submodule**, which this repository cannot version. So the
-marker is a **build-step requirement**, not a tracked file: it is the `touch` line in the
-build block above, and the image recipe has to create the same file there.
+**The ignore generator no longer classifies it at all.** A path whose entry in the git index is
+mode `160000` — a gitlink, a submodule commit pointer — is not a package directory of this
+repository, **whether or not this worktree fetched it**, so nothing under one is examined,
+marked or counted. The rule lives in `gitlinks()` in
+[`../../../tools/gitlinks.py`](../../../tools/gitlinks.py) and in the gitlink block of
+`docker/gen-colcon-ignore.sh`; both read the **index**, and where the index is unreachable — a
+linked worktree bind-mounted into a container has a `.git` *pointer file* to a host path, so
+`git ls-files` dies with `fatal: not a git repository` — they fall back to the committed
+`.gitmodules` path list, never to an existence test. `--apply` therefore cannot write a
+`COLCON_IGNORE` inside the submodule.
 
-Without it, colcon sees the catkin manifest and the build dies on a package this branch
-does not build. With it, `git status --porcelain` in the superproject prints
-` M src/lib/Slic3r` (untracked content inside a submodule) — so a tree-clean proof must be
-taken with that marker absent, and the recipe must create it. This is a decision for the
-image recipe (DevOps), not something to hide in a build file.
+**What that does not change is colcon itself.** Colcon's own discovery still finds the fork's
+catkin manifest in a populated submodule, so the marker remains a **build-step requirement**,
+not a tracked file.
 
-**The same asymmetry moves every package count in this repository, so this page states the
-rule and carries no number.** The submodule carries its own `package.xml` — its `<name>` is
-also `slic3r_wrapper` — and the tree instruments walk it as if it were a package of this
-repository, so what they examine depends on whether the submodule is populated. Read the
-counts from the instruments, in the tree you are standing in: `./docker/gen-colcon-ignore.sh`
-with no flag is a dry run and prints its own `== examined:` / `== excluded …` / `== kept …`
-lines, and `python3 tools/package_state.py check` prints the count it examined. Until those
-instruments skip paths that are gitlinks, a populated submodule adds one manifest to the
-examined count and one row — with a duplicate package name — to `tools/PACKAGE_STATE.txt`.
-That is why the state check is red in an empty-submodule worktree and green in a populated
-one: it is an instrument defect, not a tree defect. **Do not re-baseline
-`PACKAGE_STATE.txt` to make one tree green** — whichever of the two states is committed, the
-other tree goes red.
+**Who creates it changed on 2026-12-05 (task-273), and this page used to say the wrong thing.**
+It said the marker "is the `touch` line in the build block above, and the image recipe has to
+create the same file there", and that "a tree-clean proof must be taken with that marker absent".
+Both are now false for anything run through the runner: `docker/branch-check.sh` has a
+**pre-build gate** that (a) refuses with **exit 2** and prints
+`git submodule update --init src/lib/Slic3r` when the fork is absent — it tests
+`src/lib/Slic3r/src/CMakeLists.txt`, the same test `slic3r_wrapper`'s own configure uses, so the
+runner and the package cannot disagree about what "populated" means — and (b) **creates
+`src/lib/Slic3r/COLCON_IGNORE` itself** if it is missing, and says which of the two it did.
+
+The consequence for a clean-tree proof is the opposite of what this page used to instruct.
+**After a runner pass the tree WILL report ` M src/lib/Slic3r`, because the runner put the marker
+there.** A proof that demands the marker absent now fails on a tree that is actually clean, and a
+proof that silently reports zero dirty lines is hiding the marker. The correct proof prints the
+porcelain output and names the single line.
+
+The image recipe (DevOps) still has to create the marker for a **production** image build, which
+does not go through the runner — that part of the old sentence was right about the wrong audience.
+
+**Every package count in this repository is now gitlink-independent, and this page states the
+rule and carries no number.** The same index rule applies to every tree-walking instrument —
+`docker/gen-colcon-ignore.sh`, `tools/package_state.py`, `tools/check_manifests.py`, all sharing
+`tools/gitlinks.py` — so what they examine no longer depends on whether this worktree fetched
+the submodule. Read the counts from the instruments, in the tree you are standing in:
+`./docker/gen-colcon-ignore.sh` with no flag is a dry run and prints its own `== examined:` /
+`== gitlinks skipped (…; source: <source>): <n> <paths> ==` / `== excluded …` / `== kept …`
+lines, and `python3 tools/package_state.py check` prints the count it examined. **If that
+gitlink line reports 0 in a tree that has submodules, the rule did not run**, and the counts
+beside it describe somebody else's repository as well as this one.
+
+The symptom this section used to describe — the state check red in an empty-submodule worktree
+and green in a populated one — was the instruments walking the fork's manifest, whose `<name>`
+duplicates this package's. That is retired: at this tip, in a worktree with the submodule
+deinitialised, `python3 tools/package_state.py check` exits **0** with
+`CHECK PASS: package-state list matches the tree`, and the fork's manifest is not in
+`tools/PACKAGE_STATE.txt`. **Do not re-baseline that file by hand to make a tree green** — it is
+generated by `python3 tools/package_state.py baseline`; if the fork's manifest reappears in it,
+that is an instrument regression to chase, not a row to edit out.
 
 ## Licence, stated once
 

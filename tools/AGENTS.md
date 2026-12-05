@@ -19,19 +19,30 @@ ask.** A check that examined nothing exits 2, never 0. Every instrument prints h
 before it prints a verdict; read that number, because a check that examined zero things is an unrun
 test wearing a green coat.
 
+**A gitlink path is not a package directory.** A path whose entry in the git index is mode `160000` is
+a submodule commit pointer, so nothing under one is examined, listed or counted — **whether or not this
+worktree fetched it**; the rule and its reason are in `gitlinks()` in
+[`gitlinks.py`](gitlinks.py), which the tree-walking instruments import, and
+[`../docker/AGENTS.md`](../docker/AGENTS.md) states the same rule for the ignore generator. Every
+instrument prints the line `gitlinks skipped (…; source: <source>): <n> <paths>`: the index is the
+authority, and where a bind-mounted linked worktree has no readable index the fallback is the committed
+`.gitmodules` path list — never a test of whether files happen to exist. If that line reports 0 in a
+tree that has submodules, the rule did not run.
+
 ## The instruments this page owns
 
 ```bash
 cd /ws                                     # the image's shell starts at /
 python3 -B tools/check_manifests.py
-# exit 0. proving line:
-# manifests examined: 29, invalid: 0
+# exit 0. proving lines — the counts are the instrument's, printed in the tree you are standing in:
+# manifests examined: <n>, invalid: 0
+# gitlinks skipped (not packages of this repository; source: <source>): <n> <paths>
 # exit 2 when the examined count is zero — in a tree that holds no package.xml it prints:
 # CHECK ERROR: no package.xml found under /ws — refusing to report a result
 
 python3 -B tools/package_state.py check
-# exit 0. proving line:
-# CHECK PASS: package-state list matches the tree (29 packages)
+# exit 0. proving line (the count is the tool's, not this page's):
+# CHECK PASS: package-state list matches the tree (<n> packages)
 # exit 1 on drift, and hard-fails on an EXCLUSION CONFLICT: a package the state list calls built
 # while a COLCON_IGNORE marker excludes it.
 

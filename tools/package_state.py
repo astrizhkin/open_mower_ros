@@ -21,13 +21,21 @@ States:
                        target, but the tree still holds unbuilt ROS 1 sources
                        -> NOT a ported package. The unbuilt-source count is in the list.
   ros1-not-built       catkin manifest: present in the tree, excluded from the build
+
+A gitlink path is not a package directory of this repository, populated or not, so nothing
+under one is listed — see tools/gitlinks.py for the rule and why it reads the index.
 """
 import os
 import re
 import sys
 
+import gitlinks
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(REPO, "tools", "PACKAGE_STATE.txt")
+
+# Resolved once, so every mode of this tool answers about the same gitlink set.
+GITLINK_PATHS, GITLINK_SOURCE = gitlinks.gitlinks(REPO)
 
 BUILD_TYPE_RE = re.compile(r"<build_type>\s*([^<]+)\s*</build_type>")
 NAME_RE = re.compile(r"<name>\s*([^<]+)\s*</name>")
@@ -89,9 +97,12 @@ def unexplained_markers(rows):
         if os.path.exists(os.path.join(row[3], "COLCON_IGNORE")):
             marked.append((row[0], row[2], row[3]))
     # Markers in directories that are not packages at all (no package.xml) still exclude a
-    # subtree, so they are listed too.
+    # subtree, so they are listed too. A marker under a gitlink path is not listed: it belongs
+    # to the other repository and exists only in a worktree that created it, so listing it
+    # would make this output vary with worktree state like the manifest count did.
     for dirpath, dirnames, filenames in os.walk(os.path.join(REPO, "src")):
         dirnames[:] = [d for d in dirnames if d not in (".git", "build", "install", "log")]
+        dirnames[:] = gitlinks.prune(dirnames, dirpath, REPO, GITLINK_PATHS)
         if "COLCON_IGNORE" in filenames and "package.xml" not in filenames:
             rel = os.path.relpath(dirpath, ROOT)
             if not any(rel == m[2] for m in marked):
@@ -139,6 +150,7 @@ def scan():
     for dirpath, dirnames, filenames in os.walk(REPO):
         dirnames[:] = [d for d in dirnames if d not in (".git", "build", "install", "log",
                                                         "node_modules", "__pycache__")]
+        dirnames[:] = gitlinks.prune(dirnames, dirpath, REPO, GITLINK_PATHS)
         if "package.xml" in filenames:
             name, bt, state = classify(dirpath, os.path.join(dirpath, "package.xml"))
             rows.append((name, bt, state, os.path.relpath(dirpath, REPO)))
@@ -159,6 +171,9 @@ def render(rows):
         "#   interfaces-only  rosidl interfaces only, NO target, unbuilt sources present",
         "#                    -> NOT a ported package",
         "#   ros1-not-built   catkin manifest, present in the tree, excluded from the build",
+        "# a gitlink — a path whose entry in the git index is mode 160000 — is a submodule",
+        "#   commit pointer, not a package of this repository: nothing under one is listed,",
+        "#   whether or not the submodule happens to be populated in this worktree.",
         "# total packages: %d  %s" % (len(rows), ", ".join("%s=%d" % kv for kv in sorted(counts.items()))),
         "# name\tbuild_type\tstate\tpath",
     ]
@@ -170,6 +185,10 @@ def render(rows):
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "print"
     rows = scan()
+    # Printed, never written into PACKAGE_STATE.txt: the source that resolved the gitlink set
+    # differs between a host run and a container run, and the committed list must not depend
+    # on where it was generated.
+    print(gitlinks.line(GITLINK_PATHS, GITLINK_SOURCE))
     conflicts = exclusion_conflicts(rows)
     if conflicts:
         print("EXCLUSION CONFLICT: these packages are listed as built but carry COLCON_IGNORE,")
