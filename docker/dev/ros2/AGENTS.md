@@ -8,7 +8,7 @@ native x86_64; **arm64 is verified by a dispatched Gitea Action run by devops, o
 an emulated build here.** The README's build and run examples are arm64-framed and predate that
 decision; they describe the Pi, not this host.
 
-## The image build — named, and **not verified**
+## The image build
 
 ```bash
 # run this one from the REPOSITORY ROOT, not from this directory:
@@ -17,14 +17,25 @@ DOCKER_BUILDKIT=0 docker build --platform linux/amd64 --build-arg ROS2_DISTRO=ja
 # the context is this directory, named from the repository root. Standing in this directory the same
 # build is `docker build … .` — but the command above is written the way every other command on this
 # branch is written, from the root, so the two do not disagree about where you are standing.
+# exit 0. proving line, copied from the transcript:
+# Successfully built fafec8ff5400
+# transcript: team/epic/epic-1-ros2/artifacts/task-258/raw/image-build-task-258-devops-2026-12-04.log
 ```
 
-**No exit code and no proving line are given, because this command was not run.** It was not run on
-2026-12-03 by `task-204`, for three reasons: an image build needs the coordinator's authorisation; it
-costs ~1.2 GB on a host at 97 % with ~3.7 G free; and today's apt index may resolve newer
-`1.3.14-1noble.<date>` builds, so a rebuild would confirm a **different package set** than the image
-every role is pinned to (`sha256:14ec69b28c4ef3efb9af320af97da0d1dffc7ae7d2c9f19f4971d064dd5c88bc`).
-**Treat the block above as a pointer to the recipe, not as a command known to work.**
+**`DOCKER_BUILDKIT=0` is not a preference:** the guard denies BuildKit's container driver.
+**`--platform linux/amd64` is not a preference either:** this host also holds an arm64 image under a
+sibling tag, and the base image is multi-arch, so an unqualified build resolves an architecture
+nobody chose. **Nothing built here says anything about arm64** — the arm64 apt index has never been
+checked for the packages this recipe declares.
+
+**A rebuild confirms the package set the *current* index offers, not the set a previously pinned
+image carries.** The candidate strings in the recipe's comments are dated for exactly that reason:
+pin an image by id, and re-read the candidates before quoting a version.
+
+**Cost, measured, because the host runs near full:** the image built at the SHA in the footer is
+**2.33 GB** where the image it replaced was **1.23 GB**; free space went from 3.7 G (97 %) to
+2.2 G (98 %). A build that fails on disk looks exactly like a build that fails on the recipe —
+check free space before believing either.
 
 ## The dev container — named, and **not verified on this host**
 
@@ -52,16 +63,29 @@ mode, which is what the runner uses. At the SHA below it reported, verbatim:
 ```
 
 transcript: `raw/03-gates-e4ece25-dev-204-2026-12-03.log` — the same line is in the runner's own step
-5, `raw/02-branch-check-e4ece25-dev-204-2026-12-03.log`.
+5, `raw/02-branch-check-e4ece25-dev-204-2026-12-03.log`. **That line belongs to the 14-package recipe
+and the image built from it**; the recipe grew, and the same instrument at the footer SHA reports:
 
-That is the only verified statement on this page, and it is a statement about **this** recipe and
-**this** image, not about any other image carrying the same tag.
+```
+   ASSERTED  every declared package is installed in the image: 26 of 26 found, 0 missing
+   counts — recipe: 26 declared | image: 1046 installed | missing: 0 | undeclared: 1020
+```
+
+transcript: `team/epic/epic-1-ros2/artifacts/task-258/raw/recipe-check-AFTER-self-mode-new-image-devops-2026-12-04.log`
+(exit 0), with the same numbers from the host side in
+`…/recipe-check-AFTER-host-mode-new-image-devops-2026-12-04.log`.
+
+**What that check cannot see, stated where the check is quoted:** it asserts **declared ⊆ installed**.
+A package the launch graph needs that no recipe line declares is invisible to it by construction, and
+the reverse direction (1020 of 1046 installed but undeclared here — the base image plus apt's closure)
+is reported, never asserted. So a green step 5 is not a statement that the image can start the graph;
+the graph-side check is `dep_crosscheck`, which reads manifests and launch trees, not the image.
 
 ## What this page does not cover
 
-- **It does not verify the image.** Nothing here proves the pinned image still exists, still builds, or
-  matches the tag `striga-ros2-dev:jazzy-amd64`; it proves only that the recipe's declared packages are
-  installed in the image that was inspected.
+- **It does not verify any image except the one it names.** The build command above is verified at the
+  footer SHA against the footer image id; nothing here proves that a tag — including
+  `striga-ros2-dev:jazzy-amd64` — still resolves to that image. **Pin by id.**
 - **It does not cover the production image path at all** — `docker/Dockerfile.proxy` is built by Gitea
   Actions on an arm64 runner and is devops's (rule 16).
 - **It says nothing about arm64 packaging.** The arm64 apt index has never been checked for the nav2
@@ -76,4 +100,9 @@ every command above was run against: branch `task/204-agents-wave1`, cut from
 only, so every instrument above is byte-identical at both. · evidence:
 `team/epic/epic-1-ros2/artifacts/task-204/e846077-developer-agents-verify-2026-12-03.md`
 Corrected at 1c00501982c0871459d106c60fe6a95d1b8c4b7b on 2026-12-03 (build-context wording); **nothing on this page was re-run there, and nothing on it has an independent witness** — the build stays unverified by the coordinator's ruling and `run.sh` is task-205. The one verified quote above was re-checked by QA (`team/epic/epic-1-ros2/acceptance/task-213/run.md`, at `e3f4ddb`); the commands were not. Evidence: `team/epic/epic-1-ros2/artifacts/task-212/1c00501-cold-reader-reverify-2026-12-03.md`.
+Re-verified at c10999f6dbc0d0b088e6033e867be48bbbe05001 on 2026-12-04 · linux/amd64 · image
+`sha256:fafec8ff540080c5c053bc6a887e545e6306d5c7700538c801a926a200a1f691` (2.33 GB, 1046 debs, 241
+`ros-jazzy`) — the build block and the recipe-vs-image block above were both run against that image at
+that tree, and both exited 0. **Not re-run by anyone but their author**, and `run.sh` is still
+unverified. Evidence: `team/epic/epic-1-ros2/artifacts/task-258/`.
 
