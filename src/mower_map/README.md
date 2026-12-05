@@ -17,12 +17,15 @@ because the build is green and the green is narrower than it looks.
 | product-form simulation start | **still stops at this package.** Measured on this branch: `package 'mower_map' found at '/ws/install', but libexec directory '/ws/install/lib/mower_map' does not exist`, launch exit 1, 6 processes started. The wording changed from the pre-port `package 'mower_map' not found` — the package is now in the ament index and what is missing is the executable — **but the product-start failure marker did not move** |
 
 **Why the node is off, named at the target:** the node's geometry comes from the vendored Slic3r
-fork (`ClipperUtils.hpp`, consumed as the CMake package `slic3r_wrapper`), and that library has no
-ROS 2 build yet. Owner ruling, 2026-12-05: build the vendored library and keep the geometry calls
-as written — do not re-implement `Polygon::area()` / `Polygon::simplify()` on a packaged Clipper.
-The reason is a comment and a configure-time `message(WARNING)` in `CMakeLists.txt`, so it appears
-in build output rather than only to someone who goes looking. Flipping `-DMOWER_MAP_BUILD_NODE=ON`
-is the one-line change when `slic3r_wrapper` becomes resolvable.
+fork (`ClipperUtils.hpp`, consumed as the CMake package `slic3r_wrapper`), and **`slic3r_wrapper` is
+not resolvable in this workspace** — the work that builds it exists but is not merged into the
+integration branch this branch is based on. The claim is deliberately tree-relative: "the vendored
+Slic3r has no ROS 2 build" is a statement about the project, it was already false elsewhere, and it
+rots silently. Owner ruling, 2026-12-05: build the vendored library and keep the geometry calls as
+written — do not re-implement `Polygon::area()` / `Polygon::simplify()` on a packaged Clipper. The
+reason is a comment and a configure-time `message(WARNING)` in `CMakeLists.txt`, so it appears in
+build output rather than only to someone who goes looking. Re-checking is
+`-DMOWER_MAP_BUILD_NODE=ON` once `slic3r_wrapper` is merged into the tree being built.
 
 **Why the `COLCON_IGNORE` marker could not stay:** `docker/gen-colcon-ignore.sh` derives the marker
 set from each `package.xml`'s build type and removes the marker once a package is ament. A
@@ -67,11 +70,14 @@ comparison against the epic-0 raster baseline.
   service callback deadlocks on the default group with a single-threaded executor.
 - **`grid_map_filters` is gone from the dependency list.** It was the phantom component already
   recorded in the table below — declared, never included.
-- **Three log-output changes, recorded because operators grep these strings.** `analyzeMap()` casts
-  `area_type` to `int` before streaming it — rosidl maps `uint8` to `uint8_t`, and `operator<<` would
-  print it as a *character*. The `simplifyOnLoad` default is streamed without `std::boolalpha` so it
-  still prints `0`/`1` as ROS 1 printed it. And the docking-pose line is printed field by field,
-  because ROS 1 generated `operator<<` for message types and rclcpp does not.
+- **Three log-output changes, recorded because operators grep these strings — and one of them is a
+  change, not a preservation.** `analyzeMap()` casts `area_type` to `int` before streaming it. The
+  ROS 1 field was `uint8` too, which catkin generated as `uint8_t`, so the original printed a raw
+  **byte**: `Type \x02` becomes `Type 2`. That is a readability fix nobody asked for, and anyone
+  diffing log output against a ROS 1 capture should expect it. The `simplifyOnLoad` default is
+  streamed without `std::boolalpha` so it still prints `0`/`1` — that one is preservation. And the
+  docking-pose line is printed field by field, because ROS 1 generated `operator<<` for message types
+  and rclcpp does not.
 - **The declared licence is unchanged: `CC BY-NC-SA 4.0`.** It was briefly changed to `MIT` in an
   earlier revision of this port and reverted; the licence question is an owner question and is
   recorded as one below, not answered by a port.

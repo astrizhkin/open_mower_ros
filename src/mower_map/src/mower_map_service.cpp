@@ -41,19 +41,21 @@
 //           RobotLocalization::NavsatConversions. Both call forms used here exist as
 //           overloads in Jazzy; verified against the shipped header, not from memory.
 //   PORT-G  two log-output format changes, recorded because operators grep these strings:
-//             - analyzeMap() casts area_type to int before streaming it. rosidl maps uint8
-//               to uint8_t, and operator<< would print it as a CHARACTER, not a number. The
-//               cast keeps the ROS 1 rendering.
+//             - analyzeMap() casts area_type to int before streaming it. THIS CHANGES THE
+//               ROS 1 OUTPUT, it does not preserve it. The ROS 1 field was also uint8 ->
+//               uint8_t, so the original printed a raw BYTE too; the log line "Type \x02"
+//               becomes "Type 2". It is a readability fix nobody asked for, and it is a
+//               change. Anyone diffing log output against a ROS 1 capture must expect it.
 //             - the simplifyOnLoad default is streamed without std::boolalpha, so it still
-//               prints 0/1 as ROS 1 printed it.
+//               prints 0/1 as ROS 1 printed it. That one IS preservation.
 //           The docking-pose line is a third, forced one: ROS 1 generated operator<< for
 //           message types and rclcpp does not, so the pose is printed field by field.
 //
 // STATUS: this file has NOT been compiled. The package's COLCON_IGNORE marker is REMOVED
 // and colcon does see this package — it builds the rosidl interfaces — but the node target
-// is switched off by option(MOWER_MAP_BUILD_NODE ... OFF) because the vendored Slic3r
-// library it links has no ROS 2 build yet. So nothing in this file has been through a
-// compiler. Treat every line as unverified.
+// is switched off by option(MOWER_MAP_BUILD_NODE ... OFF) because slic3r_wrapper, which the
+// node links, is not resolvable in this workspace. So nothing in this file has been through
+// a compiler. Treat every line as unverified.
 
 #include <algorithm>
 #include <chrono>

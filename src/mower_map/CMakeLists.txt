@@ -64,9 +64,14 @@ find_package(nlohmann_json REQUIRED)
 # The node target is behind an explicit option that defaults OFF, and that is a stop-gap
 # with a named cause, not a permanent shape.
 #
-# Why it is OFF: the node needs the vendored Slic3r library (see the contract above), which
-# does not build on the ROS 2 line yet. Declaring the target anyway makes `colcon build`
-# fail on a missing prerequisite, which says nothing about this port and will be read as a
+# Why it is OFF: `slic3r_wrapper` is not resolvable **in this tree**. The work that builds it
+# exists, but it is not merged into the integration branch this branch is based on, so a
+# `find_package` here would fail. Stating it tree-relative on purpose: a sentence like "the
+# vendored Slic3r does not build on the ROS 2 line" is a claim about the project, it was
+# already false elsewhere, and it would silently rot. This one is true or false depending
+# only on what is merged here, and it goes away when the prerequisite is merged. Declaring
+# the target anyway makes `colcon build` fail on a missing prerequisite, which says nothing
+# about this port and will be read as a
 # defect in it. Deleting the target would drop a feature, which is the mistake this branch
 # is explicitly not allowed to repeat. So the target stays written out in full, and the
 # option is the one line that changes when the prerequisite lands:
@@ -145,11 +150,12 @@ if(MOWER_MAP_BUILD_NODE)
   )
 else()
   message(WARNING
-    "mower_map: the mower_map_service NODE IS NOT BUILT. Cause: the vendored Slic3r "
-    "library (slic3r_wrapper) has no ROS 2 build yet, and the node's geometry calls come "
-    "from it. Only the rosidl interfaces of this package are built. Flip "
-    "-DMOWER_MAP_BUILD_NODE=ON when slic3r_wrapper is resolvable. This is a blocked rung "
-    "with a named cause, tracked in team/epic/epic-1-ros2; it is not a feature removal.")
+    "mower_map: the mower_map_service NODE IS NOT BUILT. Cause: the package "
+    "slic3r_wrapper is not resolvable in THIS workspace, and the node's geometry calls "
+    "come from it. Only the rosidl interfaces of this package are built. Re-check with "
+    "-DMOWER_MAP_BUILD_NODE=ON once slic3r_wrapper is merged into the tree being built. "
+    "This is a blocked rung with a named cause, tracked in team/epic/epic-1-ros2; it is "
+    "not a feature removal.")
 endif()
 
 ament_export_dependencies(rosidl_default_runtime)
