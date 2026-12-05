@@ -1274,7 +1274,7 @@ static int run(int argc, char** argv) {
     r.sleep();
   }
 
-  auto waitService = [&](auto& client, const char* what, int /*fail_code*/) -> bool {
+  auto waitService = [&](auto& client, const char* what) -> bool {
     RCLCPP_INFO_STREAM(lg(), "[mower_logic] Waiting for " << what);
     if (!nodeContext->is_valid()) {
       return false;
@@ -1286,34 +1286,34 @@ static int run(int argc, char** argv) {
     return true;
   };
 
-  if (!waitService(*emergencyClient, "emergency service", 1)) {
+  if (!waitService(*emergencyClient, "emergency service")) {
     return finish(1);
   }
-  if (!waitService(*pathClient, "path server", 1)) {
+  if (!waitService(*pathClient, "path server")) {
     return finish(1);
   }
-  if (!waitService(*mowClient, "mower service", 1)) {
+  if (!waitService(*mowClient, "mower service")) {
     return finish(1);
   }
-  if (!waitService(*gpsClient, "gps service", 1)) {
+  if (!waitService(*gpsClient, "gps service")) {
     return finish(1);
   }
-  if (!waitService(*positioningClient, "positioning service", 1)) {
+  if (!waitService(*positioningClient, "positioning service")) {
     return finish(1);
   }
-  if (!waitService(*getAreaClient, "map server", 2)) {
+  if (!waitService(*getAreaClient, "map server")) {
     return finish(2);
   }
-  if (!waitService(*getAreasClient, "map areas server", 2)) {
+  if (!waitService(*getAreasClient, "map areas server")) {
     return finish(2);
   }
-  if (!waitService(*dockingPointClient, "docking point server", 2)) {
+  if (!waitService(*dockingPointClient, "docking point server")) {
     return finish(2);
   }
-  if (!waitService(*setNavPointClient, "nav point server", 2)) {
+  if (!waitService(*setNavPointClient, "nav point server")) {
     return finish(2);
   }
-  if (!waitService(*clearNavPointClient, "clear nav point server", 2)) {
+  if (!waitService(*clearNavPointClient, "clear nav point server")) {
     return finish(2);
   }
 
