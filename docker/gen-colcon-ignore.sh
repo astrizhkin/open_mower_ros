@@ -62,8 +62,10 @@ if index=$(git ls-files -s 2>/dev/null); then
     < <(printf '%s\n' "$index" | awk -F'\t' '$1 ~ /^160000 /{print $2}')
   GITLINK_SOURCE="git index (mode 160000)"
 elif [ -f .gitmodules ]; then
+  # Trailing blanks only: `tr -d '[:space:]'` here also eats the newlines and collapses the
+  # list into one bogus path — caught by the count this script prints, not by its exit code.
   while IFS= read -r g; do [ -n "$g" ] && GITLINKS+=("$g"); done \
-    < <(sed -n 's/^[[:space:]]*path[[:space:]]*=[[:space:]]*//p' .gitmodules | tr -d '[:space:]')
+    < <(sed -n 's/^[[:space:]]*path[[:space:]]*=[[:space:]]*//p' .gitmodules | sed 's/[[:space:]]*$//')
   GITLINK_SOURCE=".gitmodules (the git index is not readable from here)"
 else
   GITLINK_SOURCE="nothing - no readable git index and no .gitmodules in this tree"
