@@ -155,6 +155,17 @@ if(MOWER_MAP_BUILD_NODE)
     # GeographicLibConfig.cmake in the dev image (checked), so find_package() is not
     # available; pkg-config reports `-lGeographicLib` and libGeographicLib.so is on the
     # default library path, which is what this name resolves to.
+    #
+    # WHY THIS IS SAFE AT RUNTIME, and why nobody should "fix" it into
+    # find_library()/link_directories()/an rpath: the shared library is guaranteed to be
+    # installed because `ros-jazzy-robot-localization` itself declares
+    # `<depend>geographiclib</depend>` (checked in its shipped package.xml), and the
+    # library file is owned by the distro package `libgeographiclib26`
+    # (/usr/lib/x86_64-linux-gnu/libGeographicLib.so.26). So the same dependency that
+    # supplies the header supplies the runtime library; the plain link name resolves
+    # against the system library path that package installs into. If that dependency ever
+    # goes away, this link breaks at build time on a developer's machine — which is the
+    # right place to discover it — not at runtime on the mower.
     GeographicLib
   )
   target_include_directories(mower_map_service PRIVATE
