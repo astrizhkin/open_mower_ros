@@ -821,11 +821,25 @@ void checkSafety() {
 rcl_interfaces::msg::SetParametersResult onParametersSet(const std::vector<rclcpp::Parameter>& parameters) {
   rcl_interfaces::msg::SetParametersResult result;
   result.successful = true;
-  if (parameters.empty()) {
+
+  // Only the 61 names of cfg/MowerLogic.cfg are this callback's business. rclcpp also calls it for
+  // the node's own endpoint declarations — use_sim_time, qos_overrides, and the rest — and in the
+  // recorded product-graph run that was 18 calls that had nothing to do with the config. Each one
+  // used to re-read all 61 parameters and re-log every deployment error in the set, so the eight
+  // bad battery values printed 136 times and the line that mattered was buried under its own
+  // echo. An unrelated parameter change now returns quietly.
+  std::vector<rclcpp::Parameter> relevant;
+  relevant.reserve(parameters.size());
+  for (const auto &p : parameters) {
+    if (mower_logic::isConfigParameter(p.get_name())) {
+      relevant.push_back(p);
+    }
+  }
+  if (relevant.empty()) {
     return result;
   }
 
-  auto rejected = mower_logic::validateChange(parameters);
+  auto rejected = mower_logic::validateChange(relevant);
   std::lock_guard<std::recursive_mutex> lk{mower_logic_mutex};
   if (rejected.empty()) {
     // Defensive second check: the store can also hold a value that did not arrive through this
@@ -834,7 +848,7 @@ rcl_interfaces::msg::SetParametersResult onParametersSet(const std::vector<rclcp
     rejected = std::move(read.rejected);
     if (rejected.empty()) {
       RCLCPP_INFO_STREAM(lg(),
-                         "[mower_logic] Setting mower_logic config (" << parameters.size() << " parameter change(s))");
+                         "[mower_logic] Setting mower_logic config (" << relevant.size() << " parameter change(s))");
       last_config = std::move(read.config);
       return result;
     }
@@ -846,9 +860,9 @@ rcl_interfaces::msg::SetParametersResult onParametersSet(const std::vector<rclcp
     why << (first ? "" : "; ") << r;
     first = false;
   }
-  RCLCPP_ERROR(lg(), "[mower_logic] refusing %d parameter change(s) this node cannot parse — %s. The previous "
+  RCLCPP_ERROR(lg(), "[mower_logic] refusing %zu parameter change(s) this node cannot parse — %s. The previous "
                      "values stay in force.",
-               static_cast<int>(parameters.size()), why.str().c_str());
+               relevant.size(), why.str().c_str());
   result.successful = false;
   result.reason = why.str();
   return result;
