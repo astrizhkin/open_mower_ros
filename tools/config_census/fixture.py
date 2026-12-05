@@ -60,7 +60,9 @@ MIGRATED = "migrated"
 ABSENT = "absent"
 STATES = (LIVE_DR, MIGRATED, ABSENT)
 
-# state of the fixture as pinned: 3 live-dr, 4 migrated, 0 absent.
+# state of the fixture as pinned: 2 live-dr, 5 migrated, 0 absent (7 files).
+# Counted from fixture.FILES, not carried by hand — census.json's totals_reported
+# block is the same three numbers, produced by census.py from this file.
 FILES = {
     "src/mower_logic/cfg/MowerLogic.cfg": {
         "state": MIGRATED,
