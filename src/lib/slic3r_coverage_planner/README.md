@@ -3,7 +3,7 @@
 **TIER: contract.** This is the seam between *knowing the area* and *having a path to mow it*: `mower_logic`
 hands over a polygon plus holes and gets back a list of poses. Everything downstream — the checkpoint digest,
 the ExePath goals, [`ftc_local_planner`](../ftc_local_planner/README.md) — consumes what this node returns, so
-the shape of that answer is a contract even though it is implemented in 832 lines of one file.
+the shape of that answer is a contract even though it is implemented in a single source file.
 
 Three packages are documented here, because the other two exist only to serve the first:
 
@@ -23,7 +23,8 @@ Three packages are documented here, because the other two exist only to serve th
 ## The seam: a service, not an action
 
 The node advertises exactly one service, on the global handle with the namespace spelled into the name
-([`coverage_planner.cpp:828`](src/coverage_planner.cpp#L828)):
+(the `create_service<PlanPathSrv>` call in `main` of
+[`src/coverage_planner.cpp`](src/coverage_planner.cpp)):
 
 ```
 slic3r_coverage_planner/plan_path    (slic3r_coverage_planner/PlanPath)
@@ -36,7 +37,7 @@ Request and response, in full ([`srv/PlanPath.srv`](srv/PlanPath.srv),
 |---|---|---|
 | `fill_type` | `FILL_LINEAR=0` or `FILL_CONCENTRIC=1` | [`:1-3`](srv/PlanPath.srv#L1) |
 | `silent` | suppress the per-step log; also suppresses the marker publish | [`:4`](srv/PlanPath.srv#L4) |
-| `perimeter_only` | outline loops only, no fill, and forces `loops = 1` | [`:5`](srv/PlanPath.srv#L5), [`:514`](src/coverage_planner.cpp#L514) |
+| `perimeter_only` | outline loops only, no fill, and forces `loops = 1` | [`:5`](srv/PlanPath.srv#L5), `loops = req->perimeter_only ? 1 : req->outline_count` in `planPath` |
 | `angle` | fill direction, radians | [`:6`](srv/PlanPath.srv#L6) |
 | `distance` | line spacing **and** the offset step between outline loops, metres | [`:7`](srv/PlanPath.srv#L7) |
 | `outer_offset` | offset of the outermost outline from the given polygon | [`:8`](srv/PlanPath.srv#L8) |
@@ -46,11 +47,11 @@ Request and response, in full ([`srv/PlanPath.srv`](srv/PlanPath.srv),
 | `holes` | `geometry_msgs/Polygon[]` — prohibited areas | [`:12`](srv/PlanPath.srv#L12) |
 | **response** | `Path[] paths`, each `{ bool is_outline; nav_msgs/Path path; }` | [`:14`](srv/PlanPath.srv#L14), [`msg/Path.msg:1-2`](msg/Path.msg#L1) |
 
-**It is synchronous and single-threaded.** `main` ends in `ros::spin()`
-([`:830`](src/coverage_planner.cpp#L830)) and the handler is a plain function returning `bool`
-([`:403`](src/coverage_planner.cpp#L403)). There is no goal, no feedback, no cancel, no preemption — the
-caller blocks for the whole plan, and a second caller waits. A replacement that becomes an action changes the
-caller's failure modes, even if the geometry is identical.
+**It is synchronous and single-threaded.** `main` ends in `rclcpp::spin()` — the ROS 1
+`ros::spin()` equivalent, marked `PORT-A` in [`src/coverage_planner.cpp`](src/coverage_planner.cpp) —
+and the handler is a plain function returning `bool` (`planPath`). There is no goal, no feedback, no cancel,
+no preemption — the caller blocks for the whole plan, and a second caller waits. A replacement that becomes an
+action changes the caller's failure modes, even if the geometry is identical.
 
 ### Who calls it, and how often
 
@@ -70,7 +71,7 @@ changes between consecutive poses), then calls it a **64th time** with the best 
 So the planner is asked to plan the same area 64 times before the mower moves, and `silent` exists precisely to
 keep those 63 probes from flooding the log and the markers
 ([`:244`](../../mower_logic/src/mower_logic/behaviors/MowingBehavior.cpp#L244),
-[`coverage_planner.cpp:793`](src/coverage_planner.cpp#L793)).
+the `if (!req->silent)` guards that wrap `planPath`'s logging).
 
 The answer is then hashed: `MowingBehavior.cpp:255-267`
 ([`:255`](../../mower_logic/src/mower_logic/behaviors/MowingBehavior.cpp#L255)) runs SHA-256 over the **raw
@@ -119,44 +120,50 @@ Not a coverage-optimiser in the robotics sense. It is a **2D slicer**: it reuses
 generates 3D-print toolpaths, pointed at a lawn.
 
 1. **Integer geometry, microns.** Every coordinate goes through `scale_()` / `unscale_()` — libslic3r's
-   10⁶-per-metre fixed point — because the work is done by Clipper
-   ([`:408-410`](src/coverage_planner.cpp#L408)). Sub-metre decisions are exact; sub-micron ones do not exist.
+   10⁶-per-metre fixed point — because the work is done by Clipper (the request polygon enters through
+   `Point(scale_(pt.x), scale_(pt.y))` in `planPath`). Sub-metre decisions are exact; sub-micron ones do not exist.
 2. **Hole hygiene, which is ours, not libslic3r's.** Holes outside the outline are dropped; holes inside holes
    are removed; intersecting holes are merged with a Clipper union and the merge loop **restarts** via
-   `goto CHECK_INTERSECTIONS` ([`:442-474`](src/coverage_planner.cpp#L442)); a hole that straddles the boundary
+   the `CHECK_INTERSECTIONS` label and its `goto` in `planPath`; a hole that straddles the boundary
    is **subtracted from the outline** and removed from the hole list
-   ([`:479-494`](src/coverage_planner.cpp#L479)). Both boolean helpers degrade loudly rather than failing:
+   (the `relation(outline_poly, holes[i]) == 0` branch in `planPath`, which calls
+   `substract(outline_poly, holes[i])`). Both boolean helpers degrade loudly rather than failing:
    a union that yields more than one polygon reverts to the subject
-   ([`:351-356`](src/coverage_planner.cpp#L351)), and a difference that yields several picks the largest by
-   area ([`:375-391`](src/coverage_planner.cpp#L375)). This is the part of the file most likely to have been
+   (the `output.size() == 1` fallback in `merge()`), and a difference that yields several picks the largest by
+   area (the largest-|area| pick in `substract()`). This is the part of the file most likely to have been
    written against real, badly-drawn maps.
 3. **Outline loops.** `loops = perimeter_only ? 1 : outline_count`; each loop is an inward offset of the last,
    the first by `outer_offset` and the rest by `distance`; `outline_overlap_count` marks which loops count as
-   inside the fill region ([`:510-546`](src/coverage_planner.cpp#L510)).
+   inside the fill region (the `loops` / `loop_number` / `inner_loop_number` block and its
+   `offset(last, -outer_distance)` / `offset(last, -distance)` loop in `planPath`).
 4. **Loop nesting and traversal.** Contours and hole loops are nested by containment, area outlines traversed
    outside-in (`traverse_from_right`), obstacle outlines inside-out (`traverse_from_left`) and then point-reversed
-   ([`:568-627`](src/coverage_planner.cpp#L568)).
+   (the `nest loops: holes first` and `nest contour loops` blocks, the `traverse_from_right` /
+   `traverse_from_left` calls, and the `std::reverse(poly.points…)` over `obstacle_outlines`, all in `planPath`).
 5. **Fill.** `FillRectilinear` for `FILL_LINEAR`, `FillConcentric` otherwise, with `min_spacing = distance`
    (i.e. **line spacing = `tool_width`**) and `angle` as the direction
-   ([`:642-661`](src/coverage_planner.cpp#L642)). Note `link_max_length` is set to `scale_(1.0)` at
-   [`:648`](src/coverage_planner.cpp#L648) and then **overwritten to `0`** at
-   [`:657`](src/coverage_planner.cpp#L657) — a dead assignment that decides whether fill segments get joined,
+   (the `fill_type` branch inside the `!perimeter_only` block of `planPath`). Note `fill->link_max_length` is set
+   to `scale_(1.0)` when the `Fill` object is initialised and then **overwritten to `0`** a few lines later in the
+   same block — a dead assignment that decides whether fill segments get joined,
    and nothing documents which value was intended.
 6. **Discretisation to poses.** Everything is resampled with `equally_spaced_points(scale_(0.1))` — **0.1 m** —
-   for outlines ([`:223`](src/coverage_planner.cpp#L223)) and for fill lines
-   ([`:750`](src/coverage_planner.cpp#L750)); each pose's orientation is the direction to the next point, `z`
+   for outlines (the `group[i].equally_spaced_points(…)` call in `determinePathForOutline`) and for fill lines
+   (the `line.equally_spaced_points(…)` call in `planPath`); each pose's orientation is the direction to the next
+   point (`atan2` of the segment, through `q.setRPY(0.0, 0.0, orientation)`), `z`
    is always 0, and the final pose repeats the previous orientation
-   ([`:781-788`](src/coverage_planner.cpp#L781)). Anything that changes 0.1 m changes the digest above.
+   (the "finally, we add the final pose" block, which appears in both `determinePathForOutline` and
+   `planPath`'s fill-line loop). Anything that changes 0.1 m changes the digest above.
 7. **Loop-to-loop transitions are smoothed, with a collision check.** For each next loop the code picks the
    point nearest the previous end, then tries a "spiral" entry three points further on, and only accepts it if
    the connecting segment does not intersect the next outer polygon
-   ([`:230-272`](src/coverage_planner.cpp#L230)).
+   (the `smooth_transition_idx = (closest_idx + 3) % points.size()` attempt and the
+   `next_outer_poly->intersection(connection, &intersection_pt)` check in `determinePathForOutline`).
 8. **Obstacles are visited nearest-first, then approached from outside.** A greedy nearest-neighbour ordering
-   of obstacle groups by distance to the previous end point
-   ([`:698-727`](src/coverage_planner.cpp#L698)), then each obstacle path is **reversed** so the mower arrives
-   at the obstacle's outside edge rather than starting beside it
-   ([`:729-739`](src/coverage_planner.cpp#L729)). The comment at [`:696-697`](src/coverage_planner.cpp#L696)
-   says why: the 3D-printing sweep order is inefficient for a mower.
+   of obstacle groups by distance to the previous end point (the `std::sort` on distance to `prev_point` that
+   fills `ordered_obstacle_outlines` in `planPath`), then each obstacle path is **reversed** so the mower arrives
+   at the obstacle's outside edge rather than starting beside it (the `std::reverse(path.path.poses…)` in the
+   `ordered_obstacle_outlines` loop). The comment above that block — *"The order for 3d printing seems to be to
+   sweep across the X and then up the Y axis, which is very inefficient for a mower"* — says why.
 
 ## The dependency: what `slic3r_wrapper` is, and what it costs
 
@@ -167,7 +174,8 @@ generates 3D-print toolpaths, pointed at a lawn.
   no credential — measured, not assumed.
 - **It is old.** `slic3r_wrapper` declares version **1.3.0** ([`../Slic3r/package.xml`](../Slic3r/package.xml))
   — the 2016-era Slic3r line, whose geometry engine we depend on.
-- **It is AGPL-3.0**, and so is the planner: `package.xml:7` of this package says `AGPLv3` and
+- **It is AGPL-3.0**, and so is the planner: the `<license>` element of this package's own
+  `package.xml` declares `AGPL-3.0`, and
   [`LICENSE`](LICENSE) is the 661-line Affero text; the wrapper says the same
   ([`../Slic3r/package.xml`](../Slic3r/package.xml), `../Slic3r/LICENSE`). Whatever replaces the planner, the
   licence boundary of anything derived from this code is a question for the owner, not something to answer in
@@ -245,11 +253,13 @@ Item by item, in the order a reviewer can check them:
   caller in the tree sets it** — `mower_logic` and `mower_utils`' `planner_test` both use `FILL_LINEAR`
   ([`planner_test.cpp:61`](../../mower_utils/src/planner_test.cpp#L61)). A replacement need not implement it
   unless someone wants it.
-- **`link_max_length` is assigned twice** ([`:648`](src/coverage_planner.cpp#L648),
-  [`:657`](src/coverage_planner.cpp#L657)); the second wins. Whether joined fill lines were intended is not
+- **`link_max_length` is assigned twice** in the fill block of `planPath` — `scale_(1.0)` when the `Fill`
+  object is initialised, then `0` before `fill_surface` is called; the second wins.
+  Whether joined fill lines were intended is not
   recorded anywhere.
-- **`OutlinePoly` is an empty class** ([`src/OutlinePoly.h:10-11`](src/OutlinePoly.h#L10)) compiled into the
-  binary ([`CMakeLists.txt:213-214`](CMakeLists.txt#L213)) — residue, not structure.
+- **`OutlinePoly` is an empty class** (the `class OutlinePoly { };` body in
+  [`src/OutlinePoly.h`](src/OutlinePoly.h)) compiled into the binary (it is listed in the
+  `add_executable(coverage_planner_node …)` source list in [`CMakeLists.txt`](CMakeLists.txt)) — residue, not structure.
 - **The dev tool is the only other caller.** `mower_utils`' `planner_test`
   ([`planner_test.cpp:25-65`](../../mower_utils/src/planner_test.cpp#L25), launched by
   [`planner_test.launch`](../../mower_utils/launch/planner_test.launch)) pulls a map area and plans with
