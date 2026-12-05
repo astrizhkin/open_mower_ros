@@ -113,8 +113,13 @@ WORKDIR /opt/slic3r_workspace
 # An empty list is not an error to apt-get - `apt-get install --yes` with no arguments prints its
 # summary and exits 0 - so emptiness is checked here rather than inherited as a silent no-op that
 # surfaces two steps later as a compiler error.
-RUN apt_install_list=$(rosdep install --from-paths src/lib/slic3r_wrapper --ignore-src --rosdistro ${ROS_DISTRO} -r --simulate | \
-    sed --expression '1d' | sort | tr -d '\n' | sed --expression 's/  apt-get install//g') && \
+# The layer's own apt closure, from the wrapper's manifest. Same rule as the main build's step below:
+# a key rosdep cannot resolve is fatal here rather than skipped by `-r` and discovered later as a
+# missing header.
+RUN rosdep install --from-paths src/lib/slic3r_wrapper --ignore-src --rosdistro ${ROS_DISTRO} -r --simulate > /rosdep-layer.txt 2> /rosdep-layer-stderr.txt ; \
+    layer_unresolved=$(sed -n 's/.*Cannot locate rosdep definition for \[\([^]]*\)\].*/\1/p' /rosdep-layer.txt /rosdep-layer-stderr.txt | sort -u) ; \
+    if [ -n "$layer_unresolved" ]; then echo "FATAL: rosdep cannot resolve a key the slic3r layer declares:" ; echo "$layer_unresolved" | sed 's/^/   /' ; echo "It would be silently absent and the layer would stop later at a find_package() that reads like a compiler bug. Name the rosdep key in the manifest (rosdep db | grep -i <name> finds it)." ; exit 1 ; fi ; \
+    apt_install_list=$(sed --expression '1d' /rosdep-layer.txt | sort | tr -d '\n' | sed --expression 's/  apt-get install//g') && \
     echo "apt list: [$apt_install_list]" && \
     if [ -z "$apt_install_list" ]; then echo "FATAL: rosdep resolved no system dependencies for the slic3r layer. The wrapper declares libboost-*-dev, so an empty list means the wrapper was not seen."; exit 1; fi && \
     apt-get update && apt-get install --no-install-recommends --yes $apt_install_list && \
@@ -136,12 +141,47 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 WORKDIR /opt/open_mower_ros
 
+# The apt closure of the kept packages, derived from the manifests by rosdep - never hand-typed.
+#
+# A key rosdep cannot resolve is FATAL here, not skipped. `rosdep install -r` prints
+#   ERROR: ... Cannot locate rosdep definition for [name]
+# and then exits 0 and installs the rest, so an unresolvable key becomes a package that is silently
+# absent from this image and a build that stops 20 minutes later at a find_package() that reads like a
+# compiler bug. Measured at the integration tip: `mower_map` declared
+# <build_depend>nlohmann-json3-dev</build_depend>, which is an apt package name, not a rosdep key; the
+# key is `nlohmann-json-dev` (`rosdep resolve nlohmann-json-dev` -> `#apt nlohmann-json3-dev`). The dev
+# recipe names that apt package by hand and the dev image already carries it, so the dev build never
+# saw the gap: two closures, different contents, same tree.
+#
+# ROSDEP_ALLOWED_UNRESOLVED is the list of keys that are knowingly not resolvable, each with its
+# reason below. An exception you can grep for is a decision; one you have to infer is a gap. Anything
+# not on this list stops the build naming the key.
+#
+#   joint_state_controller - a ROS 1 controller name, declared as an <exec_depend> of src/open_mower
+#     and named by params/hardware_specific/STRIGA/drive4x4.yaml; the params are unported on this
+#     branch. It is recorded as an accepted gap by the launch-side gate
+#     (src/open_mower/launch/tools/dep_crosscheck.py). It does not stop the build - an exec_depend is
+#     not needed to compile - but it is why this image carries no joint-state controller, which is a
+#     runtime gap for the hardware line, not a build detail.
+ENV ROSDEP_ALLOWED_UNRESOLVED="joint_state_controller"
+
 RUN apt-get update && \
     bash docker/gen-colcon-ignore.sh --print-kept > /kept_packages.txt && \
     cat /kept_packages.txt && \
-    rosdep install --from-paths $(cat /kept_packages.txt) --ignore-src --rosdistro ${ROS_DISTRO} -r --simulate | \
-    sed --expression '1d' | sort | tr -d '\n' | sed --expression 's/  apt-get install//g' > /apt-install_list \
-    && rm -rf /var/lib/apt/lists/*
+    rosdep install --from-paths $(cat /kept_packages.txt) --ignore-src --rosdistro ${ROS_DISTRO} -r --simulate > /rosdep-sim.txt 2> /rosdep-stderr.txt ; \
+    rosdep_unresolved=$(sed -n 's/.*Cannot locate rosdep definition for \[\([^]]*\)\].*/\1/p' /rosdep-sim.txt /rosdep-stderr.txt | sort -u) ; \
+    if [ -n "$rosdep_unresolved" ]; then \
+      echo "rosdep could not resolve these keys:" ; echo "$rosdep_unresolved" | sed 's/^/   /' ; \
+      for k in $rosdep_unresolved; do \
+        case " ${ROSDEP_ALLOWED_UNRESOLVED} " in \
+          *" $k "*) echo "   allowed, with the reason recorded above: $k" ;; \
+          *) echo "FATAL: rosdep cannot resolve '$k', which a package this image builds declares. It would be silently absent from this image and the build would stop later at a find_package() that reads like a compiler bug. Name the rosdep key in the manifest (rosdep db | grep -i $k finds it), or add '$k' to ROSDEP_ALLOWED_UNRESOLVED in this recipe with a reason." ; exit 1 ;; \
+        esac ; \
+      done ; \
+    fi ; \
+    sed --expression '1d' /rosdep-sim.txt | sort | tr -d '\n' | sed --expression 's/  apt-get install//g' > /apt-install_list ; \
+    if [ ! -s /apt-install_list ]; then echo "FATAL: the resolved apt closure of the kept packages is empty. Every kept package declares system dependencies, so an empty list means the kept set was not seen - and apt-get install with no arguments exits 0, which would hide it."; exit 1; fi ; \
+    rm -rf /var/lib/apt/lists/*
 
 
 FROM base AS assemble
