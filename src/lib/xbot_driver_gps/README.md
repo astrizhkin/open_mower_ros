@@ -127,20 +127,29 @@ driver_gps_node ──/nmea (GPGGA, every 10 s)──> ntrip_client_node ──>
    straight to the receiver: `gpsInterface->send_rtcm(...)`
    ([`:220-225`](src/driver_gps_node.cpp#L220)).
 2. **The NTRIP path is half-wired in this repository.** `ntrip_client_node` publishes `rtcm` in its own
-   namespace ([`ntrip_ros.py:86`](../ntrip_client/scripts/ntrip_ros.py#L86), node `ns="ntrip_client"` at
-   [`_ntrip_client.launch:28`](../../open_mower/launch/include/_ntrip_client.launch#L28)) →
+   namespace (the `rtcm` publisher in `NTRIPRosBase.__init__` of the released `ntrip_client` package's
+   `ntrip_ros_base.py`, node `ns="ntrip_client"` at
+   [`_ntrip_client.launch`](../../open_mower/launch/include/_ntrip_client.launch)) →
    `/ntrip_client/rtcm`. The remap that would connect it to the GPS node exists **twice, both commented out**
    ([`_gps.launch:24`](../../open_mower/launch/include/_gps.launch#L24) and
    [`:42`](../../open_mower/launch/include/_gps.launch#L42)). So as shipped, caster corrections are published
    into a topic with no subscriber, and **the receiver only ever gets corrections over the radio**. Not
    verified for a specific deployment: an external parameter file loaded through `OM_EXT_GPS_PARAMS` /
    `OM_EXT_RADIO_PARAMS` (from `PARAMS_PATH`, outside this repository) could add the remap.
+   **The node is no longer vendored here.** `src/lib/ntrip_client` was a submodule pinned at upstream tag
+   `1.3.0` — a catkin manifest this ROS 2 branch cannot build — and it is removed: the RTK/NTRIP client is
+   the distro package `ntrip_client` (deb `ros-jazzy-ntrip-client`), pulled by `open_mower`'s
+   `<exec_depend>`. The ROS 2 node's own `nmea` subscription is measured at `/ntrip_client/nmea`, and the
+   ROS 2 include's remap of that name is a no-op, so the back-channel described in the next item works on
+   the ROS 1 tree and **not** on the ROS 2 one (task-279, `team/epic/epic-1-ros2/artifacts/task-279/`).
 3. **The VRS back-channel runs the other way.** The node publishes a `GPGGA` sentence built from the
    receiver's own lat/lon, at most once every 10 s
    ([`generate_nmea:151-192`](src/driver_gps_node.cpp#L151)), on the **absolute** topic `/nmea`
-   ([`:481`](src/driver_gps_node.cpp#L481)). The NTRIP client subscribes to `nmea` and the launch remaps it
-   onto that same absolute name ([`_ntrip_client.launch:71`](../../open_mower/launch/include/_ntrip_client.launch#L71),
-   [`ntrip_ros.py:125`](../ntrip_client/scripts/ntrip_ros.py#L125)). **Two nodes meet on an absolute topic
+   ([`:481`](src/driver_gps_node.cpp#L481)). The NTRIP client subscribes to `nmea` (the `nmea`
+   subscription in `NTRIPRosBase.run` of the released `ntrip_client` package's `ntrip_ros_base.py`) and the
+   ROS 1 launch remaps it onto that same absolute name
+   ([`_ntrip_client.launch:71`](../../open_mower/launch/include/_ntrip_client.launch#L71)).
+   **Two nodes meet on an absolute topic
    by design** — nothing in the GPS node's own namespace reveals that its output feeds a caster.
 4. **Position out.** `~xb_pose` (`xbot_msgs/AbsolutePose`) is what `xbot_positioning` consumes
    ([`_localization.launch:5`](../../open_mower/launch/include/_localization.launch#L5)); `~pose`
