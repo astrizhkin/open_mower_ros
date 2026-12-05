@@ -20,13 +20,30 @@ The set of packages colcon is allowed to see is **derived from the tree**, never
 exclusion list makes colcon pick up a catkin manifest and die with something that reads like a package
 bug.
 
+**A gitlink path is not a package directory.** A path whose entry in the git index is mode `160000` is
+a submodule commit pointer: nothing under one is examined, marked or counted, **whether or not this
+worktree fetched it** — the contents belong to another repository and vary between worktrees, so an
+instrument that counts them reports a different package count for the same commit. The rule lives in
+`gitlinks()` in [`../tools/gitlinks.py`](../tools/gitlinks.py) for the Python instruments and in the
+gitlink block of `docker/gen-colcon-ignore.sh` for this one. Both read the **index**, and where the
+index is unreachable — a linked worktree bind-mounted into a container has a `.git` *pointer file* to a
+host path, so `git ls-files` dies with `fatal: not a git repository` — they fall back to the committed
+`.gitmodules` path list. Never to an existence test. Each instrument prints which source answered, so
+a count always names the rule behind it.
+
 ```bash
 cd /ws                                     # the image's shell starts at /
 ./docker/gen-colcon-ignore.sh              # dry run — writes nothing
-# exit 0. proving lines — the counts are the generator's, and they move as ports land:
-# == examined: 29 package.xml files under /ws (find, all depths; build/install/log skipped) ==
-# == excluded (catkin -> COLCON_IGNORE): 19
-# == kept (ament -> built by colcon):    10
+# exit 0. proving lines — every count is this command's, printed in the tree you are standing in.
+# None of them is carried on this page: they move with every port, and a number written here goes
+# false before the next merge does.
+# == examined: <n> package.xml files under /ws (find, all depths; build/install/log skipped) ==
+# == gitlinks skipped (not packages of this repository; source: <source>): <n> <paths> ==
+# == excluded (catkin -> COLCON_IGNORE): <n>
+# == kept (ament -> built by colcon):    <n>
+# == UNKNOWN build system, NOT marked:   0
+# `examined` = excluded + kept + UNKNOWN. If the gitlink line reports 0 in a tree that has
+# submodules, the rule did not run and the counts describe someone else's repository as well.
 
 ./docker/gen-colcon-ignore.sh --apply      # MUTATES THE TREE: writes COLCON_IGNORE files and
                                            # removes stale ones from ported packages
@@ -35,7 +52,10 @@ cd /ws                                     # the image's shell starts at /
 ```
 
 **`--apply` changes files under `src/`.** Run it in a scratch copy of the tree unless you intend to
-commit the result; a worktree you then build in is no longer the tree your evidence names.
+commit the result; a worktree you then build in is no longer the tree your evidence names. **It cannot
+write inside a submodule** — gitlink paths are skipped — so a marker a populated submodule needs comes
+from the invocation that builds that tree, not from this script, and it shows up as exactly one dirty
+` M src/lib/<submodule>` line that cannot be committed.
 
 ## The container form
 

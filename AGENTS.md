@@ -77,8 +77,10 @@ matter — see the `.gitignore` note under Build and test.
 cd /ws                                     # the image's shell starts at / — see above
 colcon build --merge-install
 # exit 0. the proving line is colcon's own — quote it, never a hand-timed number:
-# Summary: 10 packages finished [2min 49s]
-# The package count in that line is the kept count from the ignore generator; it moves as ports land.
+# Summary: <n> packages finished [<time>]
+# `<n>` is the kept count printed by `./docker/gen-colcon-ignore.sh` in the same tree; read both
+# from the same run. No count is carried on this page: they move with every port, and a number
+# written here goes false before the next merge does.
 
 colcon test --merge-install --packages-select <pkg>   # NOT the verdict — see the trap below
 colcon test-result --verbose             # the verdict's exit code is THIS one's
