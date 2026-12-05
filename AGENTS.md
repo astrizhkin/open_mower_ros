@@ -41,14 +41,15 @@ docker run --rm --platform linux/amd64 -v "$WS/wt-<id>":/ws \
 # BRANCH CHECK PASSED: <n> steps, every one exit 0.
 ```
 
-The runner's steps, in order: manifests, the ignore-marker dry run, the config census pair, the
-recipe check, the vendored-Slic3r submodule precondition, the build, package state, the dependency
-cross-check, the deployed-params wrap freshness check. **The first non-zero step ends the run**,
+The runner's steps, in order: manifests, the ignore-marker dry run, the config census pair, the dev
+recipe-vs-image check, the **production recipes vs configure-time source paths** check, the
+vendored-Slic3r submodule precondition, the build, package state, the dependency cross-check, the
+deployed-params wrap freshness check. **The first non-zero step ends the run**,
 exiting with that step's own code, so `1` (the answer is no) stays distinguishable from `2` (could
 not ask). **It runs no tests.** The last step is the runner's only host dependency: it reads the
 owner's deployed parameter directory, so the `:ro` mount above is **not decoration** — without it
 that step exits **2 — could not ask — and stops the run**
-(`BRANCH CHECK STOPPED: step 10 (deployed params vs wraps) exit 2`). The step never writes to the
+(`BRANCH CHECK STOPPED: step 11 (deployed params vs wraps) exit 2`). The step never writes to the
 deployed side. If you add a checker, add it to the runner: a check nobody runs is not a gate.
 **Read the counts, not just the code:** a green exit from a step that examined nothing is not a pass.
 
@@ -113,8 +114,11 @@ mean. Removing that output needs a root container, because the container wrote i
 - **The build is not the product working.** A green runner means the instruments agree with the tree.
   The product-form start is red on this branch — see
   [src/open_mower/launch/AGENTS.md](src/open_mower/launch/AGENTS.md).
-- **Nothing here checks the image the mower ships.** The recipe check inside the runner compares one
-  file, `docker/dev/ros2/Dockerfile`, and never `docker/Dockerfile.proxy`.
+- **Nothing here checks the image the mower ships.** The runner checks *recipes*: the dev recipe
+  against the image it runs in (step 5), and both production recipes against the tree's
+  configure-time source paths (step 6). It never builds or inspects a production image, and a
+  structural check on a recipe is not a statement that the image it writes contains the planner
+  node — that is proven by building it, which is a devops action behind the coordinator's build lock.
 - **Formatting is not gated.** `.clang-format` and `.pre-commit-config.yaml` exist in this directory,
   but no formatter is installed on this host or in the dev image. Reviewers check formatting by eye.
 

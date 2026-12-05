@@ -63,8 +63,28 @@ python3 -B tools/config_census/plain_reads.py --expect
 
 python3 -B tools/image_recipe_check.py --dockerfile docker/dev/ros2/Dockerfile --image <ref-or-id>
 # exit 0. proving line (run inside the dev image, self mode, arch x86_64):
-#    ASSERTED  every declared package is installed in the image: 14 of 14 found, 0 missing
+#    ASSERTED  every declared package is installed in the image: <n> of <n> found, 0 missing
 # exit 2 = CANNOT ASK: the recipe parsed to zero packages, or no image was named on a docker host.
+
+python3 -B tools/recipe_source_delete_check.py
+# exit 0. proving lines (the counts are the instrument's, printed in the tree you are standing in):
+# == kept packages examined: <n>
+# == configure-time requirements found: <n>
+#    src/lib/Slic3r <- slic3r_wrapper (src/lib/slic3r_wrapper/CMakeLists.txt:<line>, a relative hop into it)
+# == examined: 2 recipe(s), <n> gitlink path(s), <n> configure-time requirement(s)
+# RECIPE SOURCE DELETIONS CHECK PASSED: every deleted source path is built and installed in its own stage first, and every package that resolves one is excluded from the main build.
+# exit 1 = the answer is no, and every failure line names the recipe FILE, the LINE and the PATH:
+# FAIL R1 docker/Dockerfile.proxy:108 — deletes the source path 'src/lib/Slic3r' (/opt/open_mower_ros/src/lib/Slic3r) while no stage copies it and builds it into an install prefix the main build copies in; the packages that need it at configure time are slic3r_wrapper
+# FAIL R2 docker/Dockerfile.proxy:108 — deletes the source path 'src/lib/Slic3r' (...) while the main build still builds package 'slic3r_wrapper', which resolves that path in src/lib/slic3r_wrapper/CMakeLists.txt:43 (a relative hop into it); exclude it from the main build (--packages-ignore slic3r_wrapper) or stop deleting the path
+# FAIL R3 docker/Dockerfile:87 — the main build sees the submodule 'src/lib/Slic3r' populated and unignored; it declares the package name 'slic3r_wrapper' (src/lib/Slic3r/package.xml), which this repository also declares at 'slic3r_wrapper', so colcon dies with 'Duplicate package names not supported' before building anything — delete the tree after the layer that needs it is built, or create src/lib/Slic3r/COLCON_IGNORE at build time
+# exit 2 = CANNOT ASK: a named recipe is unreadable, or the tree declares no gitlink so the question has no subject.
+# R3 answers only where the submodule was FETCHED: in an unfetched tree the instrument prints
+# `NOT EXAMINED` for that path and counts it, because the package name the fork declares is
+# unreadable there. A green with `not examined:` lines is a green that did not look — fetch
+# `git submodule update --init src/lib/Slic3r` and re-run. Verified at `dbad7750b249` (2026-12-05):
+# red on the shipped tip recipes (R1+R2 at `Dockerfile.proxy:108`, R3 at `Dockerfile:87`), green
+# with nothing unexamined on the fixed recipes, and red again on three planted inconsistencies.
+# Transcripts: `team/epic/epic-1-ros2/artifacts/task-276/raw/`.
 ```
 
 **The counts inside these proving lines belong to the instruments, not to this page.** The census
@@ -88,11 +108,16 @@ is a different number and both are printed.
   owners and start drifting. The instruments that read the **live graph** (`ready_gate.py`,
   `expected_nodes.py`, `env_parity.py`) are not in this repository; they live in the harness area at
   `team/tools/launch/`, and their command lines are in `team/tools/README.md`, not on any page here.
-- **`image_recipe_check.py` compares exactly one recipe.** It reads the `--dockerfile` you hand it, and
-  the branch-verification runner hands it `docker/dev/ros2/Dockerfile`. **The production recipe
-  `docker/Dockerfile.proxy` is checked by nothing.** It also asserts only one direction —
-  *declared ⊆ installed* — and reports the reverse with counts, because the base image alone carries
-  hundreds of undeclared packages.
+- **`image_recipe_check.py` compares exactly one recipe, in one direction.** It reads the
+  `--dockerfile` you hand it, and the branch-verification runner hands it
+  `docker/dev/ros2/Dockerfile`. It asserts only *declared ⊆ installed* — and reports the reverse with
+  counts, because the base image alone carries hundreds of undeclared packages. **The production
+  recipes are not its subject and never can be:** `docker/Dockerfile` and `docker/Dockerfile.proxy`
+  declare no apt names at all — their dependency list is computed at build time by rosdep — so a
+  declared-versus-installed comparison of them is vacuous. What checks them is
+  `recipe_source_delete_check.py` above (runner step 6), which asks the different question a recipe
+  like that can actually answer: does it delete, or hand to colcon unignored, a source path the tree
+  needs at configure time.
 - **`check_manifests.py` proves manifests parse, not that they are correct**, and
   `package_state.py check` proves the state list matches the tree, not that the classification is
   right.
