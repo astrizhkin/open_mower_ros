@@ -126,16 +126,16 @@ generates 3D-print toolpaths, pointed at a lawn.
    are removed; intersecting holes are merged with a Clipper union and the merge loop **restarts** via
    the `CHECK_INTERSECTIONS` label and its `goto` in `planPath`; a hole that straddles the boundary
    is **subtracted from the outline** and removed from the hole list
-   (the `relation(outline_poly, holes[i]) == 0` branch in `planPath`, which calls
-   `substract(outline_poly, holes[i])`). Both boolean helpers degrade loudly rather than failing:
+   (the `relation(outline_poly,holes[i])==0` branch in `planPath`, which calls
+   `substract(outline_poly,holes[i])`). Both boolean helpers degrade loudly rather than failing:
    a union that yields more than one polygon reverts to the subject
-   (the `output.size() == 1` fallback in `merge()`), and a difference that yields several picks the largest by
+   (the `output.size()==1` fallback in `merge()`), and a difference that yields several picks the largest by
    area (the largest-|area| pick in `substract()`). This is the part of the file most likely to have been
    written against real, badly-drawn maps.
 3. **Outline loops.** `loops = perimeter_only ? 1 : outline_count`; each loop is an inward offset of the last,
    the first by `outer_offset` and the rest by `distance`; `outline_overlap_count` marks which loops count as
    inside the fill region (the `loops` / `loop_number` / `inner_loop_number` block and its
-   `offset(last, -outer_distance)` / `offset(last, -distance)` loop in `planPath`).
+   `offset(last,-outer_distance)` / `offset(last,-distance)` loop in `planPath`).
 4. **Loop nesting and traversal.** Contours and hole loops are nested by containment, area outlines traversed
    outside-in (`traverse_from_right`), obstacle outlines inside-out (`traverse_from_left`) and then point-reversed
    (the `nest loops: holes first` and `nest contour loops` blocks, the `traverse_from_right` /
@@ -162,8 +162,13 @@ generates 3D-print toolpaths, pointed at a lawn.
    of obstacle groups by distance to the previous end point (the `std::sort` on distance to `prev_point` that
    fills `ordered_obstacle_outlines` in `planPath`), then each obstacle path is **reversed** so the mower arrives
    at the obstacle's outside edge rather than starting beside it (the `std::reverse(path.path.poses…)` in the
-   `ordered_obstacle_outlines` loop). The comment above that block — *"The order for 3d printing seems to be to
-   sweep across the X and then up the Y axis, which is very inefficient for a mower"* — says why.
+   `ordered_obstacle_outlines` loop). The comment above that block says why, quoted as the two lines it is
+   written on — the second clause is the one that names the behaviour:
+
+   ```cpp
+   // The order for 3d printing seems to be to sweep across the X and then up the Y axis
+   // which is very inefficient for a mower. Order the holes by distance to the previous end-point instead.
+   ```
 
 ## The dependency: what `slic3r_wrapper` is, and what it costs
 
@@ -257,7 +262,7 @@ Item by item, in the order a reviewer can check them:
   object is initialised, then `0` before `fill_surface` is called; the second wins.
   Whether joined fill lines were intended is not
   recorded anywhere.
-- **`OutlinePoly` is an empty class** (the `class OutlinePoly { };` body in
+- **`OutlinePoly` is an empty class** (the empty `OutlinePoly` body declared in
   [`src/OutlinePoly.h`](src/OutlinePoly.h)) compiled into the binary (it is listed in the
   `add_executable(coverage_planner_node …)` source list in [`CMakeLists.txt`](CMakeLists.txt)) — residue, not structure.
 - **The dev tool is the only other caller.** `mower_utils`' `planner_test`
