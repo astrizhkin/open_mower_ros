@@ -175,11 +175,17 @@ ENV DEBIAN_FRONTEND=noninteractive
 #   invisible to it no matter what the image holds. The instrument that does read the manifest
 #   (`dep_crosscheck`) never looks at the image. The two instruments never meet, and that seam is
 #   where this package sat.
-#   Size, measured before building: `apt-get install -s` of this one name in image
-#   fafec8ff5400 = 49 Inst lines, 49 new, 0 already installed — 21 `ros-jazzy-*` plus 28 Ubuntu
-#   support libs (the ruby stack the gz/sdformat vendors pull, liburdfdom-headers-dev, unzip, zip,
-#   fonts-lato). `--print-uris` in simulate mode returns 0 URIs on this apt, so no download size
-#   was measured; the size claim for this image is its own before/after.
+#   Size, measured before building and CORRECTED after review: `apt-get install -s` run the way this
+#   recipe installs — with `--no-install-recommends` — = 42 Inst lines, 42 new, 0 already installed:
+#   21 `ros-jazzy-*` plus 21 Ubuntu support libs (the ruby stack the gz/sdformat vendors pull,
+#   libcap-dev, libelf-dev, libdw-dev, libexpected-dev, liburdfdom-headers-dev). Installed-Size over
+#   those 42 = 64 901 KB (63 MiB), and the built image grew 2 332 476 390 -> 2 396 147 806 B =
+#   63 671 416 B (60.7 MiB) — the two agree. The figure first written here was 49 packages /
+#   107 195 KB (104 MiB): that was the bare `apt-get install -s` form, which counts 7 recommends this
+#   recipe never installs (fonts-lato, libgpm2, python-babel-localedata, python3-babel, python3-tz,
+#   unzip, zip) — a ~65 % overstatement of the footprint this line adds. **Size a simulation with the
+#   same flags the recipe uses.** `--print-uris` in simulate mode returns 0 URIs on this apt, so no
+#   download size was measured.
 #
 # Size, measured before building: `apt-get install -s` of these 12 names in the previous image
 # = 389 Inst lines, 380 new + 9 already installed.
