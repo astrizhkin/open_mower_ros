@@ -11,7 +11,17 @@
 # package bug.
 #
 # The rule, stated where the number is:
-#   examine  = every package.xml in the tree (any depth, any directory)
+#   examine  = every package.xml in the tree (any depth, any directory) EXCEPT under a gitlink
+#   skip     = a path whose entry in the git index is mode 160000 — a gitlink, i.e. a submodule
+#              commit pointer — is not a package directory of this repository, populated or not.
+#              Its contents belong to another repository and exist only where someone ran
+#              `git submodule update --init`, so counting manifests under one makes the examined
+#              count a property of the worktree rather than of the branch: measured at ros2_dev,
+#              30 examined with src/lib/Slic3r empty and 31 with it populated, and the fork's own
+#              manifest carries the same <name> as src/lib/slic3r_wrapper. The same rule is
+#              implemented in tools/gitlinks.py for the Python instruments; the two
+#              implementations are held together by the counts, which the runner prints side by
+#              side (step 1 examined vs step 2 examined).
 #   exclude  = a manifest whose build system is catkin: either <build_type>catkin</build_type>, or no
 #              <build_type> at all with <buildtool_depend>catkin</buildtool_depend> (the common ROS 1
 #              spelling - most of this tree is written that way, so keying only on <build_type> would
@@ -19,6 +29,10 @@
 #   keep     = anything else (ament_cmake, ament_python, ...)
 # A manifest with NO build system at all is reported, not silently excluded: that is a tree we did not
 # expect, and the honest response is to stop and look.
+#
+# Because gitlink paths are skipped, --apply can never write a COLCON_IGNORE inside a submodule.
+# That is deliberate - a marker there is not versionable from this repository - but it means a
+# populated tree that needs one gets it from the invocation that builds it, not from this script.
 #
 # Usage:  docker/gen-colcon-ignore.sh [--apply|--print-kept]
 #         no flag      -> report only (what was examined, what would be marked)
@@ -36,10 +50,32 @@ case "${1:-}" in
   *) echo "unknown flag: $1" >&2; exit 2 ;;
 esac
 
+# --- the gitlink set: the index is the authority, .gitmodules is the fallback --------------
+# Inside a container a linked worktree's .git entry is a pointer file to a host path that does
+# not exist there, so `git ls-files` dies with "fatal: not a git repository" (rc 128) and the
+# index cannot be read. The fallback is the committed .gitmodules path list: it is part of the
+# tree, identical in every worktree state, and it is a declaration of submodule paths - never a
+# test of whether files happen to exist. Which source answered is printed with the counts.
+GITLINKS=()
+if index=$(git ls-files -s 2>/dev/null); then
+  while IFS= read -r g; do [ -n "$g" ] && GITLINKS+=("$g"); done \
+    < <(printf '%s\n' "$index" | awk -F'\t' '$1 ~ /^160000 /{print $2}')
+  GITLINK_SOURCE="git index (mode 160000)"
+elif [ -f .gitmodules ]; then
+  while IFS= read -r g; do [ -n "$g" ] && GITLINKS+=("$g"); done \
+    < <(sed -n 's/^[[:space:]]*path[[:space:]]*=[[:space:]]*//p' .gitmodules | tr -d '[:space:]')
+  GITLINK_SOURCE=".gitmodules (the git index is not readable from here)"
+else
+  GITLINK_SOURCE="nothing - no readable git index and no .gitmodules in this tree"
+fi
+
 examined=0; excluded=0; kept=0; unknown=0
 : > /tmp/colcon_ignore_excluded.txt
 : > /tmp/colcon_ignore_kept.txt
 : > /tmp/colcon_ignore_unknown.txt
+
+PRUNE=()
+for g in "${GITLINKS[@]}"; do PRUNE+=(-not -path "./$g/*"); done
 
 # -print0 loop: package paths with spaces would otherwise split.
 while IFS= read -r -d '' manifest; do
@@ -60,7 +96,8 @@ while IFS= read -r -d '' manifest; do
              [ "$APPLY" = 1 ] && [ -f "$dir/COLCON_IGNORE" ] && rm -f "$dir/COLCON_IGNORE" ;;
     *)       unknown=$((unknown+1));   printf '%-58s %s\n' "${dir#./}" "$cls" >> /tmp/colcon_ignore_unknown.txt ;;
   esac
-done < <(find . -name package.xml -not -path './build/*' -not -path './install/*' -not -path './log/*' -print0)
+done < <(find . -name package.xml -not -path './build/*' -not -path './install/*' -not -path './log/*' \
+         ${PRUNE[@]+"${PRUNE[@]}"} -print0)
 
 if [ "$PRINT_KEPT" = 1 ]; then
   awk '{print $1}' /tmp/colcon_ignore_kept.txt
@@ -68,6 +105,9 @@ if [ "$PRINT_KEPT" = 1 ]; then
 fi
 
 echo "== examined: $examined package.xml files under $(pwd) (find, all depths; build/install/log skipped) =="
+gitlink_list=""
+for g in "${GITLINKS[@]}"; do gitlink_list="$gitlink_list $g"; done
+echo "== gitlinks skipped (not packages of this repository; source: $GITLINK_SOURCE): ${#GITLINKS[@]}$gitlink_list =="
 echo "== excluded (catkin -> COLCON_IGNORE): $excluded"
 echo "== kept (ament -> built by colcon):    $kept"
 echo "== UNKNOWN build system, NOT marked:   $unknown"

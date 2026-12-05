@@ -8,16 +8,23 @@ This exists because mower_simulation failed a 36-minute colcon run on an XML com
 containing a double hyphen -- `--packages-select` inside <!-- --> is not legal XML, and
 colcon only finds out when ament_package_xml runs, which is after every dependency has
 already been compiled.
+
+A gitlink path is not a package directory of this repository, populated or not, so nothing
+under one is parsed or counted — see tools/gitlinks.py for the rule and why it reads the index.
 """
 import os
 import sys
 import xml.dom.minidom
 
+import gitlinks
+
 root = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+gitlink_paths, gitlink_source = gitlinks.gitlinks(root)
 bad = 0
 examined = 0
 for dirpath, dirnames, filenames in os.walk(root):
     dirnames[:] = [d for d in dirnames if d not in (".git", "build", "install", "log")]
+    dirnames[:] = gitlinks.prune(dirnames, dirpath, root, gitlink_paths)
     if "package.xml" not in filenames:
         continue
     p = os.path.join(dirpath, "package.xml")
@@ -28,6 +35,7 @@ for dirpath, dirnames, filenames in os.walk(root):
         bad += 1
         print("MANIFEST INVALID  %s\n    %s" % (p, exc))
 print("manifests examined: %d, invalid: %d" % (examined, bad))
+print(gitlinks.line(gitlink_paths, gitlink_source))
 if examined == 0:
     # Third time this week a tool passed having looked at nothing. A check that examined
     # zero files has not checked anything, and it must not be able to report success.
