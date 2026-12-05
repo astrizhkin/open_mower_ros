@@ -13,28 +13,41 @@
 # (--evaluate), so it cannot name a node no variant starts and cannot miss a node
 # one does. The old text-scan generator is gone for exactly that reason.
 # Variants evaluated: hardware (OM_HW_SIMULATION=False), simulation (OM_HW_SIMULATION=True)
-#   Every other hard-required OM_* name was filled by the generator from
-#   team/tools/launch/OM_ENV_NAMES.txt; a node behind a guard whose value the generator did not
-#   choose is absent from every list — that is the environment, not the tree.
+# Environment this list describes: hard-required names came from --env-file striga.env (37),
+#   --env/--variant (0), the inherited process environment (0), and this generator's
+#   synthetic defaults (7). Per-name sources are printed on stderr.
+#   A list whose required names are mostly synthetic describes a graph the deployment does
+#   not start: re-run it with --env-file <the shipped env> to describe the mower.
+#   A node behind a guard whose value nobody supplied is absent from every list — that
+#   is the environment, not the tree.
+# Processes this graph starts that are NOT nodes, and therefore have no row here:
+#   rosbag_record_diag  <- ExecuteProcess started by _record.launch.py
+# Not counted as nodes on purpose: the readiness gate (team/tools/launch/ready_gate.py)
+# matches live ROS node names, and no node answers to these names — `ros2 bag record`
+# is a CLI process. A row for it would be a gate expectation the graph can never meet.
 # name<TAB>package(s)<TAB>executable(s)<TAB>namespace(s)<TAB>publishes(read from code)<TAB>param-sources<TAB>variants
 # Columns are joined with | where the variants disagree. `variants` names which
 # graphs start the node. One row per name — never two rows for one name.
 mower_comms	mower_comms|mower_simulation	mower_comms|mower_comms_sim		/mower/measured_vel	2	hardware+simulation
 antislip	mower_comms	antislip			0	hardware
 uss_slowdown_costmap	mower_comms	uss_slowdown_costmap			1	hardware
-ntrip_client_node	ntrip_client	ntrip_ros.py	ntrip_client		1	hardware
+odrive_driver	odrive_ros_control	odrive_ros_control_node			2	hardware
+controller_spawner	controller_manager	spawner			0	hardware
 xbot_driver_gps	xbot_driver_gps	driver_gps_node		/xbot_driver_gps/xb_pose	2	hardware
+xbot_radio	xbot_driver_gps	radio_node			2	hardware
+radio_bridge	e3_lib	radio_bridge_node			0	hardware
 rob_st_pub	robot_state_publisher	robot_state_publisher			1	hardware+simulation
 controller_server	nav2_controller	controller_server		/nav_vel	4	hardware+simulation
 planner_server	nav2_planner	planner_server		/plan	2	hardware+simulation
 uss_costmap	nav2_costmap_2d	nav2_costmap_2d			1	hardware+simulation
-xbot_positioning	xbot_positioning	xbot_positioning		/xbot_positioning/xb_pose	1	hardware+simulation
+xbot_positioning	xbot_positioning	xbot_positioning		/xbot_positioning/xb_pose	2	hardware+simulation
 joy	joy	joy_node			1	hardware+simulation
-joy_teleop	teleop_twist_joy	teleop_node			1	hardware+simulation
+joy_teleop	joy_teleop	joy_teleop.py			1	hardware+simulation
 map_service	mower_map	mower_map_service		/map_service/map	1	hardware+simulation
 mower_logic	mower_logic	mower_logic		/mower_logic/current_state	1	hardware+simulation
 slic3r_coverage_planner	slic3r_coverage_planner	slic3r_coverage_planner			0	hardware+simulation
 twist_mux	twist_mux	twist_mux			1	hardware+simulation
 xbot_monitoring	xbot_monitoring	xbot_monitoring		/xbot_monitoring/robot_state	1	hardware+simulation
+heatmap_generator	xbot_monitoring	heatmap_generator			1	hardware+simulation
 xbot_remote	xbot_remote	xbot_remote		/joy_vel	0	hardware+simulation
 monitoring	mower_logic	monitoring			0	hardware+simulation
