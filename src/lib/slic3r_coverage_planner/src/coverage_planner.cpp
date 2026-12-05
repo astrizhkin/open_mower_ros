@@ -1,8 +1,15 @@
 //
 // Created by Clemens Elflein on 27.08.21.
 //
+// ROS 2 (rclcpp) port, task-269. The geometry is untouched: every Slic3r call, every
+// offset, every resampling step and every ordering decision is the ROS 1 code. The
+// deviations are marked PORT-A … PORT-H and listed in README.md; each one is forced by
+// ROS 2 (a type, a header, or an API that does not exist), not chosen.
+//
 
-#include "ros/ros.h"
+// PORT-A: ros/ros.h -> rclcpp. The node keeps the ROS 1 execution model: one single-threaded
+// executor, one service callback, so a second caller still waits for the first plan.
+#include "rclcpp/rclcpp.hpp"
 
 #include <boost/range/adaptor/reversed.hpp>
 
@@ -12,32 +19,47 @@
 #include "Fill/FillConcentric.hpp"
 
 
-#include "slic3r_coverage_planner/PlanPath.h"
-#include "visualization_msgs/MarkerArray.h"
+// PORT-B: rosidl generates the interfaces under ::srv and ::msg namespaces. The package,
+// service, message and field names are unchanged from the ROS 1 manifest.
+#include "slic3r_coverage_planner/srv/plan_path.hpp"
+#include "slic3r_coverage_planner/msg/path.hpp"
+#include "visualization_msgs/msg/marker_array.hpp"
 #include "Surface.hpp"
 #include <tf2/LinearMath/Quaternion.h>
 #include <Fill/FillPlanePath.hpp>
 #include <PerimeterGenerator.hpp>
 
-#include "tf2_geometry_msgs/tf2_geometry_msgs.h"
+// PORT-G: header renamed .h -> .hpp in the released tf2_geometry_msgs.
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "ClipperUtils.hpp"
 #include "ExtrusionEntityCollection.hpp"
 
 #define DEBUG_AREA
 
 bool visualize_plan;
-ros::Publisher marker_array_publisher;
+rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr marker_array_publisher;
+
+// The handler is a plain function in the ROS 1 file and stays one; it needs the node for
+// its clock (PORT-F), so the node is held here exactly as the publisher was.
+rclcpp::Node::SharedPtr planner_node;
+
+static rclcpp::Logger planner_logger()
+{
+    return rclcpp::get_logger("coverage_planner");
+}
+
+using PlanPathSrv = slic3r_coverage_planner::srv::PlanPath;
 
 
 void
-createMarkers(const slic3r_coverage_planner::PlanPathRequest &planning_request,
-              const slic3r_coverage_planner::PlanPathResponse &planning_result,
-              visualization_msgs::MarkerArray &markerArray) {
+createMarkers(const PlanPathSrv::Request &planning_request,
+              const PlanPathSrv::Response &planning_result,
+              visualization_msgs::msg::MarkerArray &markerArray) {
 
-    std::vector<std_msgs::ColorRGBA> colors;
+    std::vector<std_msgs::msg::ColorRGBA> colors;
 
     {
-        std_msgs::ColorRGBA color;
+        std_msgs::msg::ColorRGBA color;
         color.r = 1.0;
         color.g = 0.0;
         color.b = 0.0;
@@ -45,7 +67,7 @@ createMarkers(const slic3r_coverage_planner::PlanPathRequest &planning_request,
         colors.push_back(color);
     }
     {
-        std_msgs::ColorRGBA color;
+        std_msgs::msg::ColorRGBA color;
         color.r = 0.0;
         color.g = 1.0;
         color.b = 0.0;
@@ -53,7 +75,7 @@ createMarkers(const slic3r_coverage_planner::PlanPathRequest &planning_request,
         colors.push_back(color);
     }
     {
-        std_msgs::ColorRGBA color;
+        std_msgs::msg::ColorRGBA color;
         color.r = 0.0;
         color.g = 0.0;
         color.b = 1.0;
@@ -61,7 +83,7 @@ createMarkers(const slic3r_coverage_planner::PlanPathRequest &planning_request,
         colors.push_back(color);
     }
     {
-        std_msgs::ColorRGBA color;
+        std_msgs::msg::ColorRGBA color;
         color.r = 1.0;
         color.g = 1.0;
         color.b = 0.0;
@@ -69,7 +91,7 @@ createMarkers(const slic3r_coverage_planner::PlanPathRequest &planning_request,
         colors.push_back(color);
     }
     {
-        std_msgs::ColorRGBA color;
+        std_msgs::msg::ColorRGBA color;
         color.r = 1.0;
         color.g = 0.0;
         color.b = 1.0;
@@ -77,7 +99,7 @@ createMarkers(const slic3r_coverage_planner::PlanPathRequest &planning_request,
         colors.push_back(color);
     }
     {
-        std_msgs::ColorRGBA color;
+        std_msgs::msg::ColorRGBA color;
         color.r = 0.0;
         color.g = 1.0;
         color.b = 1.0;
@@ -85,7 +107,7 @@ createMarkers(const slic3r_coverage_planner::PlanPathRequest &planning_request,
         colors.push_back(color);
     }
     {
-        std_msgs::ColorRGBA color;
+        std_msgs::msg::ColorRGBA color;
         color.r = 1.0;
         color.g = 1.0;
         color.b = 1.0;
@@ -98,14 +120,14 @@ createMarkers(const slic3r_coverage_planner::PlanPathRequest &planning_request,
         // Walk through the paths we send to the navigation stack
         auto &path = planning_request.outline.points;
         // Each group gets a single line strip as marker
-        visualization_msgs::Marker marker;
+        visualization_msgs::msg::Marker marker;
 
         marker.header.frame_id = "map";
         marker.ns = "mower_map_service_lines";
         marker.id = static_cast<int>(markerArray.markers.size());
         marker.frame_locked = true;
-        marker.action = visualization_msgs::Marker::ADD;
-        marker.type = visualization_msgs::Marker::SPHERE_LIST;
+        marker.action = visualization_msgs::msg::Marker::ADD;
+        marker.type = visualization_msgs::msg::Marker::SPHERE_LIST;
         marker.color = colors[0];
         marker.pose.orientation.w = 1;
         marker.scale.x = marker.scale.y = marker.scale.z = 0.02;
@@ -113,7 +135,7 @@ createMarkers(const slic3r_coverage_planner::PlanPathRequest &planning_request,
         // Add the points to the line strip
         for (auto &point: path) {
 
-            geometry_msgs::Point vpt;
+            geometry_msgs::msg::Point vpt;
             vpt.x = point.x;
             vpt.y = point.y;
             marker.points.push_back(vpt);
@@ -122,14 +144,14 @@ createMarkers(const slic3r_coverage_planner::PlanPathRequest &planning_request,
 
         // Create markers for start and end
         if (!path.empty()) {
-            visualization_msgs::Marker marker{};
+            visualization_msgs::msg::Marker marker{};
 
             marker.header.frame_id = "map";
             marker.ns = "mower_map_service_lines";
             marker.id = static_cast<int>(markerArray.markers.size());
             marker.frame_locked = true;
-            marker.action = visualization_msgs::Marker::ADD;
-            marker.type = visualization_msgs::Marker::SPHERE;
+            marker.action = visualization_msgs::msg::Marker::ADD;
+            marker.type = visualization_msgs::msg::Marker::SPHERE;
             marker.color = colors[0];
             marker.pose.position.x = path.front().x;
             marker.pose.position.y = path.front().y;
@@ -146,14 +168,14 @@ createMarkers(const slic3r_coverage_planner::PlanPathRequest &planning_request,
     // Walk through the paths we send to the navigation stack
     for (auto &path: planning_result.paths) {
         // Each group gets a single line strip as marker
-        visualization_msgs::Marker marker;
+        visualization_msgs::msg::Marker marker;
 
         marker.header.frame_id = "map";
         marker.ns = "mower_map_service_lines";
         marker.id = static_cast<int>(markerArray.markers.size());
         marker.frame_locked = true;
-        marker.action = visualization_msgs::Marker::ADD;
-        marker.type = visualization_msgs::Marker::LINE_STRIP;
+        marker.action = visualization_msgs::msg::Marker::ADD;
+        marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
         marker.color = colors[cidx];
         marker.pose.orientation.w = 1;
         marker.scale.x = marker.scale.y = marker.scale.z = 0.02;
@@ -161,7 +183,7 @@ createMarkers(const slic3r_coverage_planner::PlanPathRequest &planning_request,
         // Add the points to the line strip
         for (auto &point: path.path.poses) {
 
-            geometry_msgs::Point vpt;
+            geometry_msgs::msg::Point vpt;
             vpt.x = point.pose.position.x;
             vpt.y = point.pose.position.y;
             marker.points.push_back(vpt);
@@ -170,14 +192,14 @@ createMarkers(const slic3r_coverage_planner::PlanPathRequest &planning_request,
 
         // Create markers for start
         if (!path.path.poses.empty()) {
-            visualization_msgs::Marker marker;
+            visualization_msgs::msg::Marker marker;
 
             marker.header.frame_id = "map";
             marker.ns = "mower_map_service_lines";
             marker.id = static_cast<int>(markerArray.markers.size());
             marker.frame_locked = true;
-            marker.action = visualization_msgs::Marker::ADD;
-            marker.type = visualization_msgs::Marker::ARROW;
+            marker.action = visualization_msgs::msg::Marker::ADD;
+            marker.type = visualization_msgs::msg::Marker::ARROW;
             marker.color = colors[cidx];
             marker.pose = path.path.poses.front().pose;
             marker.scale.x = 0.2;
@@ -212,8 +234,8 @@ void traverse_from_right(std::vector<PerimeterGeneratorLoop> &contours, std::vec
     }
 }
 
-slic3r_coverage_planner::Path determinePathForOutline(std_msgs::Header &header, Slic3r::Polygon &outline_poly, Slic3r::Polygons &group, bool isObstacle, Point *areaLastPoint, bool silent) {
-    slic3r_coverage_planner::Path path;
+slic3r_coverage_planner::msg::Path determinePathForOutline(std_msgs::msg::Header &header, Slic3r::Polygon &outline_poly, Slic3r::Polygons &group, bool isObstacle, Point *areaLastPoint, bool silent) {
+    slic3r_coverage_planner::msg::Path path;
     path.is_outline = true;
     path.path.header = header;
 
@@ -222,10 +244,10 @@ slic3r_coverage_planner::Path determinePathForOutline(std_msgs::Header &header, 
     for (int i = 0; i < group.size(); i++) {
         auto points = group[i].equally_spaced_points(scale_(0.1));
         if (points.size() < 2) {
-            if (!silent) ROS_INFO("[coverage_planner] Skipping single dot");
+            if (!silent) RCLCPP_INFO(planner_logger(), "[coverage_planner] Skipping single dot");
             continue;
         }
-        if (!silent) ROS_INFO_STREAM("[coverage_planner] Got " << points.size() << " points");
+        if (!silent) RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] Got " << points.size() << " points");
 
         if (!is_first_point) {
             // Find a good transition point between the loops.
@@ -288,7 +310,7 @@ slic3r_coverage_planner::Path determinePathForOutline(std_msgs::Header &header, 
             tf2::Quaternion q;
             q.setRPY(0.0, 0.0, orientation);
 
-            geometry_msgs::PoseStamped pose;
+            geometry_msgs::msg::PoseStamped pose;
             pose.header = header;
             pose.pose.orientation = tf2::toMsg(q);
             pose.pose.position.x = unscale(lastPoint.x);
@@ -305,7 +327,7 @@ slic3r_coverage_planner::Path determinePathForOutline(std_msgs::Header &header, 
     }
 
     // finally, we add the final pose for "lastPoint" with the same orientation as the last pose
-    geometry_msgs::PoseStamped pose;
+    geometry_msgs::msg::PoseStamped pose;
     pose.header = header;
     pose.pose.orientation = path.path.poses.back().pose.orientation;
     pose.pose.position.x = unscale(lastPoint.x);
@@ -351,7 +373,7 @@ Polygon merge(Polygon &subject, Polygon &clip){
     if(output.size()==1){
         return output[0];
     } else {
-        ROS_WARN_STREAM("[coverage_planner] Unable to merge (out polygons count "<< (int)(output.size()) <<"), reverted to subject");
+        RCLCPP_WARN_STREAM(planner_logger(), "[coverage_planner] Unable to merge (out polygons count "<< (int)(output.size()) <<"), reverted to subject");
         return subject;
     }
 }
@@ -366,13 +388,13 @@ Polygon substract(Polygon &subject, Polygon &clip){
 
     Slic3r::Polygons output = Slic3r::_clipper(ClipperLib::ClipType::ctDifference,subjectPolygons,clipPolygons,false);
     if(output.empty()){
-        ROS_WARN_STREAM("[coverage_planner] Unable to substract (no output polygons), reverted to subject");
+        RCLCPP_WARN(planner_logger(), "[coverage_planner] Unable to substract (no output polygons), reverted to subject");
         return subject;
     }else{
         if(output.size()==1) {
             return output[0];
         } else {
-            ROS_WARN_STREAM("[coverage_planner] Problematic substract (output polygons count "<< (int)(output.size()) <<"), selecting buggest one ...");
+            RCLCPP_WARN_STREAM(planner_logger(), "[coverage_planner] Problematic substract (output polygons count "<< (int)(output.size()) <<"), selecting buggest one ...");
             double biggestArea = 0;
             int biggestIndex = -1;
             for (int i=0; i < output.size(); i++) {
@@ -383,10 +405,10 @@ Polygon substract(Polygon &subject, Polygon &clip){
                 }
             }
             if (biggestIndex != -1)  {
-                ROS_WARN_STREAM("[coverage_planner] ... at index "<<biggestIndex<<". Max area "<<unscale(unscale(biggestArea))<<" m2");
+                RCLCPP_WARN_STREAM(planner_logger(), "[coverage_planner] ... at index "<<biggestIndex<<". Max area "<<unscale(unscale(biggestArea))<<" m2");
                 return output[biggestIndex];
             } else {
-                ROS_WARN_STREAM("[coverage_planner] ... reverting to subject. Max area "<<unscale(unscale(biggestArea))<<" m2");
+                RCLCPP_WARN_STREAM(planner_logger(), "[coverage_planner] ... reverting to subject. Max area "<<unscale(unscale(biggestArea))<<" m2");
                 return subject;
             }
         }
@@ -397,15 +419,16 @@ void printArea(std::string msg, Polygon &p) {
     double area = p.area();
     area = unscale(area);
     area = unscale(area);
-    ROS_INFO_STREAM("[coverage_planner]       "<<msg<< " area = " << area<<" m2");
+    RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner]       "<<msg<< " area = " << area<<" m2");
 }
 
-bool planPath(slic3r_coverage_planner::PlanPathRequest &req, slic3r_coverage_planner::PlanPathResponse &res) {
-    if (!req.silent) ROS_INFO_STREAM("[coverage_planner] Got plan path request");
-    ros::Time t1 = ros::Time::now();
+bool planPath(const PlanPathSrv::Request::SharedPtr req, PlanPathSrv::Response::SharedPtr res) {
+    if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] Got plan path request");
+    // PORT-F: ros::Time::now() -> the node clock, which honours use_sim_time the same way.
+    rclcpp::Time t1 = planner_node->get_clock()->now();
 
     Polygon outline_poly;
-    for (auto &pt: req.outline.points) {
+    for (auto &pt: req->outline.points) {
         outline_poly.points.push_back(Point(scale_(pt.x), scale_(pt.y)));
     }
 
@@ -418,25 +441,25 @@ bool planPath(slic3r_coverage_planner::PlanPathRequest &req, slic3r_coverage_pla
 
     std::vector<Polygon> holes;
 
-    if (!req.silent) ROS_INFO_STREAM("[coverage_planner] total holes count "<<req.holes.size());
+    if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] total holes count "<<req->holes.size());
 
     //convert hols to scaled slic3r instances, remove outliers
-    for (auto &hole: req.holes) {
+    for (auto &hole: req->holes) {
         Polygon hole_poly;
         for (auto &pt: hole.points) {
             Point scaled_pt(scale_(pt.x), scale_(pt.y));
             hole_poly.points.push_back(scaled_pt);
         }
         if (relation(outline_poly,hole_poly)==-1) {
-            if (!req.silent) ROS_INFO_STREAM("[coverage_planner] hole outside outline, remove");
+            if (!req->silent) RCLCPP_INFO(planner_logger(), "[coverage_planner] hole outside outline, remove");
         } else {
-            if (!req.silent) ROS_INFO_STREAM("[coverage_planner] hole inside or intersects outline, proceed");
+            if (!req->silent) RCLCPP_INFO(planner_logger(), "[coverage_planner] hole inside or intersects outline, proceed");
             hole_poly.make_clockwise();
             holes.push_back(hole_poly);
         } 
     }
 
-    if (!req.silent) ROS_INFO_STREAM("[coverage_planner] total inlier holes count "<<holes.size());
+    if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] total inlier holes count "<<holes.size());
 
     //merge intersected holes, remove holes in holes
     CHECK_INTERSECTIONS:;
@@ -445,9 +468,9 @@ bool planPath(slic3r_coverage_planner::PlanPathRequest &req, slic3r_coverage_pla
         for(int j=(i-1);j>=0;j--) {
             int rel = relation(holes[j],holes[i]);
             if(rel == 1) {
-                if (!req.silent) ROS_INFO_STREAM("[coverage_planner] removing small hole "<< (int)i<<" from bigger hole "<<(int)j);
+                if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] removing small hole "<< (int)i<<" from bigger hole "<<(int)j);
                 #ifdef DEBUG_AREA
-                    if (!req.silent) {
+                    if (!req->silent) {
                         printArea("small",holes[i]);
                         printArea("bigger",holes[j]);
                     }
@@ -455,10 +478,10 @@ bool planPath(slic3r_coverage_planner::PlanPathRequest &req, slic3r_coverage_pla
                 holes.erase(holes.begin()+i);
                 break;
             }else if(rel==0){
-                if (!req.silent) ROS_INFO_STREAM("[coverage_planner] merging hole "<<(int)j<<" with "<<(int)i);
+                if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] merging hole "<<(int)j<<" with "<<(int)i);
                 Polygon merged = merge(holes[j],holes[i]);
                 #ifdef DEBUG_AREA
-                    if (!req.silent) {
+                    if (!req->silent) {
                         printArea("1",holes[i]);
                         printArea("2",holes[j]);
                         printArea("result",merged);
@@ -473,18 +496,18 @@ bool planPath(slic3r_coverage_planner::PlanPathRequest &req, slic3r_coverage_pla
         }
     }
 
-    if (!req.silent) ROS_INFO_STREAM("[coverage_planner] total clean inlier holes count "<<holes.size());
+    if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] total clean inlier holes count "<<holes.size());
 
     //substract from outline intersected holes
     for(int i = (holes.size() - 1);i>=0;i--) {
         if(relation(outline_poly,holes[i])==0){
-            if (!req.silent) ROS_INFO_STREAM("[coverage_planner] substracting from outline hole "<<(int)i);
+            if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] substracting from outline hole "<<(int)i);
             #ifdef DEBUG_AREA
-                if (!req.silent) printArea("ouline before ",outline_poly);
+                if (!req->silent) printArea("ouline before ",outline_poly);
             #endif
             outline_poly = substract(outline_poly,holes[i]);
             #ifdef DEBUG_AREA
-                if (!req.silent) {
+                if (!req->silent) {
                     printArea("hole",holes[i]);
                     printArea("outline after",outline_poly);
                 }
@@ -493,7 +516,7 @@ bool planPath(slic3r_coverage_planner::PlanPathRequest &req, slic3r_coverage_pla
         }
     }
 
-    if (!req.silent) ROS_INFO_STREAM("[coverage_planner] total true holes count "<<holes.size());
+    if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] total true holes count "<<holes.size());
 
     // This ExPolygon contains our input area with holes.
     Slic3r::ExPolygon expoly(outline_poly);
@@ -507,17 +530,16 @@ bool planPath(slic3r_coverage_planner::PlanPathRequest &req, slic3r_coverage_pla
     std::vector<Polygons> obstacle_outlines;
 
 
-    coord_t distance = scale_(req.distance);
-    coord_t outer_distance = scale_(req.outer_offset);
+    coord_t distance = scale_(req->distance);
+    coord_t outer_distance = scale_(req->outer_offset);
 
     // detect how many perimeters must be generated for this island
-    int loops = req.perimeter_only ? 1 : req.outline_count;
+    int loops = req->perimeter_only ? 1 : req->outline_count;
 
-    if (!req.silent) ROS_INFO_STREAM("[coverage_planner] generating " << loops << " outlines");
+    if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] generating " << loops << " outlines");
 
     const int loop_number = loops - 1;  // 0-indexed loops
-    const int inner_loop_number = loop_number - req.outline_overlap_count;
-
+    const int inner_loop_number = loop_number - req->outline_overlap_count;
 
     Polygons gaps;
 
@@ -556,12 +578,12 @@ bool planPath(slic3r_coverage_planner::PlanPathRequest &req, slic3r_coverage_pla
             }
         }
 
-        if (!req.silent) {
+        if (!req->silent) {
             for (int i = 0;i<contours.size();i++){
-                ROS_INFO_STREAM("[coverage_planner] countour " << i << " has " << (int)(contours.at(i).size()) << " loops");
+                RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] countour " << i << " has " << (int)(contours.at(i).size()) << " loops");
             }
             for (int i = 0;i<holes.size();i++){
-                ROS_INFO_STREAM("[coverage_planner] holes " << i << " has " << (int)(holes.at(i).size()) << " loops");
+                RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] holes " << i << " has " << (int)(holes.at(i).size()) << " loops");
             }
         }
 
@@ -633,49 +655,53 @@ bool planPath(slic3r_coverage_planner::PlanPathRequest &req, slic3r_coverage_pla
 
     
     // skip fill if perimeter only
-    if(!req.perimeter_only) {
+    if(!req->perimeter_only) {
         // Go through the innermost poly and create the fill path using a Fill object
         for (auto &poly: expp) {
             Slic3r::Surface surface(Slic3r::SurfaceType::stBottom, poly);
 
 
             Slic3r::Fill *fill;
-            if (req.fill_type == slic3r_coverage_planner::PlanPathRequest::FILL_LINEAR) {
+            if (req->fill_type == PlanPathSrv::Request::FILL_LINEAR) {
                 fill = new Slic3r::FillRectilinear();
             } else {
                 fill = new Slic3r::FillConcentric();
             }
             fill->link_max_length = scale_(1.0);
-            fill->angle = req.angle;
+            fill->angle = req->angle;
             fill->z = scale_(1.0);
             fill->endpoints_overlap = 0;
             fill->density = 1.0;
             fill->dont_connect = false;
             fill->dont_adjust = false;
-            fill->min_spacing = req.distance;
+            fill->min_spacing = req->distance;
             fill->complete = false;
             fill->link_max_length = 0;
 
-            if (!req.silent) ROS_INFO_STREAM("[coverage_planner] Starting Fill. Poly size:" << surface.expolygon.contour.points.size());
+            if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] Starting Fill. Poly size:" << surface.expolygon.contour.points.size());
 
             Slic3r::Polylines lines = fill->fill_surface(surface);
             append_to(fill_lines, lines);
             delete fill;
             fill = nullptr;
 
-            if (!req.silent) {
-                ROS_INFO_STREAM("[coverage_planner] Fill Complete. Polyline count: " << lines.size());
+            if (!req->silent) {
+                RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] Fill Complete. Polyline count: " << lines.size());
                 for (int i = 0; i < lines.size(); i++) {
-                    ROS_INFO_STREAM("[coverage_planner] Polyline " << i << " has point count: " << lines[i].points.size());
+                    RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] Polyline " << i << " has point count: " << lines[i].points.size());
                 }
             }
         }
     }
 
-    std_msgs::Header header;
-    header.stamp = ros::Time::now();
+    std_msgs::msg::Header header;
+    header.stamp = planner_node->get_clock()->now();
     header.frame_id = "map";
-    header.seq = 0;
+    // PORT-C: std_msgs/msg/Header has no `seq` field in ROS 2. The ROS 1 line
+    // `header.seq = 0;` is deleted, not replaced — there is nothing to set. The caller's
+    // checkpoint digest is taken over the Pose bytes of the returned paths, not over the
+    // header, so this does not move that digest (read from the planner README; the caller
+    // itself is not ported on this branch).
 
     /**
      * Some postprocessing is done here. Until now we just have polygons (just points), but the ROS
@@ -687,9 +713,9 @@ bool planPath(slic3r_coverage_planner::PlanPathRequest &req, slic3r_coverage_pla
 
     Point areaLastPoint;
     for (auto &group: area_outlines) {
-        auto path = determinePathForOutline(header, outline_poly, group, false, &areaLastPoint, req.silent);
+        auto path = determinePathForOutline(header, outline_poly, group, false, &areaLastPoint, req->silent);
         if (!path.path.poses.empty()) {
-            res.paths.push_back(path);
+            res->paths.push_back(path);
         }
     }
 
@@ -731,16 +757,16 @@ bool planPath(slic3r_coverage_planner::PlanPathRequest &req, slic3r_coverage_pla
     // In order to make the mower approach the obstacle, we will reverse the path later.
     for (auto &group: ordered_obstacle_outlines) {
         // Reverse here to make the mower approach the obstacle instead of starting close to the obstacle
-        auto path = determinePathForOutline(header, outline_poly, group, true, nullptr, req.silent);
+        auto path = determinePathForOutline(header, outline_poly, group, true, nullptr, req->silent);
         if (!path.path.poses.empty()) {
             std::reverse(path.path.poses.begin(), path.path.poses.end());
-            res.paths.push_back(path);
+            res->paths.push_back(path);
         }
     }
 
     for (int i = 0; i < fill_lines.size(); i++) {
         auto &line = fill_lines[i];
-        slic3r_coverage_planner::Path path;
+        slic3r_coverage_planner::msg::Path path;
         path.is_outline = false;
         path.path.header = header;
 
@@ -749,10 +775,10 @@ bool planPath(slic3r_coverage_planner::PlanPathRequest &req, slic3r_coverage_pla
 
         auto equally_spaced_points = line.equally_spaced_points(scale_(0.1));
         if (equally_spaced_points.size() < 2) {
-            if (!req.silent) ROS_INFO("[coverage_planner] Skipping single dot");
+            if (!req->silent) RCLCPP_INFO(planner_logger(), "[coverage_planner] Skipping single dot");
             continue;
         }
-        if (!req.silent) ROS_INFO_STREAM("[coverage_planner] Got " << equally_spaced_points.size() << " points");
+        if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] Got " << equally_spaced_points.size() << " points");
 
         Point *lastPoint = nullptr;
         for (auto &pt: equally_spaced_points) {
@@ -768,7 +794,7 @@ bool planPath(slic3r_coverage_planner::PlanPathRequest &req, slic3r_coverage_pla
             tf2::Quaternion q;
             q.setRPY(0.0, 0.0, orientation);
 
-            geometry_msgs::PoseStamped pose;
+            geometry_msgs::msg::PoseStamped pose;
             pose.header = header;
             pose.pose.orientation = tf2::toMsg(q);
             pose.pose.position.x = unscale(lastPoint->x);
@@ -779,7 +805,7 @@ bool planPath(slic3r_coverage_planner::PlanPathRequest &req, slic3r_coverage_pla
         }
 
         // finally, we add the final pose for "lastPoint" with the same orientation as the last pose
-        geometry_msgs::PoseStamped pose;
+        geometry_msgs::msg::PoseStamped pose;
         pose.header = header;
         pose.pose.orientation = path.path.poses.back().pose.orientation;
         pose.pose.position.x = unscale(lastPoint->x);
@@ -787,46 +813,57 @@ bool planPath(slic3r_coverage_planner::PlanPathRequest &req, slic3r_coverage_pla
         pose.pose.position.z = 0;
         path.path.poses.push_back(pose);
 
-        res.paths.push_back(path);
+        res->paths.push_back(path);
     }
 
-    if (visualize_plan && !req.silent) {
-        visualization_msgs::MarkerArray arr;
+    if (visualize_plan && !req->silent) {
+        visualization_msgs::msg::MarkerArray arr;
         {
-            visualization_msgs::Marker marker;
+            visualization_msgs::msg::Marker marker;
 
             marker.header.frame_id = "map";
             marker.ns = "mower_map_service_lines";
             marker.id = -1;
             marker.frame_locked = true;
-            marker.action = visualization_msgs::Marker::DELETEALL;
+            marker.action = visualization_msgs::msg::Marker::DELETEALL;
             arr.markers.push_back(marker);
         }
-        createMarkers(req, res, arr);
-        marker_array_publisher.publish(arr);
+        createMarkers(*req, *res, arr);
+        marker_array_publisher->publish(arr);
     }
 
-    ros::Time t2 = ros::Time::now();
-    if(!req.silent) ROS_INFO_STREAM("[coverage_planner] plan path fishished in " << (t2-t1).toSec()<< " s");
+    rclcpp::Time t2 = planner_node->get_clock()->now();
+    if(!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] plan path fishished in " << (t2-t1).seconds()<< " s");
     return true;
 }
 
 
 int main(int argc, char **argv) {
-    ros::init(argc, argv, "slic3r_coverage_planner");
+    // PORT-A: ros::init + ros::NodeHandle -> an rclcpp node. The service name is spelled
+    // exactly as in the ROS 1 file, on the node's global namespace, so the caller's name
+    // `slic3r_coverage_planner/plan_path` does not move.
+    rclcpp::init(argc, argv);
+    planner_node = rclcpp::Node::make_shared("slic3r_coverage_planner");
 
-    ros::NodeHandle n;
-    ros::NodeHandle paramNh("~");
-
-    visualize_plan = paramNh.param("visualize_plan", true);
+    // PORT-H: the private NodeHandle's param() -> a declared parameter. Same name, same
+    // default (true), same single parameter.
+    planner_node->declare_parameter("visualize_plan", true);
+    planner_node->get_parameter("visualize_plan", visualize_plan);
 
     if (visualize_plan) {
-        marker_array_publisher = n.advertise<visualization_msgs::MarkerArray>(
-                "slic3r_coverage_planner/path_marker_array", 100, true);
+        // PORT-E: ROS 1's latched advertise(…, 100, true) is a transient_local QoS profile
+        // here — a late subscriber still receives the last published marker array.
+        marker_array_publisher = planner_node->create_publisher<visualization_msgs::msg::MarkerArray>(
+                "slic3r_coverage_planner/path_marker_array",
+                rclcpp::QoS(100).transient_local());
     }
 
-    ros::ServiceServer plan_path_srv = n.advertiseService("slic3r_coverage_planner/plan_path", planPath);
+    rclcpp::Service<PlanPathSrv>::SharedPtr plan_path_srv =
+            planner_node->create_service<PlanPathSrv>("slic3r_coverage_planner/plan_path", planPath);
 
-    ros::spin();
+    // PORT-A: ros::spin() -> rclcpp::spin: one thread, one callback at a time, so the
+    // caller still blocks for the whole plan and a second caller waits.
+    rclcpp::spin(planner_node);
+    rclcpp::shutdown();
     return 0;
 }

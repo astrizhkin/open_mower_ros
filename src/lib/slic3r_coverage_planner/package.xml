@@ -1,45 +1,45 @@
 <?xml version="1.0"?>
-<package format="2">
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
     <name>slic3r_coverage_planner</name>
     <version>0.0.0</version>
     <description>The slic3r_coverage_planner package</description>
     <maintainer email="clemens1@familie-elflein.de">Clemens Elflein</maintainer>
-    <license>AGPLv3</license>
-
-
     <author email="clemens1@familie-elflein.de">Clemens Elflein</author>
 
-    <buildtool_depend>catkin</buildtool_depend>
+    <!-- Licence unchanged from the ROS 1 manifest, which said AGPLv3; AGPL-3.0 is the same
+         licence written as the identifier the manifest schema expects. The node links the
+         vendored AGPL Slic3r fork (src/lib/Slic3r, via slic3r_wrapper), so this package's
+         licence position is inherited, not chosen here. See README.md. -->
+    <license>AGPL-3.0</license>
 
-    <build_depend>message_generation</build_depend>
-    <build_depend>geometry_msgs</build_depend>
-    <build_depend>nav_msgs</build_depend>
-    <build_depend>roscpp</build_depend>
-    <build_depend>std_msgs</build_depend>
-    <build_depend>tf2_geometry_msgs</build_depend>
-    <build_depend>tf2</build_depend>
-    <build_depend>slic3r_wrapper</build_depend>
-    <build_export_depend>geometry_msgs</build_export_depend>
-    <build_export_depend>nav_msgs</build_export_depend>
-    <build_export_depend>roscpp</build_export_depend>
-    <build_export_depend>std_msgs</build_export_depend>
-    <build_export_depend>message_generation</build_export_depend>
-    <build_export_depend>tf2_geometry_msgs</build_export_depend>
-    <build_export_depend>tf2</build_export_depend>
-    <build_export_depend>slic3r_wrapper</build_export_depend>
+    <buildtool_depend>ament_cmake</buildtool_depend>
+    <buildtool_depend>rosidl_default_generators</buildtool_depend>
 
-    <exec_depend>geometry_msgs</exec_depend>
-    <exec_depend>nav_msgs</exec_depend>
-    <exec_depend>roscpp</exec_depend>
-    <exec_depend>std_msgs</exec_depend>
-    <exec_depend>message_runtime</exec_depend>
-    <exec_depend>tf2_geometry_msgs</exec_depend>
-    <exec_depend>tf2</exec_depend>
+    <depend>rclcpp</depend>
+    <depend>builtin_interfaces</depend>
+    <depend>geometry_msgs</depend>
+    <depend>nav_msgs</depend>
+    <depend>std_msgs</depend>
+    <depend>tf2</depend>
+    <depend>tf2_geometry_msgs</depend>
+    <depend>visualization_msgs</depend>
 
+    <!-- boost::adaptors::reverse, used by traverse_from_right. The ROS 1 manifest got boost
+         transitively from roscpp and never declared it; declaring it here is what makes an
+         isolated build of this package possible. -->
+    <depend>boost</depend>
 
+    <!-- The vendored Slic3r fork, built by this workspace. This is the dependency the
+         conversion treated as a reason to drop the package; the owner ruled on 2026-12-05
+         that the planner stays and is built on Slic3r as before. -->
+    <depend>slic3r_wrapper</depend>
 
-    <!-- The export tag contains other, unspecified, tags -->
+    <exec_depend>rosidl_default_runtime</exec_depend>
+
+    <member_of_group>rosidl_interface_packages</member_of_group>
+
     <export>
-        <!-- Other tools can request additional information be placed here -->
+        <build_type>ament_cmake</build_type>
     </export>
 </package>

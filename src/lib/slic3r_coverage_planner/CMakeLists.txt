@@ -1,251 +1,103 @@
-cmake_minimum_required(VERSION 3.0.2)
-include(ProcessorCount)
-project(slic3r_coverage_planner)
+cmake_minimum_required(VERSION 3.16)
+# C is enabled alongside CXX on purpose. rosidl_generate_interfaces() generates C sources
+# for the interfaces; with only CXX enabled the generate step dies with
+# `Cannot determine link language for target
+# "slic3r_coverage_planner__rosidl_generator_c"` — a CMake-level failure that reads like a
+# rosidl bug but is a missing language here.
+project(slic3r_coverage_planner VERSION 0.0.0 LANGUAGES C CXX)
 
-# EXCLUDED FROM THE BUILD ON THIS BRANCH, and the reason is named here rather than left to
-# the marker file. This manifest is still catkin, so docker/gen-colcon-ignore.sh marks the
-# directory COLCON_IGNORE and colcon never sees it.
+# ROS 2 (ament_cmake / colcon) port, task-269. The catkin form of this file is gone: there
+# is no dual-compat conditional and no second manifest on this branch.
 #
-# The reason is a dependency, not a conversion: this package links the vendored AGPL Slic3r
-# fork in src/lib/Slic3r (it is the only package on the branch that still needs it after
-# task-263 ported mower_map's two geometry calls). That fork has no distro package, no
-# prebuilt in the ROS 2 dev image, and its submodule is empty in a fresh worktree. It also
-# builds with its own build system, not ament.
+# The dependency that made the conversion drop this package is named here rather than left
+# to a marker file: this node links the vendored AGPL Slic3r fork in src/lib/Slic3r, through
+# the ament package `slic3r_wrapper` (src/lib/slic3r_wrapper), which builds libslic3r and the
+# geometry libraries that fork bundles — its own Clipper 6.4.2, not a distro Clipper.
 #
-# Porting this package is blocked on building the vendored Slic3r on the ROS 2 line, which
-# is a separate task with an owner decision attached (AGPL). Do not resolve it by
-# substituting a different planner: the coverage pattern this one produces is what the
-# navigation layer is tuned against.
-#
-# What it needs from Slic3r, for whoever builds that library, is a much larger surface than
-# mower_map's: ExPolygon, Polyline, Fill/FillRectilinear, Fill/FillConcentric,
-# Fill/FillPlanePath, PerimeterGenerator, ExtrusionEntityCollection, ClipperUtils, and
-# Slic3r::_clipper. See src/coverage_planner.cpp.
+# The Slic3r surface this package uses, read from src/coverage_planner.cpp rather than
+# guessed, and much larger than the map service's:
+#   headers:  ExPolygon.hpp, Polyline.hpp, Surface.hpp, ClipperUtils.hpp,
+#             ExtrusionEntityCollection.hpp, PerimeterGenerator.hpp,
+#             Fill/FillRectilinear.hpp, Fill/FillConcentric.hpp, Fill/FillPlanePath.hpp
+#   types:    Polygon (points, area(), contains(), intersection(Line&, Point*),
+#             make_clockwise(), make_counter_clockwise(), is_counter_clockwise()),
+#             Point, Polygons, Polyline (remove_duplicate_points(), equally_spaced_points()),
+#             Polylines, ExPolygon (contour, holes), ExPolygons, coord_t,
+#             PerimeterGeneratorLoop / PerimeterGeneratorLoops,
+#             Fill (angle, z, density, min_spacing, endpoints_overlap, dont_connect,
+#             dont_adjust, complete, link_max_length, fill_surface()),
+#             FillRectilinear, FillConcentric, Surface, SurfaceType::stBottom
+#   free functions: scale_(), unscale(), offset(), union_ex(), append_to(), _clipper()
+#   the trap: these names are written UNQUALIFIED in the source and there is no
+#             `using namespace Slic3r;` in that file. They resolve because
+#             xs/src/libslic3r/libslic3r.h ends with one. So the include path must expose
+#             xs/src/libslic3r/ flat — which is what slic3r_wrapper exports.
 
-## Compile as C++11, supported in ROS Kinetic and newer
-# add_compile_options(-std=c++11)
+find_package(ament_cmake REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(builtin_interfaces REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(nav_msgs REQUIRED)
+find_package(std_msgs REQUIRED)
+find_package(tf2 REQUIRED)
+find_package(tf2_geometry_msgs REQUIRED)
+find_package(visualization_msgs REQUIRED)
+find_package(Boost REQUIRED COMPONENTS system thread)
+find_package(slic3r_wrapper REQUIRED)
+find_package(rosidl_default_generators REQUIRED)
 
-## Find catkin macros and libraries
-## if COMPONENTS list like find_package(catkin REQUIRED COMPONENTS xyz)
-## is used, also find other catkin packages
-find_package(catkin REQUIRED COMPONENTS
-        geometry_msgs
-        nav_msgs
-        roscpp
-        std_msgs
-        message_generation
-        tf2
-        tf2_geometry_msgs
-        slic3r_wrapper
-        )
-
-## System dependencies are found with CMake's conventions
- find_package(Boost REQUIRED COMPONENTS system thread)
-
-
-## Uncomment this if the package has a setup.py. This macro ensures
-## modules and global scripts declared therein get installed
-## See http://ros.org/doc/api/catkin/html/user_guide/setup_dot_py.html
-# catkin_python_setup()
-
-################################################
-## Declare ROS messages, services and actions ##
-################################################
-
-## To declare and build messages, services or actions from within this
-## package, follow these steps:
-## * Let MSG_DEP_SET be the set of packages whose message types you use in
-##   your messages/services/actions (e.g. std_msgs, actionlib_msgs, ...).
-## * In the file package.xml:
-##   * add a build_depend tag for "message_generation"
-##   * add a build_depend and a exec_depend tag for each package in MSG_DEP_SET
-##   * If MSG_DEP_SET isn't empty the following dependency has been pulled in
-##     but can be declared for certainty nonetheless:
-##     * add a exec_depend tag for "message_runtime"
-## * In this file (CMakeLists.txt):
-##   * add "message_generation" and every package in MSG_DEP_SET to
-##     find_package(catkin REQUIRED COMPONENTS ...)
-##   * add "message_runtime" and every package in MSG_DEP_SET to
-##     catkin_package(CATKIN_DEPENDS ...)
-##   * uncomment the add_*_files sections below as needed
-##     and list every .msg/.srv/.action file to be processed
-##   * uncomment the generate_messages entry below
-##   * add every package in MSG_DEP_SET to generate_messages(DEPENDENCIES ...)
-
-## Generate messages in the 'msg' folder
- add_message_files(
-   FILES
-   Path.msg
- )
-
-## Generate services in the 'srv' folder
-add_service_files(
-        FILES
-        PlanPath.srv
+# Both interface files are named explicitly: rosidl does not glob, and a file that is not
+# listed here is silently absent from the generated package while the package still builds
+# green. The names and field order are unchanged from the ROS 1 manifest.
+rosidl_generate_interfaces(${PROJECT_NAME}
+  "msg/Path.msg"
+  "srv/PlanPath.srv"
+  DEPENDENCIES builtin_interfaces geometry_msgs nav_msgs std_msgs
 )
 
-## Generate actions in the 'action' folder
-# add_action_files(
-#   FILES
-#   Action1.action
-#   Action2.action
-# )
+# The CMake target is NOT called `slic3r_coverage_planner`: rosidl_generate_interfaces()
+# above already owns a target of that name (a utility target), and CMake then refuses to
+# compile, link or install it — the failure reads as
+# `Utility target "slic3r_coverage_planner" must not be used as the target of a
+# target_link_libraries call`. The OUTPUT_NAME is the ROS 1 executable name, so what lands
+# in the install space is unchanged: lib/slic3r_coverage_planner/slic3r_coverage_planner,
+# which is what `ros2 run slic3r_coverage_planner slic3r_coverage_planner` and the launch
+# tree look for.
+add_executable(coverage_planner_node
+  src/coverage_planner.cpp
+  src/OutlinePoly.h
+  src/OutlinePoly.cpp
+)
+set_target_properties(coverage_planner_node PROPERTIES OUTPUT_NAME ${PROJECT_NAME})
 
-## Generate added messages and services with any dependencies listed here
-generate_messages(
-        DEPENDENCIES
-        geometry_msgs
-        nav_msgs
-        std_msgs
+# The vendored libslic3r is built for C++11 and the ROS 1 build of this node inherited at
+# least C++14 from it; nothing in this package compiles below that.
+target_compile_features(coverage_planner_node PRIVATE cxx_std_14)
+
+ament_target_dependencies(coverage_planner_node
+  rclcpp
+  geometry_msgs
+  nav_msgs
+  std_msgs
+  tf2
+  tf2_geometry_msgs
+  visualization_msgs
 )
 
-################################################
-## Declare ROS dynamic reconfigure parameters ##
-################################################
-
-## To declare and build dynamic reconfigure parameters within this
-## package, follow these steps:
-## * In the file package.xml:
-##   * add a build_depend and a exec_depend tag for "dynamic_reconfigure"
-## * In this file (CMakeLists.txt):
-##   * add "dynamic_reconfigure" to
-##     find_package(catkin REQUIRED COMPONENTS ...)
-##   * uncomment the "generate_dynamic_reconfigure_options" section below
-##     and list every .cfg file to be processed
-
-## Generate dynamic reconfigure parameters in the 'cfg' folder
-# generate_dynamic_reconfigure_options(
-#   cfg/DynReconf1.cfg
-#   cfg/DynReconf2.cfg
-# )
-
-###################################
-## catkin specific configuration ##
-###################################
-## The catkin_package macro generates cmake config files for your package
-## Declare things to be passed to dependent projects
-## INCLUDE_DIRS: uncomment this if your package contains header files
-## LIBRARIES: libraries you create in this project that dependent projects also need
-## CATKIN_DEPENDS: catkin_packages dependent projects also need
-## DEPENDS: system dependencies of this project that dependent projects also need
-catkin_package(
-        #  INCLUDE_DIRS include
-        #  LIBRARIES slic3r_coverage_planner
-        #  CATKIN_DEPENDS geometry_msgs nav_msgs roscpp std_msgs
-        #  DEPENDS system_lib
-        CATKIN_DEPENDS message_runtime
+# Interfaces generated by this same package are reached through the typesupport target;
+# ament_target_dependencies() on ${PROJECT_NAME} does not work from inside the package that
+# generates them.
+rosidl_get_typesupport_target(cpp_typesupport_target ${PROJECT_NAME} "rosidl_typesupport_cpp")
+target_link_libraries(coverage_planner_node
+  "${cpp_typesupport_target}"
+  slic3r_wrapper::slic3r_wrapper
+  Boost::system
+  Boost::thread
 )
 
-###########
-## Build ##
-###########
-
-## Specify additional locations of header files
-## Your package locations should be listed before other locations
-include_directories(
-        # include
-        ${catkin_INCLUDE_DIRS}
+install(TARGETS coverage_planner_node
+  DESTINATION lib/${PROJECT_NAME}
 )
 
-## Declare a C++ library
-# add_library(${PROJECT_NAME}
-#   src/${PROJECT_NAME}/slic3r_coverage_planner.cpp
-# )
-
-## Add cmake target dependencies of the library
-## as an example, code may need to be generated before libraries
-## either from message generation or dynamic reconfigure
-# add_dependencies(${PROJECT_NAME} ${${PROJECT_NAME}_EXPORTED_TARGETS} ${catkin_EXPORTED_TARGETS})
-
-## Declare a C++ executable
-## With catkin_make all packages are built within a single CMake context
-## The recommended prefix ensures that target names across packages don't collide
-# add_executable(${PROJECT_NAME}_node src/slic3r_coverage_planner_node.cpp)
-
-## Rename C++ executable without prefix
-## The above recommended prefix causes long target names, the following renames the
-## target back to the shorter version for ease of user use
-## e.g. "rosrun someones_pkg node" instead of "rosrun someones_pkg someones_pkg_node"
-# set_target_properties(${PROJECT_NAME}_node PROPERTIES OUTPUT_NAME node PREFIX "")
-
-## Add cmake target dependencies of the executable
-## same as for the library above
-# add_dependencies(${PROJECT_NAME}_node ${${PROJECT_NAME}_EXPORTED_TARGETS} ${catkin_EXPORTED_TARGETS})
-
-## Specify libraries to link a library or executable target against
-# target_link_libraries(${PROJECT_NAME}_node
-#   ${catkin_LIBRARIES}
-# )
-
-#############
-## Install ##
-#############
-
-# all install targets should use catkin DESTINATION variables
-# See http://ros.org/doc/api/catkin/html/adv_user_guide/variables.html
-
-## Mark executable scripts (Python etc.) for installation
-## in contrast to setup.py, you can choose the destination
-# catkin_install_python(PROGRAMS
-#   scripts/my_python_script
-#   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
-# )
-
-
-
-## Mark libraries for installation
-## See http://docs.ros.org/melodic/api/catkin/html/howto/format1/building_libraries.html
-# install(TARGETS ${PROJECT_NAME}
-#   ARCHIVE DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
-#   LIBRARY DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
-#   RUNTIME DESTINATION ${CATKIN_GLOBAL_BIN_DESTINATION}
-# )
-
-## Mark cpp header files for installation
-# install(DIRECTORY include/${PROJECT_NAME}/
-#   DESTINATION ${CATKIN_PACKAGE_INCLUDE_DESTINATION}
-#   FILES_MATCHING PATTERN "*.h"
-#   PATTERN ".svn" EXCLUDE
-# )
-
-## Mark other files for installation (e.g. launch and bag files, etc.)
-# install(FILES
-#   # myfile1
-#   # myfile2
-#   DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}
-# )
-
-#############
-## Testing ##
-#############
-
-## Add gtest based cpp test target and link libraries
-# catkin_add_gtest(${PROJECT_NAME}-test test/test_slic3r_coverage_planner.cpp)
-# if(TARGET ${PROJECT_NAME}-test)
-#   target_link_libraries(${PROJECT_NAME}-test ${PROJECT_NAME})
-# endif()
-
-## Add folders to be run by python nosetests
-# catkin_add_nosetests(test)
-
-add_executable(slic3r_coverage_planner
-        src/coverage_planner.cpp
-        src/OutlinePoly.h
-        src/OutlinePoly.cpp
-        )
-add_dependencies(slic3r_coverage_planner ${catkin_EXPORTED_TARGETS} ${${PROJECT_NAME}_EXPORTED_TARGETS})
-target_link_libraries(slic3r_coverage_planner ${catkin_LIBRARIES}
-        ${Boost_LIBRARIES}
-        )
-
-## Mark executables for installation
-## See http://docs.ros.org/melodic/api/catkin/html/howto/format1/building_executables.html
-install(TARGETS slic3r_coverage_planner
-        RUNTIME DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
-)
-
-## Mark cpp header files for installation
-install(DIRECTORY include/${PROJECT_NAME}/
-        DESTINATION ${CATKIN_PACKAGE_INCLUDE_DESTINATION}
-        FILES_MATCHING PATTERN "*.h"
-)
+ament_export_dependencies(rosidl_default_runtime)
+ament_package()
