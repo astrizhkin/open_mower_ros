@@ -475,11 +475,24 @@ message and returns false, so the mowing area restarts from its beginning rather
 a behaviour change visible to a user mid-session, and it is stated here so it is not discovered by
 losing a mowing run. The old `checkpoint.bag` is left in place, unread and undeleted.
 
-**Each write replaces the store.** `writeCheckpoint()` removes the existing `checkpoint` directory
-before opening a new one, because that is what the reference's `bag.open(path, Write)` did to the
-file — and because rosbag2 refuses to open a store directory that already exists, so without the
-replace the behaviour writes one checkpoint per fresh environment and fails every one after it. The
-store is not an append-only history; at any moment it holds the last checkpoint written.
+**Each write replaces the store, and it has to.** `writeCheckpoint()` removes the existing `checkpoint`
+directory before opening a new one. That is what the reference's `bag.open(path, Write)` did to the
+file — measured, not assumed: three successive `rosbag.Bag(path, "w")` opens on one path all succeed in
+the pinned ROS 1 image. rosbag2 refuses an existing store directory instead.
+
+Before that was fixed, the port wrote **one checkpoint per fresh environment and failed every one
+after it**, and it failed silently: `MowingBehavior::checkpoint()` ignores the return value, so the
+only trace was an ERROR line. The consequence is data loss with a two-day delay — a mowing session
+that is interrupted resumes at the pose index of the *first* checkpoint of the *first* session, so the
+robot starts the area over. No compile, and no start test, surfaces this; it appears only when a
+session is interrupted and the robot restarts the area. It was found by calling the product's own
+`writeCheckpoint()`/`readCheckpoint()` in a round-trip harness, which is also what proves the store
+round-trips at all: all five fields read back equal, a second write succeeds, and the read returns the
+**last** checkpoint. The harness has a negative control (`--corrupt` changes one expected field; the
+run must report DIFFERENT and exit 1) so the pass is not vacuous — see `PORT-NOTES.md` §3 for the
+artifact paths.
+
+The store is not an append-only history; at any moment it holds the last checkpoint written.
 
 ### Navigation goals: different action names and types
 
