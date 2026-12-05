@@ -67,6 +67,14 @@ comparison against the epic-0 raster baseline.
   service callback deadlocks on the default group with a single-threaded executor.
 - **`grid_map_filters` is gone from the dependency list.** It was the phantom component already
   recorded in the table below — declared, never included.
+- **Three log-output changes, recorded because operators grep these strings.** `analyzeMap()` casts
+  `area_type` to `int` before streaming it — rosidl maps `uint8` to `uint8_t`, and `operator<<` would
+  print it as a *character*. The `simplifyOnLoad` default is streamed without `std::boolalpha` so it
+  still prints `0`/`1` as ROS 1 printed it. And the docking-pose line is printed field by field,
+  because ROS 1 generated `operator<<` for message types and rclcpp does not.
+- **The declared licence is unchanged: `CC BY-NC-SA 4.0`.** It was briefly changed to `MIT` in an
+  earlier revision of this port and reverted; the licence question is an owner question and is
+  recorded as one below, not answered by a port.
 
 ## The twelve services
 
