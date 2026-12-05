@@ -470,7 +470,7 @@ types that exist in this tree.
 | reference exposed | the port exposes |
 |---|---|
 | action `/move_base_flex/exe_path` (`mbf_msgs/ExePathAction`) | action `/follow_path` (`nav2_msgs/action/FollowPath`) |
-| action `/move_base_flex/move_base` (`mbf_msgs/MoveBaseAction`) | action `/compute_path_to_pose` (`nav2_msgs/action/NavigateToPose`) |
+| action `/move_base_flex/move_base` (`mbf_msgs/MoveBaseAction`) | action `/compute_path_to_pose` (`nav2_msgs/action/ComputePathToPose`), then `/follow_path` (`nav2_msgs/action/FollowPath`) |
 | service `/move_base_flex/FTCPlanner/planner_get_progress` | service `FTCPlanner/planner_get_progress` (and `/DockingFTCPlanner/planner_get_progress` for the docking controller) |
 
 Consumers checked: the launch tree's recording lists and the parameter files (the two stale

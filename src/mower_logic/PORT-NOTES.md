@@ -195,6 +195,27 @@ Deliberate changes, each a product change and each named:
    `min_motor_rpm_critical` 2300, `min_motor_rpm` 2800, `max_motor_rpm` 3800, `max_motor_temp` 0.0,
    `min_motor_temp` 0.0). On the deployed parameter set every one of those keys is commented out in
    `comms_params.yaml`, so the deployed behaviour is the defaults either way.
+5. **The launch tree's string spelling is accepted, not rejected.** The launch substitutes these
+   values from the environment, so they arrive as strings
+   (`src/open_mower/launch/ros2/open_mower.launch.py:71`
+   `"automatic_mode": om_env.defaulted("OM_AUTOMATIC_MODE", "0")`). A strictly typed declaration
+   rejects that at declaration time and the node dies at startup with signal 6 — measured:
+
+   ```
+   [mower_logic-8] terminate called after throwing an instance of
+                   'rclcpp::exceptions::InvalidParameterTypeException'
+   [mower_logic-8]   what():  parameter 'automatic_mode' has invalid type: Wrong parameter type,
+                              parameter {automatic_mode} is of type {integer}, setting it to
+                              {string} is not allowed.
+   [ERROR] [mower_logic-8]: process has died [pid 54, exit code -6, ...]
+   ```
+
+   The declarations therefore carry `dynamic_typing` and `readConfig()` coerces a string to the
+   declared type, logging it: `parameter 'enable_mower' arrived as the string "True"; read as boolean
+   true.` Names, types and defaults are unchanged; what changed is that a value the deployment wrote
+   as a string is used instead of killing the node. ROS 1's parameter server typed these from YAML and
+   never showed the node a string, so there is no ROS 1 behaviour to compare against.
+
 4. **`ignore_charging_current` is read from `/mower_logic` by `monitoring`** — it is not one of the
    61 `.cfg` parameters; it is a parameter the launch passes to `mower_logic` (default `false`) and
    `monitoring` reads across nodes. It is listed here so the parameter table's 61-vs-47 difference is
@@ -225,3 +246,74 @@ Deliberate changes, each a product change and each named:
   including the `move_base_flex` action names.
 
 Both still describe the reference. They were not rewritten here; the port's contract is this file.
+
+---
+
+## 7. The shutdown pattern: what was measured, and where the second timing could not be measured
+
+The pattern this port follows: bounded waits, and before every exit path release the executor, then the
+subscriptions and publishers, then the parameter callback and service server, then the clients and the
+action adapters, then the node. The failure mode it removes is a node that resumes inside a wait after
+the signal handler invalidates the context, keeps creating entities on that context, throws an uncaught
+`RCLError` and dies with signal 6.
+
+`finish()` is the single exit path in `mower_logic.cpp`; `run()` is wrapped by `main()` with a catch for
+`RCLError` and `std::exception`, both routed through it.
+
+**Case A — interrupt during the bounded startup wait. Measured twice, in two different waits.**
+
+Standalone, no graph. The node is inside its first startup wait when SIGINT arrives; it is run as
+`/ws/install/lib/mower_logic/mower_logic` so the exit code is the node's own, not a wrapper's:
+
+```
+[INFO] [mower_logic]: [mower_logic] Got all services
+[INFO] [mower_logic]: [mower_logic] Subscribed to all topics
+[INFO] [mower_logic]: [mower_logic] Waiting for a status message
+[INFO] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+NODE_RC_A=1
+```
+
+Exit code **1** — the node's own `finish(1)`. The wait loop re-checked the context and came out. No
+`RCLError`, no abort.
+
+In the product graph, same timing, a different wait (service/action discovery):
+
+```
+[mower_logic-8] [INFO] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[mower_logic-8] [ERROR] [mower_logic]: [mower_logic] startup interrupted by an rcl error:
+                rcl node's context is invalid
+[ERROR] [mower_logic-8]: process has died [pid 68, exit code 4, ...]
+```
+
+Exit code **4** — the catch, then `finish(4)`. The same graph, one commit earlier, gave
+`exit code -6` for this node. That before/after is the shutdown-pattern proof: the exception still
+happens, it is no longer uncaught, and the releases run.
+
+**Case B — interrupt after startup completed. NOT measured, and here is what stops it.**
+
+The node never reaches the end of its startup on this branch, in any configuration tried. Startup ends
+at `[mower_logic]  Got all servers, we can mow`, which needs the map service, the planner, the mower
+service and both navigation action servers alive. In the product simulation graph they are not:
+
+```
+[mower_comms_sim-1]   what():  failed to initialize rcl: Couldn't parse params file:
+                               '--params-file /data/mower_params/comms_params.yaml'.
+                               Error: Cannot have a value before ros__parameters at line 6
+[xbot_positioning-6]  what():  ... '--params-file /data/mower_params/localization.yaml'.
+                               Error: Cannot have a value before ros__parameters at line 8
+[twist_mux-10]        what():  ... twist_mux_topics.yaml. Error: Sequences can only be values and not
+                               keys in params. Error at line 9
+[ERROR] [mower_map_service-7]: process has died [pid 67, exit code 2, ...]
+[ERROR] [slic3r_coverage_planner-9]: process has died [pid 74, exit code -6, ...]
+```
+
+The first three are mechanism B from task-275: the deployed parameter files are ROS 1 YAML without a
+`ros__parameters:` header, so `rcl_init` throws `RCLInvalidROSArgsError` and the node aborts. Wrapping
+those files in `/**: ros__parameters:` for a measurement attempt moved the error but not the outcome —
+the files need a real conversion, which is the deployed-parameters task, not this one. `mower_comms`
+and `xbot_monitoring` are still catkin and not built at all.
+
+So the interrupt-after-startup timing stays unmeasured rather than simulated. What would unblock it, in
+order: the deployed parameter files converted for ROS 2; `mower_map_service` and
+`slic3r_coverage_planner` starting without dying; and the blade-rpm simulation defect (mowing enabled
+while blade rpm reads 0 → blade emergency ~10 s in). Until then no mowing comparison is claimed.
