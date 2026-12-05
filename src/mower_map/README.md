@@ -14,7 +14,7 @@ because the build is green and the green is narrower than it looks.
 | manifest, build file | **ament_cmake**, no catkin left, no dual-compat conditional, no second manifest |
 | the 13 interfaces (`MapArea` + 12 services) | **built and installed** — rosidl generates them and the typesupport `.so` files are in the install space |
 | `mower_map_service` (the node) | **NOT built, NOT installed.** Its target is behind `option(MOWER_MAP_BUILD_NODE ... OFF)` |
-| product-form simulation start | **still fails naming `package 'mower_map' not found`.** The product-start failure marker did **not** move |
+| product-form simulation start | **still stops at this package.** Measured on this branch: `package 'mower_map' found at '/ws/install', but libexec directory '/ws/install/lib/mower_map' does not exist`, launch exit 1, 6 processes started. The wording changed from the pre-port `package 'mower_map' not found` — the package is now in the ament index and what is missing is the executable — **but the product-start failure marker did not move** |
 
 **Why the node is off, named at the target:** the node's geometry comes from the vendored Slic3r
 fork (`ClipperUtils.hpp`, consumed as the CMake package `slic3r_wrapper`), and that library has no
