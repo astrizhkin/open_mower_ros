@@ -36,19 +36,40 @@ export WS=/home/andy/Projects/dsh/dsh-workspace/striga     # the docker-daemon v
 docker run --rm --platform linux/amd64 -v "$WS/wt-<id>":/ws \
   -v "$WS/striga-container/mower_params:/data/mower_params:ro" <image-ref> \
   bash -lc 'cd /ws && ./docker/branch-check.sh --image <the same ref>'
-# exit 0. the proving line is the runner's own summary — the step count is printed by the script:
-# BRANCH CHECK PASSED: 9 steps, every one exit 0.
+# exit 0. the proving line is the runner's own summary — the step count is printed by the
+# script, so it is not carried here:
+# BRANCH CHECK PASSED: <n> steps, every one exit 0.
 ```
 
-The runner runs 9 steps in order — manifests, ignore markers, the config census pair, the recipe check,
-the build, package state, the dependency cross-check, the deployed-params wrap freshness check — and
-**the first non-zero step ends the run**, exiting with that step's own code, so `1` (the answer is no)
-stays distinguishable from `2` (could not ask). **It runs no tests.** Step 9 is the runner's only host
-dependency: it reads the owner's deployed parameter directory, so the `:ro` mount above is **not
-decoration** — without it step 9 exits **2 — could not ask — and stops the run**
-(`BRANCH CHECK STOPPED: step 9 (deployed params vs wraps) exit 2`). The step never writes to the
+The runner's steps, in order: manifests, the ignore-marker dry run, the config census pair, the
+recipe check, the vendored-Slic3r submodule precondition, the build, package state, the dependency
+cross-check, the deployed-params wrap freshness check. **The first non-zero step ends the run**,
+exiting with that step's own code, so `1` (the answer is no) stays distinguishable from `2` (could
+not ask). **It runs no tests.** The last step is the runner's only host dependency: it reads the
+owner's deployed parameter directory, so the `:ro` mount above is **not decoration** — without it
+that step exits **2 — could not ask — and stops the run**
+(`BRANCH CHECK STOPPED: step 10 (deployed params vs wraps) exit 2`). The step never writes to the
 deployed side. If you add a checker, add it to the runner: a check nobody runs is not a gate.
 **Read the counts, not just the code:** a green exit from a step that examined nothing is not a pass.
+
+**The submodule rule, one sentence: the vendored Slic3r fork has to be populated before the runner
+can answer anything about the build, and the runner says so instead of working around it.** Run
+`git submodule update --init src/lib/Slic3r` first. With the submodule empty the runner's submodule
+step exits **2 — could not ask** and prints that exact command, rather than skipping: a step that
+quietly passes where its subject is absent is not a gate, and the answer must not depend on
+incidental tree state. With the submodule populated the same step creates
+`src/lib/Slic3r/COLCON_IGNORE` — the fork carries its own catkin manifest whose `<name>` is
+`slic3r_wrapper`, the same package name as `src/lib/slic3r_wrapper`, and without the marker colcon
+dies with `Duplicate package names not supported` before a single package is built. That marker
+**cannot be committed**: a file inside a submodule belongs to the fork. `./docker/gen-colcon-ignore.sh
+--apply` must not be pointed at it either — that writes into a submodule and reports the
+superproject as modified; the runner creates the marker itself.
+
+**What the clean-tree stamp reads in a populated tree:** once the runner has run, `git status
+--porcelain` shows exactly one source-level dirty line, ` M src/lib/Slic3r`, and that line *is* the
+marker. `git checkout -- src/lib/Slic3r` does not remove it and the next runner run puts it back, so
+take the stamp either before the runner or expecting that one line. Build output is a separate
+matter — see the `.gitignore` note under Build and test.
 
 ## Build and test
 
