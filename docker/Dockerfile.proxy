@@ -56,8 +56,14 @@ RUN git submodule update --init --recursive
 #   src/lib/ntrip_client  the RTK/NTRIP client. Not ported on this branch. Left unignored it is
 #                         indexed as `ntrip_client (ros.catkin)` - measured with `colcon list` in the
 #                         pinned dev image with both submodules fetched - and the main build dies at
-#                         find_package(catkin). That is the reason the RTK/NTRIP chain is absent from
-#                         this image; it is a product gap, recorded as one, not a build detail.
+#                         find_package(catkin). What this exclusion stops is the VENDORED build only:
+#                         this image still carries the distro deb ros-jazzy-ntrip-client 1.4.1, from
+#                         this recipe's own rosdep closure - src/open_mower/package.xml declares an
+#                         <exec_depend> on ntrip_client and rosdep resolves that key to the released
+#                         deb - while the gitlink this branch records is upstream tag 1.3.0. Which of
+#                         the two the product runs is an owner question, recorded with the dpkg line
+#                         that measured it in the epic's image-pin record; it is not a build detail,
+#                         and it is not a claim that this image has no RTK/NTRIP client.
 # Neither marker can be committed: a file inside a submodule belongs to the fork. And
 # docker/gen-colcon-ignore.sh cannot write one either - gitlink paths are skipped by design, because a
 # marker there is not versionable from this repository. So the recipe creates them here, at build time,
