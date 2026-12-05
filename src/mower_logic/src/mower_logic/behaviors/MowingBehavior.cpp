@@ -250,7 +250,9 @@ bool MowingBehavior::create_mowing_plan(const std::string &area_name) {
   // Calculate mowing plan digest from the poses
   // TODO: move to slic3r_coverage_planner
   // Same input bytes as the CryptoPP version it replaces: the raw memory of every pose of every
-  // path, in plan order, SHA-256, lowercase hex. See include/mower_logic/plan_digest.h.
+  // path, in plan order, SHA-256, UPPER-CASE hex — the reference's HexEncoder defaults to
+  // uppercase, so the case is part of what has to match, not a display choice. See
+  // include/mower_logic/plan_digest.h and the A/B harness in the task's artifacts.
   std::vector<geometry_msgs::msg::Pose> planPoses;
   for (const auto &path : currentMowingPaths) {
     for (const auto &pose_stamped : path.path.poses) {

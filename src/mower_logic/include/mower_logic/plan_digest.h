@@ -6,7 +6,10 @@
 //     for (path : paths) for (pose_stamped : path.path.poses)
 //       hash.Update(reinterpret_cast<const byte *>(&pose_stamped.pose), sizeof(geometry_msgs::Pose));
 //     hash.Final(digest);
-//     CryptoPP::HexEncoder -> lowercase hex string
+//     CryptoPP::HexEncoder -> UPPER-CASE hex string. Not a style choice: HexEncoder's second
+//     parameter is `bool uppercase = true` (/usr/include/cryptopp/hex.h:25 in the ROS 1 reference
+//     image fc4fe13be727…), and the A/B harness in the task's artifacts compares the two hex
+//     strings byte for byte, so the case is part of what has to match.
 //   That digest is stored in the checkpoint and compared when the mower restarts: if the plan hashes
 //   the same, the checkpoint is honoured; if not, the checkpoint is ignored and the area is re-planned
 //   from the start. So the digest is not a debug value — a different digest means a lost mowing
