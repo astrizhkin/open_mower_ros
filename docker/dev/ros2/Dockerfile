@@ -162,6 +162,41 @@ ENV DEBIAN_FRONTEND=noninteractive
 #   the build still fails. If the Slic3r ruling ever reverses, the line is `libpolyclipping-dev`,
 #   never `libclipper-dev`.
 #
+# libboost-filesystem-dev (task-271, 2026-12-05) — the one package the restored Slic3r build needs and
+#   this image did not carry. The vendored fork's own build file calls
+#   `find_package(Boost REQUIRED COMPONENTS system thread filesystem)` (src/lib/Slic3r/src/CMakeLists.txt,
+#   the line right after `set(Boost_NO_BOOST_CMAKE ON)`), and `libslic3r` really does use
+#   `boost::filesystem` (IO.cpp, Model.cpp, Print.cpp, IO/AMF.cpp), so the requirement is not a stale
+#   find-module. `src/lib/slic3r_wrapper/package.xml` declares the same name as a build_depend, and the
+#   rosdep key resolves to this apt package of the same name.
+#   The gap has a sharper shape than "a header is missing", and it matters for diagnosis:
+#   `/usr/include/boost/filesystem.hpp` **is** in the image already — it comes from `libboost1.83-dev`,
+#   which the regex/system/thread lines pull — while `/usr/lib/x86_64-linux-gnu/libboost_filesystem*`
+#   is **not**. So the build does not fail at compile: it fails at
+#   `Could NOT find Boost (missing: filesystem) (found version "1.83.0")`, i.e. at find/link.
+#   Measured 2026-12-05 from a REFRESHED amd64 index inside image `adfb93c00231…` (`apt-get update`
+#   rc 0, 22 `Get:` lines) — not typed from memory:
+#     candidate `1.83.0.1ubuntu2`, arch **amd64**, `noble/universe`
+#     `apt-get install -s --no-install-recommends` = **3 Inst lines**, all amd64:
+#       libboost-filesystem1.83.0 (1.83.0-2.1ubuntu3.3), libboost-filesystem1.83-dev (same),
+#       libboost-filesystem-dev (1.83.0.1ubuntu2)
+#     Installed-Size over those three = 10 + 2565 + 2279 = **4 854 KB** (≈4.7 MiB), download ≈0.57 MB.
+#   The other components the fork asks for were **already in the closure**, measured from `dpkg -l` in
+#   that image: `libboost-system-dev` / `libboost-system1.83-dev` / `…1.83.0` and
+#   `libboost-thread-dev` / `libboost-thread1.83-dev` / `…1.83.0` (the recipe declares the -dev pair),
+#   plus `libboost1.83-dev` and `libboost-dev` for the headers. Only `filesystem` was missing.
+#   `nowide` is **not** declared, and that is measured, not assumed: the fork re-finds Boost with
+#   `OPTIONAL_COMPONENTS nowide` at ≥1.74, but the only place it needs a *compiled* nowide is inside
+#   `IF (WIN32)` (the `boost-nowide` static-library target), and `libboost-nowide-dev` — candidate
+#   `1.83.0.1ubuntu2`, amd64, not installed — was absent from the container in which the wrapper and
+#   the planner built green.
+#   Why the static archive matters here: the fork sets `Boost_USE_STATIC_LIBS ON` whenever
+#   `SLIC3R_STATIC` is ON, and `SLIC3R_STATIC` defaults ON, so `find_package` looks for
+#   `libboost_filesystem.a`, not only the `.so`. `libboost-filesystem1.83-dev` ships both; the image
+#   check in the task-271 evidence lists the paths a link would actually use.
+#   **arm64 is NOT verified for this name.** Nothing built on this host says anything about the arm64
+#   index; the arm64 image on this host predates this line and every name added since it was cut.
+#
 # ros-jazzy-controller-manager 4.50.0-1noble.20261105.140731 (amd64) — the apt package behind the
 #   name the product manifest declares as `controller_manager`: "the main runnable entrypoint of
 #   ros2_control and home of controller management and resource management". Measured from a
@@ -191,6 +226,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 # = 389 Inst lines, 380 new + 9 already installed.
 RUN apt-get update && apt-get install --no-install-recommends --yes \
         git \
+        libboost-filesystem-dev \
         libboost-regex-dev \
         libboost-system-dev \
         libboost-thread-dev \

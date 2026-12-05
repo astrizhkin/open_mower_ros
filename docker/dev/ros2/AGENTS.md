@@ -17,9 +17,9 @@ DOCKER_BUILDKIT=0 docker build --platform linux/amd64 --build-arg ROS2_DISTRO=ja
 # the context is this directory, named from the repository root. Standing in this directory the same
 # build is `docker build … .` — but the command above is written the way every other command on this
 # branch is written, from the root, so the two do not disagree about where you are standing.
-# exit 0. proving line, copied from the transcript (measured 2026-12-05, image adfb93c00231…):
-# Successfully built adfb93c00231
-# transcript: team/epic/epic-1-ros2/artifacts/task-268/raw/image-build-task-268-devops-2026-12-05.log
+# exit 0. proving line, copied from the transcript (measured 2026-12-05, image 9d7b0eeb20d8…):
+# Successfully built 9d7b0eeb20d8
+# transcript: team/epic/epic-1-ros2/artifacts/task-271/raw/image-build-task-271-devops-2026-12-05.log
 ```
 
 **`DOCKER_BUILDKIT=0` is not a preference:** the guard denies BuildKit's container driver.
@@ -38,6 +38,54 @@ the recipe — check free space before believing either.** Per-pin image sizes a
 are recorded with the pins in `team/epic/epic-1-ros2/artifacts/image-pins.md`. *(Host free space is not
 quoted here on purpose: it is not a property of this repository, and a number copied into a page goes
 false the same hour it is written.)*
+
+## Building the workspace in this image — the Slic3r stage
+
+The image builds nothing itself: the checkout is bind-mounted and the build runs in the container. Two steps of
+that build belong to **this** page rather than to the package, because they are properties of the environment
+and of the image, not of the code being compiled:
+
+```bash
+git submodule update --init src/lib/Slic3r    # on the HOST, before the container starts — see below
+# then, in the container at the repository root:
+cd /ws
+touch src/lib/Slic3r/COLCON_IGNORE
+colcon build --merge-install
+# exit 0. proving line, copied from the transcript (measured 2026-12-05, COLD build, image 9d7b0eeb20d8…):
+# Summary: 12 packages finished [4min 35s]
+# transcript: team/epic/epic-1-ros2/artifacts/task-271/raw/08-cold-build-clean-tree-new-image-271-devops-2026-12-05.log
+```
+
+**Why the marker exists, and why it is not in the tree.** The vendored fork carries its own ROS 1 wrapper at
+`src/lib/Slic3r/package.xml`, and that package is **also named `slic3r_wrapper`** — the same name as the
+ament wrapper in `src/lib/slic3r_wrapper`. With the submodule populated and no marker, `colcon list` prints
+both (`slic3r_wrapper src/lib/Slic3r (ros.catkin)` and `slic3r_wrapper src/lib/slic3r_wrapper
+(ros.ament_cmake)`) and the build dies with something that reads like a manifest bug rather than like a
+build-system choice. A `COLCON_IGNORE` inside a submodule belongs to the fork, so it **cannot be versioned
+from this repository**: it is a build-time step. Two consequences people get wrong: a tree-clean proof must be
+taken **without** the marker (while it exists, `git status --porcelain` prints ` M src/lib/Slic3r`, which is
+the marker, not an edit), and the marker is not created by the runner — `docker/branch-check.sh` runs the
+ignore generator in **dry-run** mode, and `--apply` would write inside the submodule.
+
+**The submodule is fetched, not copied.** `git submodule update --init src/lib/Slic3r` runs on the host: a
+container bind-mounting a *worktree* cannot run submodule steps (the tree's `.git` entry is a pointer to a host
+path), and the fetch needs the forge. The gitlink is `48ab075c4c114e07aa935880bcb8f5732cdb37c6` and the fork's
+`master` is that commit, so a fresh anonymous-HTTPS clone reproduces the pin.
+
+**What the image must carry for this stage to work.** The fork's own build file calls
+`find_package(Boost REQUIRED COMPONENTS system thread filesystem)` (`src/lib/Slic3r/src/CMakeLists.txt`, the
+line after `set(Boost_NO_BOOST_CMAKE ON)`), and `libslic3r` really uses `boost::filesystem`. The declared Boost
+set in the recipe above is what satisfies it. Without `libboost-filesystem-dev` the stage dies at
+`Could NOT find Boost (missing: filesystem)` — **at find/link, not at compile**, because the header arrives from
+`libboost1.83-dev` which the other Boost lines pull, which is why the error names a component and not a file.
+Measured both ways on 2026-12-05 in the same clean tree with the same command: green in the image the recipe in
+this directory produced, red at that line in the image the previous recipe produced
+(`team/epic/epic-1-ros2/artifacts/task-271/raw/09-negative-control-cold-stage-in-previous-image-271-devops-2026-12-05.log`).
+
+**The fork's own application is excluded, not repaired.** `src/lib/Slic3r/src/slic3r.cpp` does not compile
+against g++ 13 (it uses `std::ifstream` without including `<fstream>`); the wrapper adds the subdirectory with
+`EXCLUDE_FROM_ALL`, so that target is configured and never compiled. Nothing inside `src/lib/Slic3r` is edited
+from this repository, and the fork's catkin wrapper is not used — this branch has one build system.
 
 ## The dev container — named, and **not verified on this host**
 
@@ -61,15 +109,19 @@ owned by [../../../tools/AGENTS.md](../../../tools/AGENTS.md), in the container'
 branch-verification runner uses, which prints an architecture and a fingerprint of the installed set
 because a container cannot read its own image id. **One current result, and it is the one that matches
 this page's tree.** Measured 2026-12-05 at the SHA in the footer, in image
-`sha256:adfb93c00231fb256b8cda39b67053305add89a7615afc544d01cd376e842606`, exit 0, copied from the run:
+`sha256:9d7b0eeb20d803078356dfb14d4236a1cd78b8905aec776ec35415d75956e06f`, exit 0, copied from the run:
 
 ```
-   installed-set fingerprint: sha256:2f94336362615d5bafe89d5227a45a31ab3709268b81855a83cc9ff8e0ed5811
-   ASSERTED  every declared package is installed in the image: 27 of 27 found, 0 missing
-   counts — recipe: 27 declared | image: 1088 installed | missing: 0 | undeclared: 1061
+   installed-set fingerprint: sha256:9822a7956b99320d43c50c880496abe619e325703add3146bc7741cb984e89a0
+   ASSERTED  every declared package is installed in the image: 28 of 28 found, 0 missing
+   counts — recipe: 28 declared | image: 1091 installed | missing: 0 | undeclared: 1063
 ```
 
-transcript: `team/epic/epic-1-ros2/artifacts/task-270/raw/02-recipe-check-self-mode-270-dev-2026-12-05.log`.
+transcript: `team/epic/epic-1-ros2/artifacts/task-271/raw/05-recipe-check-self-mode-new-vs-previous-271-devops-2026-12-05.log`.
+**The same recipe, run in self mode inside the image the previous recipe commit produced, exits 1 and prints
+`MISSING FROM THE IMAGE: libboost-filesystem-dev`** (same transcript, section B). A green here is a gate because
+the check still goes red on the image it should go red on; a negative control that no longer complains is not a
+gate.
 **The block names the tree and the image it was measured against — quote the block whose tree and image
 match yours, never a bare count, and re-run the instrument rather than carrying a number to another tree.**
 **Superseded measurements of this same check are not kept on this page.** They are in
@@ -86,7 +138,7 @@ the image.
 ## What this page does not cover
 
 - **It does not verify any image except the one it names.** The build command above is verified against
-  the footer image id at the recipe commit that merged into the integration branch; nothing here proves
+  the image id printed in the footer, at the recipe commit the footer names; nothing here proves
   that a tag — including `striga-ros2-dev:jazzy-amd64` — still resolves to that image. **Pin by id.**
 - **It does not cover the production image path at all** — `docker/Dockerfile.proxy` is built by Gitea
   Actions on an arm64 runner and is devops's (rule 16).
@@ -95,13 +147,16 @@ the image.
 - **The container form, the entrypoint rule and the cleanup pair are not here** — they are owned by
   [../../AGENTS.md](../../AGENTS.md).
 
-Verified at `dddeb667a508c77c8ef83b962645512b4e4b88ae` on 2026-12-05 · linux/amd64 · image
-`sha256:adfb93c00231fb256b8cda39b67053305add89a7615afc544d01cd376e842606` — that SHA is the tree the
-recipe-vs-image block above was re-run against; it exited 0 and printed the fingerprint above, and that
-run's transcript header prints the same SHA beside the integration tip read over anonymous HTTPS. **What this page still does not verify:** `run.sh` (see the dev-container section — it breaks three
-rules as it stands), and the image build: its proving line comes from its author's transcript, **nobody has
-rebuilt this recipe and reproduced it**, and the pairing of this recipe with the pinned image rests on the
-install step being byte-identical to the one the image was built from — the hashes are recorded with the
-pins in `team/epic/epic-1-ros2/artifacts/image-pins.md`, which also holds every dated verification
-statement and measurement this page retired.
+Verified at `5864b47a7d3fd77ec1d5f3691be75fafaafa5d0f` on 2026-12-05 · linux/amd64 · image
+`sha256:9d7b0eeb20d803078356dfb14d4236a1cd78b8905aec776ec35415d75956e06f` — that SHA is the recipe commit the
+build block, the Slic3r-stage block and the recipe-vs-image block above were run against (this page's own edit
+lands on top of it, markdown only), and each run's transcript header prints that SHA beside the integration tip
+read over anonymous HTTPS. **What this page still does not verify:** `run.sh` (see the dev-container section — it
+breaks three rules as it stands); the image build and the cold build have **no witness other than their
+author's transcripts** — the reviewer of this change must re-run them, not trust the lines above; and the pairing
+of this recipe with the pinned image rests on the recipe file being byte-identical to the blob the image was
+built from (blob and content hashes are recorded with the pins in
+`team/epic/epic-1-ros2/artifacts/image-pins.md`, which also holds every dated verification statement and
+measurement this page retired). **Nothing on this page says anything about arm64**, including the Boost name the
+recipe now declares.
 
