@@ -60,11 +60,19 @@ MIGRATED = "migrated"
 ABSENT = "absent"
 STATES = (LIVE_DR, MIGRATED, ABSENT)
 
-# state of the fixture as pinned: 4 live-dr, 3 migrated, 0 absent.
+# state of the fixture as pinned: 3 live-dr, 4 migrated, 0 absent.
 FILES = {
     "src/mower_logic/cfg/MowerLogic.cfg": {
-        "state": LIVE_DR,
-        "port": None,
+        "state": MIGRATED,
+        "port": (
+            "task-278 - mower_logic ported to ament_cmake / rclcpp "
+            "(branch task/278-mower-logic-ament, cut from ros2_dev @ 0d0a23d). The codegen "
+            "block is gone because dynamic_reconfigure has no Jazzy release; the live "
+            "declarations are mower_logic::declareParameters() over the binding tables in "
+            "include/mower_logic/MowerLogicConfig.h, which carry the same 61 names, types "
+            "and defaults as this file. The file stays in the tree as the record those "
+            "tables are checked against; it is no longer fed to a generator."
+        ),
         "names": [
             "add_fake_obstacle", "automatic_mode", "battery_empty_voltage", "battery_full_voltage",
             "battery_low_soc", "battery_low_voltage", "battery_shutdown_soc",
