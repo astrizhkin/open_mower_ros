@@ -1,0 +1,211 @@
+# mower_logic — ROS 2 port notes (task-278)
+
+This package was ported from catkin/Noetic to ament_cmake/Jazzy. The build-system change is
+mechanical and reviewable in the diff. Three changes are **not** verifiable by reading the diff,
+because they replace something the reference implementation did with a different mechanism. Each is
+stated here with its evidence, at the commit that introduced it.
+
+Working evidence (scripts, harnesses, run logs) lives under
+`team/epic/epic-1-ros2/artifacts/task-278/` in the epic workspace, not in this repository.
+
+---
+
+## 1. Plan digest: CryptoPP → OpenSSL (proved, and the proof found a difference)
+
+**What changed.** The mowing plan is hashed so a restart can tell whether the plan it is about to
+follow is the plan the checkpoint was written for. The reference used `CryptoPP::SHA256` +
+`CryptoPP::HexEncoder`. `libcrypto++` is not in the pinned ROS 2 dev image and has no rosdep key in
+the released set, so the digest is computed with OpenSSL's EVP interface
+(`include/mower_logic/plan_digest.h`).
+
+**What is held fixed.** Same algorithm (SHA-256), same input bytes (the raw memory of every
+`geometry_msgs::Pose` of every path, in plan order), same encoding (hex, no separator). The layout
+the input bytes depend on is pinned by `static_assert`s in the header: `sizeof(Pose) == 56`, offsets
+0/8/16/24/32/40/48.
+
+**The proof.** `digest_ab.cpp` runs the reference block — copied from
+`git show 0d0a23d:src/mower_logic/src/mower_logic/behaviors/MowingBehavior.cpp`, loop body unchanged
+— and `mower_logic::planDigest()` over the same 750 poses **in one process**, so the comparison is
+byte-for-byte on one input rather than an assumption that two libraries agree. Run in the pinned ROS
+2 dev image (`9d7b0eeb20d8`, `--platform linux/amd64`) with `libcrypto++-dev` 8.9.0 installed **for
+the harness only** — the product does not link CryptoPP and `package.xml` does not declare it.
+
+```
+poses: 750   sizeof(Pose)=56   expected=56
+offsets: pos.x=0 pos.y=8 pos.z=16 ori.x=24 ori.y=32 ori.z=40 ori.w=48
+reference (CryptoPP) : 26D49853D71F11653A9C7EA6346E09ECF1A0DDB9087DA0E26767E81549101EA6
+port      (OpenSSL)  : 26D49853D71F11653A9C7EA6346E09ECF1A0DDB9087DA0E26767E81549101EA6
+bytes equal          : YES
+empty plan reference : E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855
+empty plan port      : E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855
+AB_RC=0
+python hashlib   : 26D49853D71F11653A9C7EA6346E09ECF1A0DDB9087DA0E26767E81549101EA6
+matches C++ side : YES        (digest_ab.py — a third, independent implementation)
+```
+
+**What the proof caught.** The first port emitted **lower-case** hex and the comparison said `NO`:
+CryptoPP's `HexEncoder` emits **upper-case**. The digest string is stored in the checkpoint and
+compared against a freshly computed one to decide resume-or-replan, so its spelling is part of the
+contract. Fixed in commit `9912096` (fix(mower_logic): emit the plan digest in upper-case hex).
+
+**Side finding, recorded not acted on.** The reference source writes `byte` unqualified, which
+compiled against Noetic's CryptoPP but does not compile against 8.9.0, where it is `CryptoPP::byte`.
+Another reason the dependency is dropped rather than carried.
+
+**What this does NOT prove.** That the pose *bytes* the two lines hash are equal in a live run —
+that needs the same plan from the same planner on both lines, and a mowing comparison is blocked
+(§5). What is proved is implementation equivalence on identical input plus the layout asserts.
+
+---
+
+## 2. actionlib + mbf_msgs → rclcpp_action + nav2_msgs (side by side)
+
+There is no `actionlib` and no `mbf_msgs` on Jazzy (measured in the pinned image:
+`ros-jazzy-actionlib` absent, only `actionlib-msgs`; `mbf_msgs` absent). The replacement is
+`rclcpp_action` against nav2's own actions, behind the thin adapters in
+`include/mower_logic/nav_adapters.h` — no behaviour tree, no nav2 bring-up copied in.
+
+### Actions
+
+| | reference (ROS 1) | this port (ROS 2) |
+|---|---|---|
+| follow a path — name | `/move_base_flex/exe_path` | `/follow_path` |
+| follow a path — type | `mbf_msgs/ExePathAction` | `nav2_msgs/action/FollowPath` |
+| follow a path — goal | `path`, `tolerance_from_action`, `dist_tolerance`, `angle_tolerance`, `controller` | `path`, `controller_id`, `goal_checker_id`, `progress_checker_id` |
+| follow a path — result | `path`, `error_code (uint32)`, `error_string` | `std_msgs/Empty result`, `error_code (uint16)`, `error_msg` |
+| follow a path — feedback | `distance_to_goal`, `speed` | `distance_to_goal`, `speed` |
+| drive to a pose — name | `/move_base_flex/move_base` | `/compute_path_to_pose` (then `/follow_path`) |
+| drive to a pose — type | `mbf_msgs/MoveBaseAction` | `nav2_msgs/action/ComputePathToPose` + `FollowPath` |
+| drive to a pose — goal | `target_pose`, `max_replans`, `progress_time`, `controller`, `planner`, `tolerances_from_topic`, `start_tol`, `goal_tol`, `cdist_tol` | `goal`, `start`, `planner_id`, `use_start` (then the FollowPath goal above) |
+| drive to a pose — result | `outcome (uint32)`, `error_code (uint32)` | `path`, `planning_time`, `error_code`, `error_msg` (then the FollowPath result) |
+
+**Goal fields dropped, and why they are not a behaviour change here:** `angle_tolerance`,
+`dist_tolerance`, `tolerance_from_action`, `max_replans`, `progress_time`,
+`tolerances_from_topic`, `start_tol`, `goal_tol`, `cdist_tol`. nav2's `FollowPath` has no such
+fields — tolerances live in the *goal checker* configured on the controller host
+(`src/open_mower/params/nav2_controller_server.yaml`, `mower_goal_checker.controller_name:
+FTCPlanner`), and the FTC plugin never read them on the ROS 1 line. The drop is marked in the
+source where each was removed.
+
+**Result-code semantics differ and the adapter bridges them:** nav2 does not abort a failed goal, it
+**finishes it with `error_code != 0`**. The adapter maps that to `ABORTED`, which is what the
+behaviours polled for. Without that mapping a failed path would look like success.
+
+### Services
+
+| reference | this port |
+|---|---|
+| `/move_base_flex/FTCPlanner/planner_get_progress` | `FTCPlanner/planner_get_progress` |
+
+The ROS 2 FTC plugin registers `<plugin instance>/planner_get_progress` on its controller_server host
+(`src/lib/ftc_local_planner/src/ftc_planner.cpp`, `create_service(name_ + "/planner_get_progress")`).
+The **docking** instance is `DockingFTCPlanner`, so its progress service is
+`/DockingFTCPlanner/planner_get_progress` — this corrects plan §12.3, which named
+`/DockingPlanner/…`. Every other service name the node calls is unchanged
+(`slic3r_coverage_planner/plan_path`, `mower_map_service/*`, `xbot_positioning/*`,
+`xbot/register_actions`, `mower_service/*`); all are now launch parameters with those defaults.
+
+### Consumers checked against the name change
+
+- `src/open_mower/launch/ros2/include/_move_base.launch.py` — remaps `controller_server`'s
+  `follow_path` → `/follow_path` and `planner_server`'s `compute_path_to_pose` →
+  `/compute_path_to_pose`, which is what makes the node's root-level names match the servers.
+- `src/open_mower/params/nav2_controller_server.yaml` — `controller_plugins: ["FTCPlanner",
+  "DockingFTCPlanner"]`, so the progress-service instance name above is the one that exists.
+- `src/mower_simulation` — starts `controller_server` / `planner_server` through the same include.
+- **Stale names my port makes dead, not fixed by me (launch tree is another task's):**
+  `src/open_mower/launch/ros2/uss_slowdown_sim.launch.py:48-49` still records
+  `/move_base_flex/exe_path/goal`, `/move_base_flex/FTCPlanner/global_plan`,
+  `/move_base_flex/GlobalPlanner/plan`; and `src/open_mower/launch/ros2/include/_record.launch.py:22`
+  excludes `/move_base_flex/global_costmap/costmap_updates` and
+  `/move_base_flex/GlobalPlanner/potential`. Those topics do not exist on this branch.
+
+**No type was invented.** Every type named above exists in the tree: `nav2_msgs` 1.3.14 is in the
+pinned image and its `FollowPath` / `ComputePathToPose` definitions are quoted from the installed
+`.action` files.
+
+---
+
+## 3. The checkpoint store: ROS 1 bag → rosbag2 (product-visible format change)
+
+**What changed.** The mowing checkpoint — "where I got to in this area" — was written with the ROS 1
+`rosbag` C++ API to a single file `checkpoint.bag`. That API does not exist on Jazzy. The store is
+now the rosbag2 C++ API (`include/mower_logic/checkpoint_store.h`), which writes a **storage
+directory** named `checkpoint` (a `metadata.yaml` plus one or more chunk files; mcap is the default
+storage on Jazzy).
+
+**What happens to a checkpoint written by the reference.** It is **not read** by this port, and this
+port's store is not readable by the reference. There is no format bridge and none is claimed. On the
+first mowing session after the cutover on a machine that still has an old `checkpoint.bag`,
+`restore_checkpoint()` finds no `checkpoint` store, logs it, and the area is started from the
+beginning — the same code path the reference already took for a corrupt or missing checkpoint. The
+mower re-plans and re-mows the area. Nothing writes to or deletes the old file; it is inert, not
+migrated. Honouring an old checkpoint across the upgrade would be a separate change (read the ROS 1
+bag once, seed the new store) and is not in this port.
+
+**What did not change.** The topic name (`checkpoint`) and the message and its five field names
+(`currentMowingPath`, `currentMowingAreaName`, `currentMowingPoseIndex`,
+`currentMowingPlanDigest`, `currentMowingAngleIncrementSum`). `msg/CheckPoint.msg` is the same file,
+now built with rosidl. Only the container moved.
+
+This is plan §12.4 option (a), and §12.4 says the choice is recorded here, at the mower_logic port.
+
+---
+
+## 4. Parameters: the contract, and the four deliberate changes
+
+`cfg/MowerLogic.cfg` is kept in the tree as the record; it is no longer fed to a generator
+(`dynamic_reconfigure` has no Jazzy release). The live declarations are
+`mower_logic::declareParameters()` over the binding tables in
+`include/mower_logic/MowerLogicConfig.h`: **61 parameters — 15 int, 33 double, 11 bool, 2 string —
+with the same names, types and defaults as the `.cfg`.** The census instrument agrees:
+`src/mower_logic/cfg/MowerLogic.cfg  migrated  61 pinned / 61 in tree`, and
+`tools/config_census/census.py --expect` and `plain_reads.py --expect` both exit 0.
+
+Deliberate changes, each a product change and each named:
+
+1. **The 33 `min`/`max` bounds in the `.cfg` are not re-enforced.** A ROS 2 parameter declaration
+   has no range; out-of-range values are accepted. A wrong-typed value is logged and its default
+   kept.
+2. **The dynamic_reconfigure push is gone.** `mower_logic` re-reads its own parameters through a
+   set-parameters callback; `monitoring` pulls the 61 values from `/mower_logic` on a 1 s timer
+   instead of being pushed them.
+3. **`monitoring`'s cross-node reads change name shape.** ROS 1 had a global parameter server, so
+   `monitoring` read `/mower_comms`-hosted parameters by path. ROS 2 parameters belong to a node, so
+   they are read through a parameter client on the node named by `comms_node_name`
+   (default `/mower_comms`), and because ROS 2 parameter names cannot contain `/`,
+   `mower_xesc/min_motor_rpm` is read as `mower_xesc.min_motor_rpm`. Leaf names and defaults are
+   unchanged (`has_motor_temp` true, `max_pcb_temp` 0, `motor_current_limit` 0.0,
+   `min_motor_rpm_critical` 2300, `min_motor_rpm` 2800, `max_motor_rpm` 3800, `max_motor_temp` 0.0,
+   `min_motor_temp` 0.0). On the deployed parameter set every one of those keys is commented out in
+   `comms_params.yaml`, so the deployed behaviour is the defaults either way.
+4. **`ignore_charging_current` is read from `/mower_logic` by `monitoring`** — it is not one of the
+   61 `.cfg` parameters; it is a parameter the launch passes to `mower_logic` (default `false`) and
+   `monitoring` reads across nodes. It is listed here so the parameter table's 61-vs-47 difference is
+   not read as a missing parameter.
+
+---
+
+## 5. What this port does NOT claim
+
+- **No mowing comparison.** The simulation publishes blade rpm 0 while claiming mowing is enabled,
+  so a blade emergency fires ~10 s into any mowing simulation. A full mowing run against the
+  reference is not meaningful yet and is not claimed. Where that stops verification: the digest is
+  proved on identical input (§1) but not against a live plan from both lines; the checkpoint store is
+  proved to round-trip in isolation, not across a real interrupted session.
+- **No hardware variant.** Everything measured is in the pinned amd64 dev image.
+- **No arm64.** `:jazzy` resolves to an arm64 image on this host; every run here pins
+  `--platform linux/amd64` and the image id.
+- **Nothing downstream of unported packages.** `mower_comms` and `xbot_monitoring` are still catkin
+  and not built on this branch, so behaviour that depends on them is not verified.
+
+---
+
+## 6. Docs this port invalidates
+
+- `src/mower_logic/README.md` — describes the dynamic_reconfigure GUI workflow
+  (`rqt_reconfigure`) and the ROS 1 build.
+- `src/mower_logic/src/mower_logic/behaviors/README.md` — describes the ROS 1 behaviour wiring,
+  including the `move_base_flex` action names.
+
+Both still describe the reference. They were not rewritten here; the port's contract is this file.
