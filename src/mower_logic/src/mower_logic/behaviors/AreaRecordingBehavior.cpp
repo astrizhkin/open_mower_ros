@@ -64,7 +64,7 @@ Behavior *AreaRecordingBehavior::execute() {
 
           mower_logic::ServiceCall<mower_map::srv::SetDockingPointSrv> set_docking_point_srv;
           set_docking_point_srv.request.docking_pose = pos;
-          auto result = mower_logic::callService(*set_docking_point_client, nodeContext, set_docking_point_srv, std::chrono::seconds(10));
+          auto result = mower_logic::callService(*set_docking_point_client, nodeContext, set_docking_point_srv);
 
           has_first_docking_pos = false;
           update_actions();
@@ -110,7 +110,7 @@ Behavior *AreaRecordingBehavior::execute() {
       mower_logic::ServiceCall<mower_map::srv::AddMowingAreaSrv> srv;
       srv.request.area = result;
       srv.request.area.area_type = area_type;
-      if (mower_logic::callService(*add_mowing_area_client, nodeContext, srv, std::chrono::seconds(10))) {
+      if (mower_logic::callService(*add_mowing_area_client, nodeContext, srv)) {
         RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] Area added successfully");
       } else {
         RCLCPP_ERROR_STREAM(lg(), "[AreaRecordingBehavior] error adding area");

@@ -95,6 +95,20 @@ inline std::ostream& operator<<(std::ostream& os, NavState s) {
 // Bounded wait on a future, in slices, so a shutdown that arrives while a goal is being sent
 // returns instead of hanging: task-275 mechanism A is "a node resumes after the context was
 // invalidated and keeps creating entities on it". Every wait here re-checks the context.
+//
+// THE BOUND HERE IS DELIBERATE, AND IT IS A DIFFERENT FAMILY FROM THE SERVICE CALLS
+// (declared with task-278 review finding F1)
+//   The two callers pass 10 s, and they wait for the GOAL-SEND ACK — not for the action to
+//   finish. That is not the reference's shape either, but making it unbounded would move it
+//   further away, not closer: the reference's actionlib `sendGoal()` does not wait at all, it
+//   queues the goal and the behaviour polls `getState()` afterwards (`sendGoalAndWait()` is the
+//   one exception, in DebugBehavior). rclcpp_action hands back a future for the acceptance, so
+//   this port waits for the acceptance in order to set the same NavState the poll would have
+//   set. A bound on a local handshake is a different quantity from a bound on a computation:
+//   `slic3r_coverage_planner/plan_path` can legitimately take minutes on a real area, which is
+//   why service_call.h has no bound at all, while an ack that has not arrived in 10 s means the
+//   server is not answering and the behaviour should go LOST rather than block the state machine.
+//   The value is not measured against a live controller_server — that is named as unverified.
 template <typename FutureT>
 static bool waitFuture(FutureT& future, std::chrono::nanoseconds total, const rclcpp::Context::SharedPtr& context) {
   auto deadline = std::chrono::steady_clock::now() + total;

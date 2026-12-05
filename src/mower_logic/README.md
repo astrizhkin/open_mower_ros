@@ -494,6 +494,26 @@ for.
 
 ---
 
+### Service calls: the wait is unbounded, and that is the contract
+
+Every service call in this package goes through `mower_logic::callService()`
+(`include/mower_logic/service_call.h`), which **has no timeout**. A call ends when the response
+arrives, when the node shuts down, or when the server disappears mid-call — never because a clock
+ran out. That matches the reference, whose `ros::ServiceClient::call()` blocked with no timeout.
+
+This matters most in `MOWING`: the angle search issues **63** `slic3r_coverage_planner/plan_path`
+calls per area, plus the final one, and a coverage plan on a real area can take a long time. A
+timeout there does not look like a timeout — it looks like a wrong mowing angle (the slow angle is
+skipped) or an abandoned area (`Error during coverage planning`). If a bound is ever added it must be
+a declared product decision with a measured allowance for `plan_path`, not a default in the helper.
+
+The bounds that do exist are declared: **60 s** for each startup service/action existence wait (the
+reference's own `waitForExistence(60 s)`), and **10 s** for an action **goal-send acknowledgement**
+(`nav_adapters.h`) — a local handshake, not a computation. The 10 s value is not measured against a
+live `controller_server`; it is named as unverified.
+
+---
+
 ## Open questions
 
 - **`extern void setEmergencyMode(bool emergency);` in `IdleBehavior.cpp:23` does not match the actual

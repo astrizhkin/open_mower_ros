@@ -297,7 +297,7 @@ void DockingBehavior::enter() {
 
   // Get the docking pose in map
   mower_logic::ServiceCall<mower_map::srv::GetDockingPointSrv> get_docking_point_srv;
-  mower_logic::callService(*dockingPointClient, nodeContext, get_docking_point_srv, std::chrono::seconds(10));
+  mower_logic::callService(*dockingPointClient, nodeContext, get_docking_point_srv);
   docking_pose_stamped.pose = get_docking_point_srv.response->docking_pose;
   docking_pose_stamped.header.frame_id = "map";
   docking_pose_stamped.header.stamp = nowT();

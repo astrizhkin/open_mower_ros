@@ -44,14 +44,14 @@ std::string IdleBehavior::state_name() {
 Behavior *IdleBehavior::execute() {
   // Check, if we have a configured map. If not, print info and go to area recorder
   mower_logic::ServiceCall<mower_map::srv::GetMowingAreasSrv> mapSrv;
-  if (!mower_logic::callService(*getAreasClient, nodeContext, mapSrv, std::chrono::seconds(10))) {
+  if (!mower_logic::callService(*getAreasClient, nodeContext, mapSrv)) {
     RCLCPP_WARN(lg(), "[IdleBehavior] We don't have a mowing areas configured. Starting Area Recorder!");
     return &AreaRecordingBehavior::INSTANCE;
   }
 
   // Check, if we have a docking position. If not, print info and go to area recorder
   mower_logic::ServiceCall<mower_map::srv::GetDockingPointSrv> get_docking_point_srv;
-  if (!mower_logic::callService(*dockingPointClient, nodeContext, get_docking_point_srv, std::chrono::seconds(10))) {
+  if (!mower_logic::callService(*dockingPointClient, nodeContext, get_docking_point_srv)) {
     RCLCPP_WARN(lg(), "[IdleBehavior] We don't have a docking point configured. Starting Area Recorder!");
     return &AreaRecordingBehavior::INSTANCE;
   }

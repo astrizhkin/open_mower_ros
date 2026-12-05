@@ -861,8 +861,7 @@ void highLevelCommand(const std::shared_ptr<rmw_request_id_t> /*request_header*/
       }
       mower_logic::ServiceCall<mower_map::srv::ClearMapSrv> clear_map_srv;
       // TODO check result
-      mower_logic::callService<mower_map::srv::ClearMapSrv>(*clearMapClient, nodeContext, clear_map_srv.request,
-                                                            std::chrono::seconds(10));
+      mower_logic::callService<mower_map::srv::ClearMapSrv>(*clearMapClient, nodeContext, clear_map_srv.request);
 
       // Abort the current behavior. Idle will refresh and go to AreaRecorder, AreaRecorder will to to Idle wich will go
       // to a fresh AreaRecorder
@@ -901,8 +900,7 @@ bool handleNewMapAction(const std::string& map_name) {
   new_map_srv.request.longitude = last_gnss_info.base_lon_deg;
   new_map_srv.request.height = last_gnss_info.base_height_m;
   auto response =
-      mower_logic::callService<mower_map::srv::NewMapSrv>(*newMapClient, nodeContext, new_map_srv.request,
-                                                          std::chrono::seconds(10));
+      mower_logic::callService<mower_map::srv::NewMapSrv>(*newMapClient, nodeContext, new_map_srv.request);
   if (!response || !response->success) {
     RCLCPP_ERROR_STREAM(lg(), "[mower_logic] Failed to create new map");
     return false;

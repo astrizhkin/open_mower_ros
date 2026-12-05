@@ -45,7 +45,7 @@ static void perimeterReceived(const mower_msgs::msg::Perimeter::SharedPtr msg) {
 static Behavior* shutdownConnections() {
   mower_logic::ServiceCall<mower_msgs::srv::PerimeterControlSrv> p;
   p.request.listen_on = 0;
-  if (mower_logic::callService(*perimeterClient, nodeContext, p, std::chrono::seconds(10))) {
+  if (mower_logic::callService(*perimeterClient, nodeContext, p)) {
     RCLCPP_INFO(lg(), "Perimeter deactivated.");
   } else {
     RCLCPP_ERROR(lg(), "Failed to deactivate perimeter.");
@@ -357,7 +357,7 @@ int PerimeterBase::setupConnections() {
   mower_logic::ServiceCall<mower_msgs::srv::PerimeterControlSrv> p;
   direction = config.perimeter_signal > 0 ? 1 : -1;
   p.request.listen_on = direction * config.perimeter_signal;
-  if (mower_logic::callService(*perimeterClient, nodeContext, p, std::chrono::seconds(10))) {
+  if (mower_logic::callService(*perimeterClient, nodeContext, p)) {
     RCLCPP_INFO(lg(), "Perimeter activated");
     return 1;
   }

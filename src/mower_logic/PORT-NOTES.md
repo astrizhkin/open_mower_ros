@@ -221,6 +221,43 @@ Deliberate changes, each a product change and each named:
    `monitoring` reads across nodes. It is listed here so the parameter table's 61-vs-47 difference is
    not read as a missing parameter.
 
+6. **Service-call waits are unbounded, as the reference's — and that is the contract.**
+   (Review finding F1; the bound it removes was introduced by this port, in the commit labelled
+   mechanical, and was not declared here or on the package page.)
+
+   `include/mower_logic/service_call.h` waits for a service response with **no time bound**. The
+   only exits are: the response arrives, the node context goes away (shutdown), or the server
+   disappears while the request is outstanding. The reference's `ros::ServiceClient::call()` blocked
+   with no timeout (`0d0a23d:src/mower_logic/src/mower_logic/behaviors/MowingBehavior.cpp:229` and
+   `:246`), and the port now matches that.
+
+   Why the bound mattered. `MowingBehavior`'s angle search issues **63** coverage-planning calls —
+   `for(double test_angle = 0; test_angle < M_PI*2; test_angle += 0.1)`, counted from the loop's own
+   bounds — plus the final one, **64 per mowing area**. A plan that answers later than a 10 s cap is
+   not slow on this port, it is failed: the angle is silently skipped in the search, so the chosen
+   mowing angle can be wrong, and on the final call the area is abandoned with
+   `Error during coverage planning`. On the reference the same call waited.
+
+   Measured, not asserted — `team/epic/epic-1-ros2/artifacts/task-278/f1_service_wait_ab.cpp` is one
+   source built twice, against the capped header and the fixed header, calling a planner peer that
+   answers after 15 s. The capped build returns no response at ~10 s on all three calls; the fixed
+   build returns a response at ~15 s on all three. The same harness with `--interrupt-after` shows
+   the unbounded wait still ending on a context shutdown, which is the property the bound was never
+   needed to provide.
+
+   Two bounds in this package are **kept**, and are declared here rather than left implicit:
+   the startup service/action existence waits (`wait_for_service` / `waitServer`, 60 s each, the
+   reference's own `waitForExistence(60 s)`), and the action **goal-send ack** wait in
+   `include/mower_logic/nav_adapters.h` (`waitFuture`, 10 s). The second is a different family: the
+   reference's actionlib `sendGoal()` does not wait at all, while `rclcpp_action` hands back a future
+   for the acceptance, so the port waits for the acceptance to set the same state. A bound on a local
+   handshake is not a bound on a computation. **The 10 s ack value is not measured against a live
+   `controller_server` — that is named as unverified.**
+
+   If a bound is ever wanted on a service call it is a product decision with a measured allowance per
+   service — `slic3r_coverage_planner/plan_path` on a real area is the call that would need the
+   number — not a default in a helper that every call site inherits.
+
 ---
 
 ## 5. What this port does NOT claim
