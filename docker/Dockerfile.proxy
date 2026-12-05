@@ -1,10 +1,15 @@
 # Get a base image
 # NAMED GAP, chosen not accidental: the old base was osrf/ros:noetic-desktop-full, a desktop
 # metapackage. A Jazzy desktop metapackage is multi-GB (reasoned from the base class, not
-# measured - it was never pulled on this host) and the host has ~6.5 G free, where a
-# half-failed pull looks exactly like a compiler error. The harness is headless, so rviz,
-# rqt and plotjuggler are NOT installed here; they belong on a desktop machine. Anyone who
-# needs them should use a desktop image, not grow this one.
+# measured - it was never pulled on this host), and a half-failed pull looks exactly like a
+# compiler error. So the machine doing the pull measures its own free space before starting
+# one, on the filesystem the image store actually lives on:
+#   df -h "$(docker info --format '{{.DockerRootDir}}')"
+# Where that path is not visible to the shell - a CLI talking to a daemon on another
+# filesystem - run plain `df -h` and read the line for the store's mount. No free-space
+# figure belongs in this file: it is a property of the machine pulling, not of this recipe.
+# The harness is headless, so rviz, rqt and plotjuggler are NOT installed here; they belong
+# on a desktop machine. Anyone who needs them should use a desktop image, not grow this one.
 FROM docker.io/ros:jazzy-ros-base AS base
 ENV DEBIAN_FRONTEND=noninteractive
 
