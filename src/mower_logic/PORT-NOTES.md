@@ -182,7 +182,7 @@ Deliberate changes, each a product change and each named:
 
 1. **The 33 `min`/`max` bounds in the `.cfg` are not re-enforced.** A ROS 2 parameter declaration
    has no range; out-of-range values are accepted. A value of a type this node cannot parse is a
-   different matter and is not accepted — see item 5.
+   different matter and is not accepted — see item 4.
 2. **The dynamic_reconfigure push is gone.** `mower_logic` re-reads its own parameters through a
    set-parameters callback; `monitoring` pulls the 61 values from `/mower_logic` on a 1 s timer
    instead of being pushed them.
@@ -195,7 +195,7 @@ Deliberate changes, each a product change and each named:
    `min_motor_rpm_critical` 2300, `min_motor_rpm` 2800, `max_motor_rpm` 3800, `max_motor_temp` 0.0,
    `min_motor_temp` 0.0). On the deployed parameter set every one of those keys is commented out in
    `comms_params.yaml`, so the deployed behaviour is the defaults either way.
-5. **The launch tree's string spelling is accepted, not rejected.** The launch substitutes these
+4. **The launch tree's string spelling is accepted, not rejected.** The launch substitutes these
    values from the environment, so they arrive as strings
    (`src/open_mower/launch/ros2/open_mower.launch.py:71`
    `"automatic_mode": om_env.defaulted("OM_AUTOMATIC_MODE", "0")`). A strictly typed declaration
@@ -241,7 +241,7 @@ Deliberate changes, each a product change and each named:
    handled. A non-empty string that does not parse is the case that stops the node. The three cases
    are separated in `mower_logic::ConfigRead::rejected` and `mower_logic::isUnsetSpelling()`.
 
-4. **`ignore_charging_current` is read from `/mower_logic` by `monitoring`** — it is not one of the
+5. **`ignore_charging_current` is read from `/mower_logic` by `monitoring`** — it is not one of the
    61 `.cfg` parameters; it is a parameter the launch passes to `mower_logic` (default `false`) and
    `monitoring` reads across nodes. It is listed here so the parameter table's 61-vs-47 difference is
    not read as a missing parameter.
