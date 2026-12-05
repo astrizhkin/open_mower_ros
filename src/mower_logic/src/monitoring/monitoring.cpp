@@ -16,39 +16,104 @@
 //
 //
 
+// ROS 2 (ament / rclcpp) port — task-278.
+//
+// What this executable does is unchanged: it republishes the mower's sensors as
+// xbot_monitoring/sensors/<id>/{info,data} and a combined xbot_monitoring/robot_state.
+//
+// The two things that had no ROS 2 equivalent and what replaced them:
+//   * dynamic_reconfigure::Client on /mower_logic. There is no Jazzy dynamic_reconfigure, so the
+//     config is read with a parameter client and re-read on a timer. The push model is gone; the
+//     poll interval is 1 s, which is well inside the 2 Hz the sensor output is already rate-limited
+//     to.
+//   * ros::NodeHandle("/mower_comms") + paramNh->param(...). ROS 1 had a GLOBAL parameter server,
+//     so this node could read another node's parameters by name. ROS 2 parameters belong to a node
+//     and are read through a parameter client. The names are preserved except for the separator:
+//     ROS 2 parameter names cannot contain '/', so `mower_xesc/min_motor_rpm` becomes
+//     `mower_xesc.min_motor_rpm`. The defaults are unchanged, and on the deployed mower every one
+//     of those keys is commented out in comms_params.yaml, so the defaults are what the deployed
+//     machine actually uses.
+
+#include <tf2/LinearMath/Quaternion.h>
+#include <tf2/LinearMath/Vector3.h>
+#include <tf2/utils.h>
+
+#include <chrono>
 #include <cmath>
-#include <dynamic_reconfigure/client.h>
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "rclcpp/executors/single_threaded_executor.hpp"
+#include "rclcpp/parameter_client.hpp"
 
 #include "mower_logic/MowerLogicConfig.h"
-#include "mower_msgs/HighLevelStatus.h"
-#include "mower_msgs/Status.h"
-#include "ros/ros.h"
-#include "xbot_msgs/AbsolutePose.h"
-#include "xbot_msgs/RobotState.h"
-#include "xbot_msgs/SensorDataDouble.h"
-#include "xbot_msgs/SensorInfo.h"
-#include <std_msgs/Float32.h>
+#include "mower_logic/node_state.h"
 
-#include "nav_msgs/Odometry.h"
-#include "tf2_geometry_msgs/tf2_geometry_msgs.h"
-#include "tf2/LinearMath/Quaternion.h"
-#include "tf2/LinearMath/Vector3.h"
+#include "nav_msgs/msg/odometry.hpp"
+#include "std_msgs/msg/float32.hpp"
 
-ros::Publisher state_pub;
-xbot_msgs::RobotState state;
+#include "mower_msgs/msg/high_level_status.hpp"
+#include "mower_msgs/msg/status.hpp"
+#include "xbot_msgs/msg/absolute_pose.hpp"
+#include "xbot_msgs/msg/robot_state.hpp"
+#include "xbot_msgs/msg/sensor_data_double.hpp"
+#include "xbot_msgs/msg/sensor_info.hpp"
 
-ros::NodeHandle *n;
+// node_state.h declares these; each executable in this package defines its own set.
+rclcpp::Node::SharedPtr n;
+rclcpp::Clock::SharedPtr nodeClock;
+rclcpp::Context::SharedPtr nodeContext;
 
-ros::Time last_status_update(0);
-ros::Time last_pose_update(0);
-ros::Time last_odom_3d_update(0);
+rclcpp::Publisher<xbot_msgs::msg::RobotState>::SharedPtr state_pub;
+xbot_msgs::msg::RobotState state;
 
-ros::NodeHandle *paramNh;
+rclcpp::Time last_status_update = mower_logic::zeroTime();
+rclcpp::Time last_pose_update = mower_logic::zeroTime();
+rclcpp::Time last_odom_3d_update = mower_logic::zeroTime();
 
-dynamic_reconfigure::Client<mower_logic::MowerLogicConfig> *reconfigClient;
+// The ROS 1 "/mower_comms" NodeHandle, and the dynamic_reconfigure client on /mower_logic.
+std::shared_ptr<rclcpp::SyncParametersClient> commsParams;
+std::shared_ptr<rclcpp::SyncParametersClient> logicParams;
 mower_logic::MowerLogicConfig mower_logic_config;
 
-typedef const mower_msgs::Status::ConstPtr StatusPtr;
+// Node names are parameters so a rename is a launch edit, not a code edit.
+std::string comms_node_name = "/mower_comms";
+std::string logic_node_name = "/mower_logic";
+
+using StatusPtr = mower_msgs::msg::Status::ConstSharedPtr;
+
+// ROS 2 parameter names cannot contain '/'. The ROS 1 reads were `mower_xesc/max_pcb_temp`; the
+// ROS 2 name is `mower_xesc.max_pcb_temp`. Leaf names and defaults are unchanged.
+static std::string dotted(const std::string& path) {
+  std::string out = path;
+  std::replace(out.begin(), out.end(), '/', '.');
+  return out;
+}
+
+static double commsParam(const std::string& path, double def) {
+  if (!commsParams || !nodeContext->is_valid()) {
+    return def;
+  }
+  return commsParams->get_parameter(dotted(path), def);
+}
+
+static bool commsParamBool(const std::string& path, bool def) {
+  if (!commsParams || !nodeContext->is_valid()) {
+    return def;
+  }
+  return commsParams->get_parameter(dotted(path), def);
+}
+
+static bool logicParamBool(const std::string& name, bool def) {
+  if (!logicParams || !nodeContext->is_valid()) {
+    return def;
+  }
+  return logicParams->get_parameter(name, def);
+}
 
 // Sensor configuration
 struct SensorConfig {
@@ -57,74 +122,75 @@ struct SensorConfig {
   uint8_t value_desc;
   uint16_t e3_key;   // E3 sensor key (0x04xx), 0 if not assigned
   std::function<double(StatusPtr)> getStatusSensorValueCB = nullptr;
-  std::function<void(SensorConfig &sensor_config)> setSensorLimitsCB = nullptr;
+  std::function<void(SensorConfig& sensor_config)> setSensorLimitsCB = nullptr;
   std::string param_path = "";              // Path to parameters
   std::function<bool()> existCB = nullptr;  // nullptr = no callback for exist check = enabled
-  xbot_msgs::SensorInfo si;                 // SensorInfo Msg
-  ros::Publisher si_pub;                    // SensorInfo publisher
-  ros::Publisher data_pub;                  // Sensor-data publisher
+  xbot_msgs::msg::SensorInfo si;            // SensorInfo Msg
+  rclcpp::Publisher<xbot_msgs::msg::SensorInfo>::SharedPtr si_pub;
+  rclcpp::Publisher<xbot_msgs::msg::SensorDataDouble>::SharedPtr data_pub;
 };
 
 // Forward declare set_limits_* callback functions
-void set_limits_battery_v(SensorConfig &sensor_config);
-void set_limits_battery_current(SensorConfig &sensor_config);
-void set_limits_battery_soc(SensorConfig &sensor_config);
-void set_limits_battery_temperature(SensorConfig &sensor_config);
-void set_limits_charge_v(SensorConfig &sensor_config);
-void set_limits_esc_temp(SensorConfig &sensor_config);
-void set_limits_mow_motor_current(SensorConfig &sensor_config);
-void set_limits_mow_motor_rpm(SensorConfig &sensor_config);
-void set_limits_mow_motor_temp(SensorConfig &sensor_config);
+void set_limits_battery_v(SensorConfig& sensor_config);
+void set_limits_battery_current(SensorConfig& sensor_config);
+void set_limits_battery_soc(SensorConfig& sensor_config);
+void set_limits_battery_temperature(SensorConfig& sensor_config);
+void set_limits_charge_v(SensorConfig& sensor_config);
+void set_limits_esc_temp(SensorConfig& sensor_config);
+void set_limits_mow_motor_current(SensorConfig& sensor_config);
+void set_limits_mow_motor_rpm(SensorConfig& sensor_config);
+void set_limits_mow_motor_temp(SensorConfig& sensor_config);
 
 // Place all sensors in a key=sensor.id -> SensorConfig map
 // clang-format off
 std::map<std::string, SensorConfig> sensor_configs{
-  {"om_v_charge",          {"V Charge",         "V",   xbot_msgs::SensorInfo::VALUE_DESCRIPTION_VOLTAGE,   0x0400, [](StatusPtr msg) { return msg->v_charge; }, &set_limits_charge_v}},
-  {"om_v_battery",         {"V Battery",        "V",   xbot_msgs::SensorInfo::VALUE_DESCRIPTION_VOLTAGE,   0x0401, [](StatusPtr msg) { return msg->v_battery; }, &set_limits_battery_v}},
-  {"om_battery_soc",       {"Battery SOC",      "%",   xbot_msgs::SensorInfo::VALUE_DESCRIPTION_PERCENT,   0x0000, [](StatusPtr msg) { return msg->battery_soc; }, &set_limits_battery_soc}},
-  {"om_battery_current",   {"Battery Current",  "A",   xbot_msgs::SensorInfo::VALUE_DESCRIPTION_CURRENT,   0x0403, [](StatusPtr msg) { return msg->battery_current; }, &set_limits_battery_current, "", [](){ return !paramNh->param("/mower_logic/ignore_charging_current", false); }}},
-  {"om_battery_temperature",{"Battery Temp",    "deg.C",xbot_msgs::SensorInfo::VALUE_DESCRIPTION_TEMPERATURE,0x0404, [](StatusPtr msg) { return msg->battery_temperature; }, &set_limits_battery_temperature}},
-  {"om_rear_esc_temp",     {"Rear ESC Temp",    "deg.C",xbot_msgs::SensorInfo::VALUE_DESCRIPTION_TEMPERATURE,0x0405, [](StatusPtr msg) { return msg->rear_left_esc_status.temperature_pcb; }, &set_limits_esc_temp, "rear_left_xesc"}},
-  //{"om_rear_left_esc_temp", {"Rear Left ESC Temp", "deg.C", xbot_msgs::SensorInfo::VALUE_DESCRIPTION_TEMPERATURE, 0x0406, [](StatusPtr msg) { return msg->rear_left_esc_status.temperature_pcb; }, &set_limits_esc_temp, "rear_left_xesc"}},
-  //{"om_rear_right_esc_temp",{"Rear Right ESC Temp","deg.C", xbot_msgs::SensorInfo::VALUE_DESCRIPTION_TEMPERATURE, 0x0407, [](StatusPtr msg) { return msg->rear_right_esc_status.temperature_pcb; }, &set_limits_esc_temp, "rear_right_xesc"}},
-  {"om_front_esc_temp",    {"Front ESC Temp",   "deg.C",xbot_msgs::SensorInfo::VALUE_DESCRIPTION_TEMPERATURE,0x0408, [](StatusPtr msg) { return msg->front_left_esc_status.temperature_pcb; }, &set_limits_esc_temp, "front_left_xesc"}},
-  //{"om_front_left_esc_temp", {"Front Left ESC Temp", "deg.C", xbot_msgs::SensorInfo::VALUE_DESCRIPTION_TEMPERATURE, 0x0409, [](StatusPtr msg) { return msg->front_left_esc_status.temperature_pcb; }, &set_limits_esc_temp, "front_left_xesc"}},
-  //{"om_front_right_esc_temp",{"Front Right ESC Temp","deg.C", xbot_msgs::SensorInfo::VALUE_DESCRIPTION_TEMPERATURE, 0x040A, [](StatusPtr msg) { return msg->front_right_esc_status.temperature_pcb; }, &set_limits_esc_temp, "front_right_xesc"}},
-  {"om_mow_esc_temp",      {"Mow ESC Temp",     "deg.C",xbot_msgs::SensorInfo::VALUE_DESCRIPTION_TEMPERATURE,0x040B, [](StatusPtr msg) { return msg->mow_esc_status.temperature_pcb; }, &set_limits_esc_temp, "mower_xesc"}},
-  {"om_mow_motor_temp",    {"Mow Motor Temp",   "deg.C",xbot_msgs::SensorInfo::VALUE_DESCRIPTION_TEMPERATURE,0x040C, [](StatusPtr msg) { return msg->mow_esc_status.temperature_motor; }, &set_limits_mow_motor_temp, "mower_xesc", [](){ return paramNh->param("mower_xesc/has_motor_temp", true); }}},
-  {"om_mow_motor_current", {"Mow Motor Current","A",   xbot_msgs::SensorInfo::VALUE_DESCRIPTION_CURRENT,   0x040D, [](StatusPtr msg) { return msg->mow_esc_status.current; }, &set_limits_mow_motor_current, "mower_xesc"}},
-  {"om_mow_motor_rpm",     {"Mow Motor RPM",    "rpm", xbot_msgs::SensorInfo::VALUE_DESCRIPTION_RPM,       0x040E, [](StatusPtr msg) { return msg->mow_esc_status.rpm; }, &set_limits_mow_motor_rpm, "mower_xesc"}},
-  {"om_gps_accuracy",      {"GPS Accuracy",     "m",   xbot_msgs::SensorInfo::VALUE_DESCRIPTION_DISTANCE, 0x040F}},
-  {"om_rssi",              {"Radio RSSI",       "dBm", xbot_msgs::SensorInfo::VALUE_DESCRIPTION_SIGNAL,   0x0410}},
-  {"om_surface_angle",     {"Surface Angle",    "deg", xbot_msgs::SensorInfo::VALUE_DESCRIPTION_DEGREE,   0x0000}},
-  {"om_height",            {"Height",           "m",   xbot_msgs::SensorInfo::VALUE_DESCRIPTION_DISTANCE, 0x0000}},
+  {"om_v_charge",          {"V Charge",         "V",   xbot_msgs::msg::SensorInfo::VALUE_DESCRIPTION_VOLTAGE,   0x0400, [](StatusPtr msg) { return msg->v_charge; }, &set_limits_charge_v}},
+  {"om_v_battery",         {"V Battery",        "V",   xbot_msgs::msg::SensorInfo::VALUE_DESCRIPTION_VOLTAGE,   0x0401, [](StatusPtr msg) { return msg->v_battery; }, &set_limits_battery_v}},
+  {"om_battery_soc",       {"Battery SOC",      "%",   xbot_msgs::msg::SensorInfo::VALUE_DESCRIPTION_PERCENT,   0x0000, [](StatusPtr msg) { return msg->battery_soc; }, &set_limits_battery_soc}},
+  {"om_battery_current",   {"Battery Current",  "A",   xbot_msgs::msg::SensorInfo::VALUE_DESCRIPTION_CURRENT,   0x0403, [](StatusPtr msg) { return msg->battery_current; }, &set_limits_battery_current, "", [](){ return !logicParamBool("ignore_charging_current", false); }}},
+  {"om_battery_temperature",{"Battery Temp",    "deg.C",xbot_msgs::msg::SensorInfo::VALUE_DESCRIPTION_TEMPERATURE,0x0404, [](StatusPtr msg) { return msg->battery_temperature; }, &set_limits_battery_temperature}},
+  {"om_rear_esc_temp",     {"Rear ESC Temp",    "deg.C",xbot_msgs::msg::SensorInfo::VALUE_DESCRIPTION_TEMPERATURE,0x0405, [](StatusPtr msg) { return msg->rear_left_esc_status.temperature_pcb; }, &set_limits_esc_temp, "rear_left_xesc"}},
+  //{"om_rear_left_esc_temp", {"Rear Left ESC Temp", "deg.C", xbot_msgs::SensorInfo::VALUE_DESCRIPTION_TEMPERATURE,  0x0406, [](StatusPtr msg) { return msg->rear_left_esc_status.temperature_pcb; }, &set_limits_esc_temp, "rear_left_xesc"}},
+  //{"om_rear_right_esc_temp",{"Rear Right ESC Temp","deg.C", xbot_msgs::SensorInfo::VALUE_DESCRIPTION_TEMPERATURE,  0x0407, [](StatusPtr msg) { return msg->rear_right_esc_status.temperature_pcb; }, &set_limits_esc_temp, "rear_right_xesc"}},
+  {"om_front_esc_temp",    {"Front ESC Temp",   "deg.C",xbot_msgs::msg::SensorInfo::VALUE_DESCRIPTION_TEMPERATURE,0x0408, [](StatusPtr msg) { return msg->front_left_esc_status.temperature_pcb; }, &set_limits_esc_temp, "front_left_xesc"}},
+  //{"om_front_left_esc_temp", {"Front Left ESC Temp", "deg.C", xbot_msgs::SensorInfo::VALUE_DESCRIPTION_TEMPERATURE,0x0409, [](StatusPtr msg) { return msg->front_left_esc_status.temperature_pcb; }, &set_limits_esc_temp, "front_left_xesc"}},
+  //{"om_front_right_esc_temp",{"Front Right ESC Temp","deg.C", xbot_msgs::SensorInfo::VALUE_DESCRIPTION_TEMPERATURE,0x040A, [](StatusPtr msg) { return msg->front_right_esc_status.temperature_pcb; }, &set_limits_esc_temp, "front_right_xesc"}},
+  {"om_mow_esc_temp",      {"Mow ESC Temp",     "deg.C",xbot_msgs::msg::SensorInfo::VALUE_DESCRIPTION_TEMPERATURE,0x040B, [](StatusPtr msg) { return msg->mow_esc_status.temperature_pcb; }, &set_limits_esc_temp, "mower_xesc"}},
+  {"om_mow_motor_temp",    {"Mow Motor Temp",   "deg.C",xbot_msgs::msg::SensorInfo::VALUE_DESCRIPTION_TEMPERATURE,0x040C, [](StatusPtr msg) { return msg->mow_esc_status.temperature_motor; }, &set_limits_mow_motor_temp, "mower_xesc", [](){ return commsParamBool("mower_xesc/has_motor_temp", true); }}},
+  {"om_mow_motor_current", {"Mow Motor Current","A",   xbot_msgs::msg::SensorInfo::VALUE_DESCRIPTION_CURRENT,   0x040D, [](StatusPtr msg) { return msg->mow_esc_status.current; }, &set_limits_mow_motor_current, "mower_xesc"}},
+  {"om_mow_motor_rpm",     {"Mow Motor RPM",    "rpm", xbot_msgs::msg::SensorInfo::VALUE_DESCRIPTION_RPM,       0x040E, [](StatusPtr msg) { return msg->mow_esc_status.rpm; }, &set_limits_mow_motor_rpm, "mower_xesc"}},
+  {"om_gps_accuracy",      {"GPS Accuracy",     "m",   xbot_msgs::msg::SensorInfo::VALUE_DESCRIPTION_DISTANCE, 0x040F}},
+  {"om_rssi",              {"Radio RSSI",       "dBm", xbot_msgs::msg::SensorInfo::VALUE_DESCRIPTION_SIGNAL,   0x0410}},
+  {"om_surface_angle",     {"Surface Angle",    "deg", xbot_msgs::msg::SensorInfo::VALUE_DESCRIPTION_DEGREE,   0x0000}},
+  {"om_height",            {"Height",           "m",   xbot_msgs::msg::SensorInfo::VALUE_DESCRIPTION_DISTANCE, 0x0000}},
 };
 // clang-format on
 
-void status(StatusPtr &msg) {
+void status(const mower_msgs::msg::Status::SharedPtr msg) {
   // Rate limit to 2Hz
-  if ((msg->stamp - last_status_update).toSec() < 0.5) return;
-  last_status_update = msg->stamp;
+  rclcpp::Time stamp(msg->stamp);
+  if ((stamp - last_status_update).seconds() < 0.5) return;
+  last_status_update = stamp;
 
-  xbot_msgs::SensorDataDouble sensor_data;
+  xbot_msgs::msg::SensorDataDouble sensor_data;
   sensor_data.stamp = msg->stamp;
 
-  for (auto &sc_pair : sensor_configs) {
+  for (auto& sc_pair : sensor_configs) {
     // Skip if sensor doesn't exists or is disabled
     if (sc_pair.second.existCB && !sc_pair.second.existCB()) continue;
 
     if (sc_pair.second.getStatusSensorValueCB) {
       sensor_data.data = sc_pair.second.getStatusSensorValueCB(msg);
-      sc_pair.second.data_pub.publish(sensor_data);
+      sc_pair.second.data_pub->publish(sensor_data);
     }
   }
 
   state.emergency_high_level = msg->emergency_high_level;
   state.emergency_low_level = msg->emergency_low_level;
-  state_pub.publish(state);
+  state_pub->publish(state);
 }
 
-void high_level_status(const mower_msgs::HighLevelStatus::ConstPtr &msg) {
+void high_level_status(const mower_msgs::msg::HighLevelStatus::SharedPtr msg) {
   state.gps_percentage = msg->gps_quality_percent;
   state.current_state = msg->state_name;
   state.current_sub_state = msg->sub_state_name;
@@ -136,10 +202,10 @@ void high_level_status(const mower_msgs::HighLevelStatus::ConstPtr &msg) {
   state.is_charging = msg->is_charging;
   state.state = msg->state;
 
-  state_pub.publish(state);
+  state_pub->publish(state);
 }
 
-double getNormalGravityAngle(const nav_msgs::Odometry::ConstPtr &msg) {
+double getNormalGravityAngle(const nav_msgs::msg::Odometry::ConstSharedPtr& msg) {
   tf2::Vector3 normalGravityVector(0.0, 0.0, 9.81);
   tf2::Quaternion q;
   tf2::fromMsg(msg->pose.pose.orientation, q);
@@ -147,116 +213,115 @@ double getNormalGravityAngle(const nav_msgs::Odometry::ConstPtr &msg) {
   return normalGravityVector.angle(actualGravityVector);
 }
 
-
-void odom_received(const nav_msgs::Odometry::ConstPtr &msg) {
+void odom_received(const nav_msgs::msg::Odometry::SharedPtr msg) {
   state.robot_odom_3d = *msg;
 
   // Rate limit to 2Hz
-  if ((msg->header.stamp - last_odom_3d_update).toSec() < 0.5) return;
-  last_odom_3d_update = msg->header.stamp;
+  rclcpp::Time stamp(msg->header.stamp);
+  if ((stamp - last_odom_3d_update).seconds() < 0.5) return;
+  last_odom_3d_update = stamp;
 
-  xbot_msgs::SensorDataDouble sensor_data;
+  xbot_msgs::msg::SensorDataDouble sensor_data;
   sensor_data.stamp = msg->header.stamp;
 
   sensor_data.data = getNormalGravityAngle(msg) * 180 / M_PI;
   auto sc_it = sensor_configs.find("om_surface_angle");
   if (sc_it != std::end(sensor_configs)) {
-    sc_it->second.data_pub.publish(sensor_data);
+    sc_it->second.data_pub->publish(sensor_data);
   }
 
   sensor_data.data = msg->pose.pose.position.z;
   sc_it = sensor_configs.find("om_height");
   if (sc_it != std::end(sensor_configs)) {
-    sc_it->second.data_pub.publish(sensor_data);
+    sc_it->second.data_pub->publish(sensor_data);
   }
 }
 
-void pose_received(const xbot_msgs::AbsolutePose::ConstPtr &msg) {
+void pose_received(const xbot_msgs::msg::AbsolutePose::SharedPtr msg) {
   state.robot_pose = *msg;
 
   // Rate limit to 2Hz
-  if ((msg->header.stamp - last_pose_update).toSec() < 0.5) return;
-  last_pose_update = msg->header.stamp;
+  rclcpp::Time stamp(msg->header.stamp);
+  if ((stamp - last_pose_update).seconds() < 0.5) return;
+  last_pose_update = stamp;
 
-  xbot_msgs::SensorDataDouble sensor_data;
+  xbot_msgs::msg::SensorDataDouble sensor_data;
   sensor_data.stamp = msg->header.stamp;
 
   sensor_data.data = msg->position_accuracy;
   auto sc_it = sensor_configs.find("om_gps_accuracy");
   if (sc_it != std::end(sensor_configs)) {
-    sc_it->second.data_pub.publish(sensor_data);
+    sc_it->second.data_pub->publish(sensor_data);
   }
 }
 
-void rssi_received(const std_msgs::Float32::ConstPtr &msg) {
+void rssi_received(const std_msgs::msg::Float32::SharedPtr msg) {
   // Publish immediately — don't wait for a Status message
   auto sc_it = sensor_configs.find("om_rssi");
   if (sc_it != std::end(sensor_configs)) {
-    xbot_msgs::SensorDataDouble sensor_data;
-    sensor_data.stamp = ros::Time::now();
+    xbot_msgs::msg::SensorDataDouble sensor_data;
+    sensor_data.stamp = nowT().to_msg();
     sensor_data.data = msg->data;
-    sc_it->second.data_pub.publish(sensor_data);
+    sc_it->second.data_pub->publish(sensor_data);
   }
 }
 
-void set_limits_battery_v(SensorConfig &sensor_config) {
+void set_limits_battery_v(SensorConfig& sensor_config) {
   sensor_config.si.lower_critical_value = mower_logic_config.battery_low_voltage;
   sensor_config.si.min_value = mower_logic_config.battery_empty_voltage;
   sensor_config.si.max_value = mower_logic_config.battery_full_voltage;
   sensor_config.si.upper_critical_value = mower_logic_config.charge_stop_voltage;
 }
 
-void set_limits_battery_soc(SensorConfig &sensor_config) {
-  sensor_config.si.lower_critical_value = mower_logic_config.battery_low_soc;//maybe battery_shutdown_soc
+void set_limits_battery_soc(SensorConfig& sensor_config) {
+  sensor_config.si.lower_critical_value = mower_logic_config.battery_low_soc;  // maybe battery_shutdown_soc
   sensor_config.si.min_value = 0;
   sensor_config.si.max_value = 100;
   sensor_config.si.upper_critical_value = mower_logic_config.charge_stop_soc;
 }
 
-void set_limits_battery_temperature(SensorConfig &sensor_config) {
+void set_limits_battery_temperature(SensorConfig& sensor_config) {
   sensor_config.si.lower_critical_value = mower_logic_config.charge_min_battery_temperature;
   sensor_config.si.upper_critical_value = mower_logic_config.charge_max_battery_temperature;
 }
 
-void set_limits_charge_v(SensorConfig &sensor_config) {
+void set_limits_charge_v(SensorConfig& sensor_config) {
   sensor_config.si.upper_critical_value = mower_logic_config.charge_start_voltage;
   sensor_config.si.min_value = mower_logic_config.charger_min_voltage;
   sensor_config.si.max_value = mower_logic_config.charger_max_voltage;
   sensor_config.si.upper_critical_value = mower_logic_config.charge_stop_voltage;
 }
 
-void set_limits_battery_current(SensorConfig &sensor_config) {
+void set_limits_battery_current(SensorConfig& sensor_config) {
   sensor_config.si.lower_critical_value = mower_logic_config.charge_stop_current;
   sensor_config.si.upper_critical_value = mower_logic_config.charge_max_current;
 }
 
-void set_limits_esc_temp(SensorConfig &sensor_config) {
-  sensor_config.si.max_value = paramNh->param(sensor_config.param_path + "/max_pcb_temp", 0);
+void set_limits_esc_temp(SensorConfig& sensor_config) {
+  sensor_config.si.max_value = commsParam(sensor_config.param_path + "/max_pcb_temp", 0);
 }
 
-void set_limits_mow_motor_current(SensorConfig &sensor_config) {
-  sensor_config.si.upper_critical_value = paramNh->param(sensor_config.param_path + "/motor_current_limit", 0.0f);
+void set_limits_mow_motor_current(SensorConfig& sensor_config) {
+  sensor_config.si.upper_critical_value = commsParam(sensor_config.param_path + "/motor_current_limit", 0.0f);
 }
 
-void set_limits_mow_motor_rpm(SensorConfig &sensor_config) {
+void set_limits_mow_motor_rpm(SensorConfig& sensor_config) {
   // Use the labeled YF-C500 mow motor value (3800 rpm) for default threshold estimations...
-  sensor_config.si.lower_critical_value = paramNh->param(sensor_config.param_path + "/min_motor_rpm_critical", 2300);
-  sensor_config.si.min_value = paramNh->param(sensor_config.param_path + "/min_motor_rpm", 2800);
-  sensor_config.si.max_value = paramNh->param(sensor_config.param_path + "/max_motor_rpm", 3800);
+  sensor_config.si.lower_critical_value = commsParam(sensor_config.param_path + "/min_motor_rpm_critical", 2300);
+  sensor_config.si.min_value = commsParam(sensor_config.param_path + "/min_motor_rpm", 2800);
+  sensor_config.si.max_value = commsParam(sensor_config.param_path + "/max_motor_rpm", 3800);
 }
 
-void set_limits_mow_motor_temp(SensorConfig &sensor_config) {
+void set_limits_mow_motor_temp(SensorConfig& sensor_config) {
   // mower_config settings have precedence before xesc param file because user editable
-  sensor_config.si.max_value =
-      (mower_logic_config.motor_hot_temperature ?: paramNh->param(sensor_config.param_path + "/max_motor_temp", 0.0f));
-  sensor_config.si.min_value =
-      (mower_logic_config.motor_cold_temperature ?: paramNh->param(sensor_config.param_path + "/min_motor_temp", 0.0f));
+  sensor_config.si.max_value = (mower_logic_config.motor_hot_temperature ?: commsParam(sensor_config.param_path + "/max_motor_temp", 0.0f));
+  sensor_config.si.min_value = (mower_logic_config.motor_cold_temperature ?: commsParam(sensor_config.param_path + "/min_motor_temp", 0.0f));
 }
 
 void registerSensors() {
-  for (auto &sc_pair : sensor_configs) {
+  for (auto& sc_pair : sensor_configs) {
     if (sc_pair.second.existCB && !sc_pair.second.existCB()) {
-      ROS_INFO_STREAM("Skipped monitoring of sensor " << sc_pair.first);
+      RCLCPP_INFO_STREAM(lg(), "Skipped monitoring of sensor " << sc_pair.first);
       continue;
     }
 
@@ -265,7 +330,7 @@ void registerSensors() {
 
     sc_pair.second.si.unit = sc_pair.second.unit;
     sc_pair.second.si.e3_key = sc_pair.second.e3_key;
-    sc_pair.second.si.value_type = xbot_msgs::SensorInfo::TYPE_DOUBLE;
+    sc_pair.second.si.value_type = xbot_msgs::msg::SensorInfo::TYPE_DOUBLE;
     sc_pair.second.si.value_description = sc_pair.second.value_desc;
 
     // Set sensor threshold values
@@ -284,41 +349,119 @@ void registerSensors() {
     if (sc_pair.second.si.lower_critical_value) sc_pair.second.si.has_critical_low = true;
     if (sc_pair.second.si.upper_critical_value) sc_pair.second.si.has_critical_high = true;
 
-    sc_pair.second.si_pub =
-        n->advertise<xbot_msgs::SensorInfo>("xbot_monitoring/sensors/" + sc_pair.first + "/info", 1, true);
-    sc_pair.second.data_pub =
-        n->advertise<xbot_msgs::SensorDataDouble>("xbot_monitoring/sensors/" + sc_pair.first + "/data", 10);
-    sc_pair.second.si_pub.publish(sc_pair.second.si);
+    // The ROS 1 code re-advertised on every reconfigure. In rclcpp a second create_publisher on the
+    // same name is a second publisher, not a re-declaration, so the publishers are created once and
+    // the info message is re-published — same observable effect, no publisher leak.
+    if (!sc_pair.second.si_pub) {
+      // latched in the ROS 1 file (advertise(..., 1, true)) -> transient_local here
+      sc_pair.second.si_pub = n->create_publisher<xbot_msgs::msg::SensorInfo>(
+          "xbot_monitoring/sensors/" + sc_pair.first + "/info", rclcpp::QoS(1).transient_local());
+    }
+    if (!sc_pair.second.data_pub) {
+      sc_pair.second.data_pub = n->create_publisher<xbot_msgs::msg::SensorDataDouble>(
+          "xbot_monitoring/sensors/" + sc_pair.first + "/data", 10);
+    }
+    sc_pair.second.si_pub->publish(sc_pair.second.si);
   }
 }
 
-void reconfigCB(const mower_logic::MowerLogicConfig &config) {
-  ROS_INFO_STREAM("Monitoring received new mower_logic config");
-  mower_logic_config = config;
+// The dynamic_reconfigure push is gone; this is the pull that replaces it. It reads the 61 declared
+// parameters of /mower_logic through a parameter client and, if anything changed, re-publishes the
+// sensor info the way reconfigureCB did.
+void refreshLogicConfig() {
+  if (!logicParams || !nodeContext->is_valid()) {
+    return;
+  }
+  mower_logic::MowerLogicConfig fresh;
+  for (const auto& p : mower_logic::intParams()) {
+    *(fresh.*(p.field)) = static_cast<int>(logicParams->get_parameter(p.name, static_cast<int64_t>(p.def)));
+  }
+  for (const auto& p : mower_logic::dblParams()) {
+    *(fresh.*(p.field)) = logicParams->get_parameter(p.name, p.def);
+  }
+  for (const auto& p : mower_logic::boolParams()) {
+    *(fresh.*(p.field)) = logicParams->get_parameter(p.name, p.def);
+  }
+  for (const auto& p : mower_logic::strParams()) {
+    *(fresh.*(p.field)) = logicParams->get_parameter(p.name, std::string(p.def));
+  }
 
-  registerSensors();
+  const bool changed = fresh.motor_hot_temperature != mower_logic_config.motor_hot_temperature ||
+                       fresh.motor_cold_temperature != mower_logic_config.motor_cold_temperature ||
+                       fresh.battery_low_voltage != mower_logic_config.battery_low_voltage ||
+                       fresh.battery_empty_voltage != mower_logic_config.battery_empty_voltage ||
+                       fresh.battery_full_voltage != mower_logic_config.battery_full_voltage ||
+                       fresh.charge_stop_voltage != mower_logic_config.charge_stop_voltage ||
+                       fresh.charge_start_voltage != mower_logic_config.charge_start_voltage ||
+                       fresh.charge_stop_current != mower_logic_config.charge_stop_current ||
+                       fresh.charge_max_current != mower_logic_config.charge_max_current ||
+                       fresh.charge_min_battery_temperature != mower_logic_config.charge_min_battery_temperature ||
+                       fresh.charge_max_battery_temperature != mower_logic_config.charge_max_battery_temperature ||
+                       fresh.battery_low_soc != mower_logic_config.battery_low_soc ||
+                       fresh.charge_stop_soc != mower_logic_config.charge_stop_soc ||
+                       fresh.charger_min_voltage != mower_logic_config.charger_min_voltage ||
+                       fresh.charger_max_voltage != mower_logic_config.charger_max_voltage;
+  mower_logic_config = fresh;
+  if (changed) {
+    RCLCPP_INFO_STREAM(lg(), "Monitoring received new mower_logic config");
+    registerSensors();
+  }
 }
 
-int main(int argc, char **argv) {
-  ros::init(argc, argv, "monitoring");
+int main(int argc, char** argv) {
+  rclcpp::init(argc, argv);
 
-  n = new ros::NodeHandle();
-  paramNh = new ros::NodeHandle("/mower_comms");
+  n = std::make_shared<rclcpp::Node>("monitoring");
+  nodeClock = n->get_clock();
+  nodeContext = n->get_node_base_interface()->get_context();
 
-  mower_logic_config = mower_logic::MowerLogicConfig::__getDefault__();
-  reconfigClient = new dynamic_reconfigure::Client<mower_logic::MowerLogicConfig>("/mower_logic", reconfigCB);
+  n->declare_parameter("comms_node_name", comms_node_name);
+  n->declare_parameter("logic_node_name", logic_node_name);
+  comms_node_name = n->get_parameter("comms_node_name").as_string();
+  logic_node_name = n->get_parameter("logic_node_name").as_string();
+
+  // The defaults of the struct are the defaults of the .cfg record, which is what
+  // MowerLogicConfig::__getDefault__() returned in the ROS 1 build.
+  mower_logic_config = mower_logic::MowerLogicConfig{};
+
+  logicParams = std::make_shared<rclcpp::SyncParametersClient>(n, logic_node_name);
+  commsParams = std::make_shared<rclcpp::SyncParametersClient>(n, comms_node_name);
 
   registerSensors();
 
-  ros::Subscriber pose_sub = n->subscribe("xbot_positioning/xb_pose", 10, pose_received);
-  ros::Subscriber odom_3d_sub = n->subscribe("xbot_positioning/odom_3d_out", 10, odom_received);
-  ros::Subscriber state_sub = n->subscribe("mower_logic/current_state", 10, high_level_status);
-  ros::Subscriber status_sub = n->subscribe("mower/status", 10, status);
-  ros::Subscriber rssi_sub = n->subscribe("xbot_radio/rssi", 10, rssi_received);
+  auto pose_sub = n->create_subscription<xbot_msgs::msg::AbsolutePose>("xbot_positioning/xb_pose", 10, pose_received);
+  auto odom_3d_sub = n->create_subscription<nav_msgs::msg::Odometry>("xbot_positioning/odom_3d_out", 10, odom_received);
+  auto state_sub = n->create_subscription<mower_msgs::msg::HighLevelStatus>("mower_logic/current_state", 10,
+                                                                           high_level_status);
+  auto status_sub = n->create_subscription<mower_msgs::msg::Status>("mower/status", 10, status);
+  auto rssi_sub = n->create_subscription<std_msgs::msg::Float32>("xbot_radio/rssi", 10, rssi_received);
 
-  state_pub = n->advertise<xbot_msgs::RobotState>("xbot_monitoring/robot_state", 10);
+  state_pub = n->create_publisher<xbot_msgs::msg::RobotState>("xbot_monitoring/robot_state", 10);
 
-  ros::spin();
+  // replaces the dynamic_reconfigure push
+  auto config_timer = n->create_wall_timer(std::chrono::seconds(1), refreshLogicConfig);
+
+  auto executor = std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
+  executor->add_node(n->get_node_base_interface());
+  executor->spin();
+
+  // Release order on every exit path: executor, then timers, then subscriptions, then publishers,
+  // then parameter clients, then the node.
+  executor.reset();
+  config_timer.reset();
+  pose_sub.reset();
+  odom_3d_sub.reset();
+  state_sub.reset();
+  status_sub.reset();
+  rssi_sub.reset();
+  state_pub.reset();
+  for (auto& sc_pair : sensor_configs) {
+    sc_pair.second.si_pub.reset();
+    sc_pair.second.data_pub.reset();
+  }
+  logicParams.reset();
+  commsParams.reset();
+  n.reset();
 
   return 0;
 }

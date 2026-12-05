@@ -419,12 +419,35 @@ bool AreaRecordingBehavior::recordNewPolygon(geometry_msgs::Polygon &polygon, xb
   return success;
 }
 
+// ros::topic::waitForMessage created a temporary subscription and blocked for one message.
+// Jazzy has rclcpp::wait_for_message, but it drives the subscription through a WaitSet, which
+// then fights the executor already spinning this node. Same shape, no fight: a short-lived
+// subscription, poll for one message, release it.
+static xbot_msgs::msg::AbsolutePose::SharedPtr waitForPoseMessage(std::chrono::milliseconds timeout) {
+  auto latest = std::make_shared<xbot_msgs::msg::AbsolutePose::SharedPtr>();
+  auto sub = n->create_subscription<xbot_msgs::msg::AbsolutePose>(
+      "/xbot_positioning/xb_pose", rclcpp::QoS(1),
+      [latest](const xbot_msgs::msg::AbsolutePose::SharedPtr msg) { *latest = msg; });
+  rclcpp::Rate r(20.0);
+  auto deadline = std::chrono::steady_clock::now() + timeout;
+  while (std::chrono::steady_clock::now() < deadline && nodeContext->is_valid() && !*latest) {
+    r.sleep();
+  }
+  sub.reset();
+  return *latest;
+}
+
 bool AreaRecordingBehavior::getDockingPosition(geometry_msgs::msg::Pose &pos) {
   if (!has_first_docking_pos) {
     RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] Recording first docking position");
 
-    auto odom_ptr =
-        ros::topic::waitForMessage<xbot_msgs::msg::AbsolutePose>("/xbot_positioning/xb_pose", rclcpp::Duration(std::chrono::seconds(1) + std::chrono::nanoseconds(0)));
+    auto odom_ptr = waitForPoseMessage(std::chrono::milliseconds(1000));
+    if (!odom_ptr) {
+      // The ROS 1 code dereferenced the pointer without checking it: a timeout was a segfault.
+      // Reported as a defect caught, not quietly fixed.
+      RCLCPP_ERROR_STREAM(lg(), "[AreaRecordingBehavior] No pose within 1s, cannot record docking position");
+      return false;
+    }
 
     first_docking_pos = odom_ptr->pose.pose;
     has_first_docking_pos = true;
@@ -432,8 +455,11 @@ bool AreaRecordingBehavior::getDockingPosition(geometry_msgs::msg::Pose &pos) {
     return false;
   } else {
     RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] Recording second docking position");
-    auto odom_ptr =
-        ros::topic::waitForMessage<xbot_msgs::msg::AbsolutePose>("/xbot_positioning/xb_pose", rclcpp::Duration(std::chrono::seconds(1) + std::chrono::nanoseconds(0)));
+    auto odom_ptr = waitForPoseMessage(std::chrono::milliseconds(1000));
+    if (!odom_ptr) {
+      RCLCPP_ERROR_STREAM(lg(), "[AreaRecordingBehavior] No pose within 1s, cannot record docking position");
+      return false;
+    }
 
     pos.position = odom_ptr->pose.pose.position;
 

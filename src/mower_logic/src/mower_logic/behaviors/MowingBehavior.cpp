@@ -249,19 +249,15 @@ bool MowingBehavior::create_mowing_plan(const std::string &area_name) {
 
   // Calculate mowing plan digest from the poses
   // TODO: move to slic3r_coverage_planner
-  CryptoPP::SHA256 hash;
-  byte digest[CryptoPP::SHA256::DIGESTSIZE];
+  // Same input bytes as the CryptoPP version it replaces: the raw memory of every pose of every
+  // path, in plan order, SHA-256, lowercase hex. See include/mower_logic/plan_digest.h.
+  std::vector<geometry_msgs::msg::Pose> planPoses;
   for (const auto &path : currentMowingPaths) {
     for (const auto &pose_stamped : path.path.poses) {
-      hash.Update(reinterpret_cast<const byte *>(&pose_stamped.pose), sizeof(geometry_msgs::msg::Pose));
+      planPoses.push_back(pose_stamped.pose);
     }
   }
-  hash.Final((byte *)&digest[0]);
-  CryptoPP::HexEncoder encoder;
-  std::string mowingPlanDigest = "";
-  encoder.Attach(new CryptoPP::StringSink(mowingPlanDigest));
-  encoder.Put(digest, sizeof(digest));
-  encoder.MessageEnd();
+  std::string mowingPlanDigest = mower_logic::planDigest(planPoses);
 
   // Proceed to checkpoint?
   if (mowingPlanDigest == currentMowingPlanDigest) {
@@ -738,7 +734,6 @@ void MowingBehavior::update_actions(bool enable) {
 }
 
 void MowingBehavior::checkpoint() {
-  rosbag::Bag bag;
   mower_logic::msg::CheckPoint cp;
   cp.currentMowingPath = currentMowingPath;
   cp.currentMowingAreaName = currentMowingArea < mowingAreas.size() ? mowingAreas[currentMowingArea] : "-";
@@ -748,9 +743,10 @@ void MowingBehavior::checkpoint() {
 
   RCLCPP_INFO_STREAM(lg(), "[MowingBehavior] Save checkpoint area "<<cp.currentMowingAreaName<<" path index "<<cp.currentMowingPath<<" pose index "<<cp.currentMowingPoseIndex);
 
-  bag.open("checkpoint.bag", rosbag::bagmode::Write);
-  bag.write("checkpoint", nowT(), cp);
-  bag.close();
+  // The store moved from a ROS 1 bag file to a rosbag2 store. That is a product-visible
+  // format change and it is documented in the package README and in
+  // include/mower_logic/checkpoint_store.h.
+  mower_logic::writeCheckpoint(cp, nowT());
   last_checkpoint = nowT();
 }
 
@@ -769,19 +765,10 @@ void MowingBehavior::reset_paths() {
 }
 
 bool MowingBehavior::restore_checkpoint() {
-  rosbag::Bag bag;
   bool found = false;
-  try {
-    bag.open("checkpoint.bag");
-  } catch (rosbag::BagIOException &e) {
-    // Checkpoint does not exist or is corrupt, start at the very beginning
-    return false;
-  }
   {
-    rosbag::View view(bag, rosbag::TopicQuery("checkpoint"));
-    for (rosbag::MessageInstance const m : view) {
-      auto cp = m.instantiate<mower_logic::msg::CheckPoint>();
-      if (cp) {
+    auto cp = mower_logic::readCheckpoint();
+    if (cp) {
         int32_t cpAreaIndex = -1;
         for(int32_t i = 0;i<mowingAreas.size();i++) {
           if(mowingAreas[i] == cp->currentMowingAreaName) {

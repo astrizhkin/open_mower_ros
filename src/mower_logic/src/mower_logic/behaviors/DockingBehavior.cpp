@@ -40,38 +40,41 @@ DockingBehavior::DockingBehavior() {
   actions.push_back(createAction("abort_docking", "Stop Docking", 0x0360));
 }
 
+// The ROS 1 helper was templated on the action type because both halves were actionlib
+// clients. The ROS 2 halves are two different action types, so the helper polls the shared
+// shape (PollableNav) instead.
 mower_logic::NavState DockingBehavior::sendGoalAndWait(nav2_msgs::action::FollowPath::Goal &goal) {
-  mbfClientExePath->sendGoal(goal);
-  return waitRunningGoal<nav2_msgs::action::FollowPath>(mbfClientExePath);
+  mbfClientExePath->sendGoal(goal.path, goal.controller_id);
+  return waitRunningGoal(*mbfClientExePath);
 }
 
 mower_logic::NavState DockingBehavior::sendGoalAndWait(mower_logic::DriveToPoseGoal &goal) {
-  mbfClient->sendGoal(goal);
-  return waitRunningGoal<nav2_msgs::action::FollowPath>(mbfClient);
+  mbfClient->sendGoal(goal.target_pose, goal.controller);
+  return waitRunningGoal(*mbfClient);
 }
 
 
-template <typename T> mower_logic::NavState DockingBehavior::waitRunningGoal(actionlib::SimpleActionClient<T> *client) {
+mower_logic::NavState DockingBehavior::waitRunningGoal(mower_logic::PollableNav &client) {
 //mower_logic::NavState DockingBehavior::waitRunningGoal() {
   std::this_thread::sleep_for(std::chrono::seconds(1));
   mower_logic::NavState current_status(mower_logic::NavState::PENDING);
   rclcpp::Rate r(10);
     // wait for path execution to finish
   while (nodeContext->is_valid()) {
-    current_status = client->getState();
+    current_status = client.getState();
     if (current_status == mower_logic::NavState::ACTIVE ||
         current_status == mower_logic::NavState::PENDING) {
       // path is being executed, everything seems fine.
       // check if we should pause or abort mowing
       if (aborted) {
         RCLCPP_INFO_STREAM(lg(), "[DockingBehavior] ABORT was requested - stopping path execution.");
-        client->cancelAllGoals();
+        client.cancelAllGoals();
         current_status = mower_logic::NavState::ABORTED;
         break;
       }
     } else {
-      RCLCPP_INFO_STREAM(lg(), "[DockingBehavior] Got status "
-                      << current_status.toString() << " from MBF/FTCPlanner -> Stopping path execution.");
+      RCLCPP_INFO_STREAM(lg(), "[DockingBehavior] Got status " << mower_logic::navStateName(current_status)
+                                                                << " from the controller -> Stopping path execution.");
       // we're done, break out of the loop
       break;
     }

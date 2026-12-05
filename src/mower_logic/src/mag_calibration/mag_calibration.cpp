@@ -16,18 +16,35 @@
 //
 //
 
-#include <sensor_msgs/MagneticField.h>
+// ROS 2 (ament / rclcpp) port — task-278. A standalone calibration helper: it is not started by any
+// launch file, it subscribes to the magnetometer, prints the biases and exits when the operator
+// presses enter. The ROS 1 shape is kept; the executor replaces AsyncSpinner and the release order
+// (executor, then the subscription, then the node) is the same one the other two executables use.
 
-#include "ros/ros.h"
+#include <sensor_msgs/msg/magnetic_field.hpp>
+
+#include <chrono>
+#include <iostream>
+#include <string>
+#include <thread>
+
+#include "rclcpp/executors/single_threaded_executor.hpp"
+
+#include "mower_logic/node_state.h"
+
+// node_state.h declares these; every executable in this package defines its own set.
+rclcpp::Node::SharedPtr n;
+rclcpp::Clock::SharedPtr nodeClock;
+rclcpp::Context::SharedPtr nodeContext;
 
 double minX, minY, minZ, maxX, maxY, maxZ;
 
 double filteredX, filteredY, filteredZ;
-uint valueCount = 0;
+uint32_t valueCount = 0;
 
 double filterFactor = 0.9;
 
-void magReceived(const sensor_msgs::MagneticField::ConstPtr &msg) {
+void magReceived(const sensor_msgs::msg::MagneticField::SharedPtr msg) {
   if (valueCount == 0) {
     filteredX = msg->magnetic_field.x;
     filteredY = msg->magnetic_field.y;
@@ -53,29 +70,36 @@ void magReceived(const sensor_msgs::MagneticField::ConstPtr &msg) {
   maxY = std::max(maxY, filteredY);
   maxZ = std::max(maxZ, filteredZ);
 
-  ROS_INFO_STREAM_THROTTLE(
-      1, "\n"
-             << "min_x = " << minX << "; max_x = " << maxX << "; x_bias = " << (minX + maxX) / 2.0 << "\n"
-             << "min_y = " << minY << "; max_y = " << maxY << "; y_bias = " << (minY + maxY) / 2.0 << "\n"
-             << "min_z = " << minZ << "; max_z = " << maxZ << "; z_bias = " << (minZ + maxZ) / 2.0 << "\n");
+  RCLCPP_INFO_STREAM_THROTTLE(lg(), clk(), 1000,
+                              "\n"
+                                  << "min_x = " << minX << "; max_x = " << maxX << "; x_bias = " << (minX + maxX) / 2.0
+                                  << "\n"
+                                  << "min_y = " << minY << "; max_y = " << maxY << "; y_bias = " << (minY + maxY) / 2.0
+                                  << "\n"
+                                  << "min_z = " << minZ << "; max_z = " << maxZ << "; z_bias = " << (minZ + maxZ) / 2.0
+                                  << "\n");
 }
 
-int main(int argc, char **argv) {
-  ros::init(argc, argv, "mag_calibration");
+int main(int argc, char** argv) {
+  rclcpp::init(argc, argv);
+
+  n = std::make_shared<rclcpp::Node>("mag_calibration");
+  nodeClock = n->get_clock();
+  nodeContext = n->get_node_base_interface()->get_context();
 
   minX = minY = minZ = INFINITY;
   maxX = maxY = maxZ = -INFINITY;
 
   std::cout << "Rotate the mower around all axes and press enter once you are done.";
-  sleep(2);
+  std::this_thread::sleep_for(std::chrono::seconds(2));
 
-  ros::NodeHandle n;
-  ros::Subscriber mag_sub = n.subscribe("imu/mag", 100, magReceived);
+  auto mag_sub = n->create_subscription<sensor_msgs::msg::MagneticField>("imu/mag", 100, magReceived);
 
-  ros::AsyncSpinner spinner(1);
-  spinner.start();
+  auto executor = std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
+  executor->add_node(n->get_node_base_interface());
+  std::thread spinner([executor] { executor->spin(); });
 
-  while (ros::ok()) {
+  while (nodeContext->is_valid()) {
     std::string line;
     std::getline(std::cin, line);
     break;
@@ -85,6 +109,13 @@ int main(int argc, char **argv) {
             << "export OM_MAG_BIAS_X=" << (minX + maxX) / 2.0 << "\n"
             << "export OM_MAG_BIAS_Y=" << (minY + maxY) / 2.0 << "\n"
             << "export OM_MAG_BIAS_Z=" << (minZ + maxZ) / 2.0 << "\n";
+
+  // Release order: executor, then the subscription, then the node.
+  executor->cancel();
+  spinner.join();
+  executor.reset();
+  mag_sub.reset();
+  n.reset();
 
   return 0;
 }

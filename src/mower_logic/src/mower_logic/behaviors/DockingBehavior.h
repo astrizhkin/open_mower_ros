@@ -47,7 +47,7 @@ class DockingBehavior : public Behavior {
 
   mower_logic::NavState sendGoalAndWait(mower_logic::DriveToPoseGoal &goal);
   mower_logic::NavState sendGoalAndWait(nav2_msgs::action::FollowPath::Goal &goal);
-  template <typename T> mower_logic::NavState waitRunningGoal(actionlib::SimpleActionClient<T> *client);
+  mower_logic::NavState waitRunningGoal(mower_logic::PollableNav &client);
 
  public:
   DockingBehavior();
