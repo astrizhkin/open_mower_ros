@@ -18,6 +18,14 @@
 #include "mower_logic/service_call.h"
 #include "AreaRecordingBehavior.h"
 
+// The reference logged a Pose directly; ROS 1 shipped operator<< for the geometry_msgs
+// types and rclcpp does not. Same fields, same order.
+static std::ostream& operator<<(std::ostream& os, const geometry_msgs::msg::Pose& p) {
+  return os << "(" << p.position.x << ", " << p.position.y << ", " << p.position.z
+          << " q " << p.orientation.x << ", " << p.orientation.y << ", "
+          << p.orientation.z << ", " << p.orientation.w << ")";
+}
+
 extern rclcpp::Client<mower_map::srv::GetDockingPointSrv>::SharedPtr dockingPointClient;
 extern rclcpp::Client<mower_msgs::srv::EmergencyModeSrv>::SharedPtr emergencyClient;
 extern mower_logic::DriveToPoseClient* mbfClient;
@@ -244,7 +252,7 @@ void AreaRecordingBehavior::joy_received(const sensor_msgs::msg::Joy::SharedPtr 
     }
   }
 
-  last_joy = joy_msg;
+  last_joy = *joy_msg;
 }
 
 void AreaRecordingBehavior::record_dock_received(const std_msgs::msg::Bool::SharedPtr state_msg) {

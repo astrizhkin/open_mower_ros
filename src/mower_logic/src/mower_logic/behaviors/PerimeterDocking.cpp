@@ -171,7 +171,7 @@ Behavior* PerimeterUndockingBehavior::execute() {
   while (travelled < 0.5) {
     cmd_vel_pub->publish(vel);
     rate.sleep();
-    travelled += std::chrono::duration<double>(\1.period()).count() * SEARCH_SPEED;
+    travelled += std::chrono::duration<double>(rate.period()).count() * SEARCH_SPEED;
   }
 
   // Determine polarity of the cable.
@@ -258,7 +258,7 @@ Behavior* PerimeterFollowBehavior::execute() {
         toReturn = &IdleBehavior::INSTANCE;
         break;
       }
-      double d = std::chrono::duration<double>(\1.period()).count();
+      double d = std::chrono::duration<double>(rate.period()).count();
       travelled += d * vel.linear.x;
       travelTimeSinceUpdate += d;
       continue;
