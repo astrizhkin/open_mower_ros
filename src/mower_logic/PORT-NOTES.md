@@ -143,10 +143,26 @@ mower re-plans and re-mows the area. Nothing writes to or deletes the old file; 
 migrated. Honouring an old checkpoint across the upgrade would be a separate change (read the ROS 1
 bag once, seed the new store) and is not in this port.
 
-**What did not change.** The topic name (`checkpoint`) and the message and its five field names
-(`currentMowingPath`, `currentMowingAreaName`, `currentMowingPoseIndex`,
-`currentMowingPlanDigest`, `currentMowingAngleIncrementSum`). `msg/CheckPoint.msg` is the same file,
-now built with rosidl. Only the container moved.
+**What did not change.** The topic name (`checkpoint`), the message name (`mower_logic/CheckPoint`),
+the field order, the field types (`int32`, `string`, `int32`, `string`, `float32`) and what each
+field means.
+
+**One contract change inside the message, forced by the toolchain.** The five field names were
+camelCase in the ROS 1 message. rosidl refuses a field name that is not `[a-z][a-z0-9_]*` — the cold
+build failed at interface generation, not at compile:
+
+```
+Error processing 'int32 currentMowingPath' of 'mower_logic/CheckPoint':
+'currentMowingPath' is an invalid field name.  It should have the pattern
+'^(?!.*__)(?!.*_$)[a-z][a-z0-9_]*$'
+```
+
+So they are spelled in snake_case (`current_mowing_path`, `current_mowing_area_name`,
+`current_mowing_pose_index`, `current_mowing_plan_digest`, `current_mowing_angle_increment_sum`).
+There is no way to keep the old spelling and still generate the message; this is not a stylistic
+rename. Consumer check: `grep -rn "CheckPoint|currentMowing" src/` outside `src/mower_logic` is
+empty — no other package in the tree reads this message, so nothing downstream breaks. Commit
+`9b79d48` carries it separately from the rest of the port for exactly that reason.
 
 This is plan §12.4 option (a), and §12.4 says the choice is recorded here, at the mower_logic port.
 
