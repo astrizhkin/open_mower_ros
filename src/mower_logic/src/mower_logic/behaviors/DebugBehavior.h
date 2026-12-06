@@ -17,16 +17,15 @@
 #ifndef SRC_DEBUGBEHAVIOR_H
 #define SRC_DEBUGBEHAVIOR_H
 
-#include <actionlib/client/simple_action_client.h>
-#include <mbf_msgs/ExePathAction.h>
+#include "mower_logic/nav_adapters.h"
 #include "Behavior.h"
 #include "IdleBehavior.h"
 #include "DockingBehavior.h"
-#include "ros/ros.h"
+#include "mower_logic/node_state.h"
 #include <tf2/LinearMath/Transform.h>
-#include "tf2_geometry_msgs/tf2_geometry_msgs.h"
+#include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
 #include "MowingBehavior.h"
-#include "xbot_msgs/AbsolutePose.h"
+#include "xbot_msgs/msg/absolute_pose.hpp"
 
 
 class DebugBehavior : public Behavior {
@@ -35,17 +34,17 @@ public:
 
     DebugBehavior();
 private:
-    geometry_msgs::PoseStamped docking_pose_stamped;
+    geometry_msgs::msg::PoseStamped docking_pose_stamped;
     bool gpsRequired;
 
     bool waitForGPS();
 
-    void circle(nav_msgs::Path &path, double radius);
-    void ellipse(nav_msgs::Path &path, double hRad, double vRad);
-    void eight(nav_msgs::Path &path, double hRad, double vRad);
-    void zigzag(nav_msgs::Path &path, double length, double height);
-    void square(nav_msgs::Path &path, double width);
-    void rectangle(nav_msgs::Path &path, double width, double height);
+    void circle(nav_msgs::msg::Path &path, double radius);
+    void ellipse(nav_msgs::msg::Path &path, double hRad, double vRad);
+    void eight(nav_msgs::msg::Path &path, double hRad, double vRad);
+    void zigzag(nav_msgs::msg::Path &path, double length, double height);
+    void square(nav_msgs::msg::Path &path, double width);
+    void rectangle(nav_msgs::msg::Path &path, double width, double height);
 
 public:
     std::string state_name() override;

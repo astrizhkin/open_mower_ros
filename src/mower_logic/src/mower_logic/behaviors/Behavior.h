@@ -22,9 +22,9 @@
 #include <memory>
 
 #include "mower_logic/MowerLogicConfig.h"
-#include "mower_msgs/HighLevelStatus.h"
-#include "ros/ros.h"
-#include "xbot_msgs/ActionInfo.h"
+#include "mower_msgs/msg/high_level_status.hpp"
+#include "mower_logic/node_state.h"
+#include "xbot_msgs/msg/action_info.hpp"
 
 enum eAutoMode { MANUAL = 0, SEMIAUTO = 1, AUTO = 2 };
 
@@ -42,7 +42,7 @@ struct sSharedState {
  */
 class Behavior {
  private:
-  ros::Time startTime;
+  rclcpp::Time startTime;
 
  protected:
   std::atomic<bool> aborted;
@@ -56,14 +56,14 @@ class Behavior {
   std::atomic<bool> isGPSGood;
   std::atomic<uint8_t> sub_state;
 
-  std::vector<xbot_msgs::ActionInfo> actions;
+  std::vector<xbot_msgs::msg::ActionInfo> actions;
 
   double time_in_state() {
-    return (ros::Time::now() - startTime).toSec();
+    return (nowT() - startTime).seconds();
   }
 
-  xbot_msgs::ActionInfo createAction(const std::string &id, const std::string &name, uint16_t key = 0) {
-    xbot_msgs::ActionInfo action;
+  xbot_msgs::msg::ActionInfo createAction(const std::string &id, const std::string &name, uint16_t key = 0) {
+    xbot_msgs::msg::ActionInfo action;
     action.action_id = id;
     action.enabled = false;
     action.action_name = name;
@@ -77,7 +77,7 @@ class Behavior {
     }    
   }
 
-  xbot_msgs::ActionInfo& getAction(const std::string &id) {
+  xbot_msgs::msg::ActionInfo& getAction(const std::string &id) {
     for (auto &a : actions) {
       if(a.action_id == id){
         return a;
@@ -116,7 +116,7 @@ class Behavior {
   }
 
   void requestPause(ePauseReason reason) {
-    ROS_WARN_STREAM("[Behavior] Request pause with reason [" << reason << "]");
+    RCLCPP_WARN_STREAM(lg(), "[Behavior] Request pause with reason [" << reason << "]");
     requested_pause_flag |= reason;
   }
 
@@ -142,15 +142,15 @@ class Behavior {
   }
 
   void start(mower_logic::MowerLogicConfig &c, std::shared_ptr<sSharedState> s) {
-    ROS_INFO_STREAM("");
-    ROS_INFO_STREAM("--------------------------------------");
-    ROS_INFO_STREAM("- Entered state: " << state_name());
-    ROS_INFO_STREAM("--------------------------------------");
+    RCLCPP_INFO_STREAM(lg(), "");
+    RCLCPP_INFO_STREAM(lg(), "--------------------------------------");
+    RCLCPP_INFO_STREAM(lg(), "- Entered state: " << state_name());
+    RCLCPP_INFO_STREAM(lg(), "--------------------------------------");
     aborted = false;
     this->setContinue();
     this->config = c;
     this->shared_state = std::move(s);
-    startTime = ros::Time::now();
+    startTime = nowT();
     isGPSGood = false;
     sub_state = 0;
     enter();
@@ -178,7 +178,7 @@ class Behavior {
    */
   void abort() {
     if (!aborted) {
-      ROS_INFO_STREAM("- Behaviour.h: abort() called");
+      RCLCPP_INFO_STREAM(lg(), "- Behaviour.h: abort() called");
     }
     aborted = true;
   }

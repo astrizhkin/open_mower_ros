@@ -1,8 +1,9 @@
+#include "mower_logic/service_call.h"
 #include "PerimeterDocking.h"
 
 #include "IdleBehavior.h"
-#include "mower_msgs/Perimeter.h"
-#include "mower_msgs/PerimeterControlSrv.h"
+#include "mower_msgs/msg/perimeter.hpp"
+#include "mower_msgs/srv/perimeter_control_srv.hpp"
 
 #define MIN_SIGNAL 5
 #define SEARCH_SPEED 0.1
@@ -17,15 +18,14 @@
 #define FOLLOW_STATE_TURN_IN 1
 #define FOLLOW_STATE_TURN_OUT 2
 
-extern ros::NodeHandle* n;
-extern ros::Publisher cmd_vel_pub;
-extern mower_msgs::Status getStatus();
+extern rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_pub;
+extern mower_msgs::msg::Status getStatus();
 extern void setGPS(bool enabled, std::string reason);
 
-static ros::Subscriber perimeterSubscriber;
-static ros::ServiceClient perimeterClient;
+static rclcpp::Subscription<mower_msgs::msg::Perimeter>::SharedPtr perimeterSubscriber;
+static rclcpp::Client<mower_msgs::srv::PerimeterControlSrv>::SharedPtr perimeterClient;
 
-static mower_msgs::Perimeter lastPerimeter;
+static mower_msgs::msg::Perimeter lastPerimeter;
 static int perimeterUpdated = 0;
 static int direction;  // 1 if we approach counter clockwise, -1 for clockwise
 /* Sensitivty of the coils, sign makes calibration*rawSignal positive inside the perimeter */
@@ -37,21 +37,21 @@ PerimeterDockingBehavior PerimeterDockingBehavior::INSTANCE;
 PerimeterUndockingBehavior PerimeterUndockingBehavior::INSTANCE;
 PerimeterMoveToGpsBehavior PerimeterMoveToGpsBehavior::INSTANCE;
 
-static void perimeterReceived(const mower_msgs::Perimeter::ConstPtr& msg) {
+static void perimeterReceived(const mower_msgs::msg::Perimeter::SharedPtr msg) {
   lastPerimeter = *msg;
   perimeterUpdated = 1;
 }
 
 static Behavior* shutdownConnections() {
-  mower_msgs::PerimeterControlSrv p;
-  p.request.listenOn = 0;
-  if (perimeterClient.call(p)) {
-    ROS_INFO("Perimeter deactivated.");
+  mower_logic::ServiceCall<mower_msgs::srv::PerimeterControlSrv> p;
+  p.request.listen_on = 0;
+  if (mower_logic::callService(*perimeterClient, nodeContext, p)) {
+    RCLCPP_INFO(lg(), "Perimeter deactivated.");
   } else {
-    ROS_ERROR("Failed to deactivate perimeter.");
+    RCLCPP_ERROR(lg(), "Failed to deactivate perimeter.");
   }
-  perimeterSubscriber.shutdown();
-  perimeterClient.shutdown();
+  perimeterSubscriber.reset();
+  perimeterClient.reset();
   return &IdleBehavior::INSTANCE;
 }
 
@@ -81,7 +81,7 @@ std::string PerimeterSearchBehavior::state_name() {
 
 Behavior* PerimeterSearchBehavior::execute() {
   if (!setupConnections()) return shutdownConnections();
-  ros::Rate rate(10);
+  rclcpp::Rate rate(10);
   int tries = 100;
   int toFind = 5;
   /* Wait ten seconds for initial perimeter signal */
@@ -93,7 +93,7 @@ Behavior* PerimeterSearchBehavior::execute() {
   }
 
   if (toFind) {
-    ROS_ERROR("Failed to activate perimeter");
+    RCLCPP_ERROR(lg(), "Failed to activate perimeter");
     return shutdownConnections();
   }
 
@@ -102,20 +102,20 @@ Behavior* PerimeterSearchBehavior::execute() {
       lastPerimeter.left < 0 ? 1 : -1;  // Determine polarity of the cable.
 
   if (innerSignal() > -MIN_SIGNAL || outerSignal() > -MIN_SIGNAL) {
-    ROS_ERROR("Signal too weak.");
+    RCLCPP_ERROR(lg(), "Signal too weak.");
     return shutdownConnections();
   }
   calibrationLeft /= fabs(lastPerimeter.left);
   maxCenter = fabs(lastPerimeter.center);
   calibrationRight /= fabs(lastPerimeter.right);
 
-  geometry_msgs::Twist vel;
+  geometry_msgs::msg::Twist vel;
   /* Move straight until one of the signals changes to positive (inside) */
   vel.angular.z = 0;
   vel.linear.x = SEARCH_SPEED;
   tries = 10;  // One second to next perimeter msg.
   while (tries-- > 0) {
-    cmd_vel_pub.publish(vel);
+    cmd_vel_pub->publish(vel);
     rate.sleep();
     if (isPerimeterUpdated()) {
       tries = 10;
@@ -124,13 +124,13 @@ Behavior* PerimeterSearchBehavior::execute() {
   }
 
   if (!tries) {
-    ROS_ERROR("Signal timeout");
+    RCLCPP_ERROR(lg(), "Signal timeout");
     return shutdownConnections();
   }
 
   /* Move further until the wheels are over the perimeter (approx. 30 cm) */
   for (tries = 20; tries-- > 0;) {
-    cmd_vel_pub.publish(vel);
+    cmd_vel_pub->publish(vel);
     rate.sleep();
   }
 
@@ -147,7 +147,7 @@ std::string PerimeterUndockingBehavior::state_name() {
 
 Behavior* PerimeterUndockingBehavior::execute() {
   if (!setupConnections()) return shutdownConnections();
-  ros::Rate rate(10);
+  rclcpp::Rate rate(10);
   int tries = 100;
   int toFind = 5;
   /* Wait ten seconds for initial perimeter signal */
@@ -159,19 +159,19 @@ Behavior* PerimeterUndockingBehavior::execute() {
   }
 
   if (toFind) {
-    ROS_ERROR("Failed to activate perimeter");
+    RCLCPP_ERROR(lg(), "Failed to activate perimeter");
     return shutdownConnections();
   }
 
-  geometry_msgs::Twist vel;
+  geometry_msgs::msg::Twist vel;
   /* Move straight back 0.5 m */
   vel.angular.z = 0;
   vel.linear.x = -SEARCH_SPEED;
   double travelled = 0;
   while (travelled < 0.5) {
-    cmd_vel_pub.publish(vel);
+    cmd_vel_pub->publish(vel);
     rate.sleep();
-    travelled += rate.expectedCycleTime().toSec() * SEARCH_SPEED;
+    travelled += std::chrono::duration<double>(rate.period()).count() * SEARCH_SPEED;
   }
 
   // Determine polarity of the cable.
@@ -188,7 +188,7 @@ Behavior* PerimeterUndockingBehavior::execute() {
   vel.linear.x = 0;
   tries = 240;
   while (innerSignal() > 0 && --tries) {
-    cmd_vel_pub.publish(vel);
+    cmd_vel_pub->publish(vel);
     rate.sleep();
     if (isPerimeterUpdated()) {
       float x = lastPerimeter.left * calibrationLeft;
@@ -200,12 +200,12 @@ Behavior* PerimeterUndockingBehavior::execute() {
     }
   }
   if (!tries) {
-    ROS_ERROR("Could not turn inwards");
+    RCLCPP_ERROR(lg(), "Could not turn inwards");
     return shutdownConnections();
   }
 
   if (maxLeft < MIN_SIGNAL || maxRight < MIN_SIGNAL) {
-    ROS_ERROR("Signal too weak.");
+    RCLCPP_ERROR(lg(), "Signal too weak.");
     return shutdownConnections();
   }
 
@@ -222,7 +222,7 @@ std::string PerimeterDockingBehavior::state_name() {
 
 Behavior* PerimeterDockingBehavior::arrived() {
   if (travelled > config.docking_distance) {
-    ROS_WARN("Travelled %.f meters before reaching the station", travelled);
+    RCLCPP_WARN(lg(), "Travelled %.f meters before reaching the station", travelled);
     return &IdleBehavior::INSTANCE;
   }
   if (getStatus().v_charge > 5.0) {
@@ -238,8 +238,8 @@ Behavior* PerimeterDockingBehavior::arrived() {
 }
 
 Behavior* PerimeterFollowBehavior::execute() {
-  ros::Rate rate(10);
-  geometry_msgs::Twist vel;
+  rclcpp::Rate rate(10);
+  geometry_msgs::msg::Twist vel;
   travelled = 0;
   int state = FOLLOW_STATE_FOLLOW;
   double travelTimeSinceUpdate = 0;
@@ -249,16 +249,16 @@ Behavior* PerimeterFollowBehavior::execute() {
   Behavior* toReturn;
   double drift = 0;            // The angular velocity of the mower, if we want to go strait on.
   double averageInterval = 5;  // Average five seconds.
-  while (ros::ok() && !(toReturn = arrived())) {
+  while (nodeContext->is_valid() && !(toReturn = arrived())) {
     if (!isPerimeterUpdated()) {
-      cmd_vel_pub.publish(vel);
+      cmd_vel_pub->publish(vel);
       rate.sleep();
       if (tries && --tries == 0) {
-        ROS_ERROR("Timeout of action %d", state);
+        RCLCPP_ERROR(lg(), "Timeout of action %d", state);
         toReturn = &IdleBehavior::INSTANCE;
         break;
       }
-      double d = rate.expectedCycleTime().toSec();
+      double d = std::chrono::duration<double>(rate.period()).count();
       travelled += d * vel.linear.x;
       travelTimeSinceUpdate += d;
       continue;
@@ -312,7 +312,7 @@ Behavior* PerimeterFollowBehavior::execute() {
   /* And stop */
   vel.linear.x = 0;
   vel.angular.z = 0;
-  cmd_vel_pub.publish(vel);
+  cmd_vel_pub->publish(vel);
   shutdownConnections();
   return toReturn;
 }
@@ -332,7 +332,7 @@ uint8_t PerimeterBase::get_sub_state() {
 }
 
 uint8_t PerimeterBase::get_state() {
-  return mower_msgs::HighLevelStatus::HIGH_LEVEL_STATE_AUTONOMOUS;
+  return mower_msgs::msg::HighLevelStatus::HIGH_LEVEL_STATE_AUTONOMOUS;
 }
 
 bool PerimeterBase::needs_gps() {
@@ -350,16 +350,18 @@ void PerimeterBase::handle_action(const std::string& action, const std::string& 
  * @return success
  */
 int PerimeterBase::setupConnections() {
-  perimeterSubscriber = n->subscribe("/mower/perimeter", 0, perimeterReceived, ros::TransportHints().tcpNoDelay(true));
-  perimeterClient = n->serviceClient<mower_msgs::PerimeterControlSrv>("/mower_service/perimeter_listen");
-  mower_msgs::PerimeterControlSrv p;
+  // ROS 1 queue 0 + tcpNoDelay -> reliable with depth 50 (rclcpp has no unbounded depth).
+  perimeterSubscriber = n->create_subscription<mower_msgs::msg::Perimeter>(
+      "/mower/perimeter", rclcpp::QoS(50), perimeterReceived);
+  perimeterClient = n->create_client<mower_msgs::srv::PerimeterControlSrv>("/mower_service/perimeter_listen");
+  mower_logic::ServiceCall<mower_msgs::srv::PerimeterControlSrv> p;
   direction = config.perimeter_signal > 0 ? 1 : -1;
-  p.request.listenOn = direction * config.perimeter_signal;
-  if (perimeterClient.call(p)) {
-    ROS_INFO("Perimeter activated");
+  p.request.listen_on = direction * config.perimeter_signal;
+  if (mower_logic::callService(*perimeterClient, nodeContext, p)) {
+    RCLCPP_INFO(lg(), "Perimeter activated");
     return 1;
   }
-  ROS_ERROR("Failed to activate perimeter");
+  RCLCPP_ERROR(lg(), "Failed to activate perimeter");
   return 0;
 }
 

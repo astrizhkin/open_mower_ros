@@ -6,9 +6,9 @@
 #include "IdleBehavior.h"
 #include "AreaRecordingBehavior.h"
 #include "DockingBehavior.h"
-#include "geometry_msgs/Twist.h"
-#include "ros/ros.h"
-#include "sensor_msgs/Joy.h"
+#include "geometry_msgs/msg/twist.hpp"
+#include "mower_logic/node_state.h"
+#include "sensor_msgs/msg/joy.hpp"
 
 class ManualBehavior : public Behavior {
  public:
@@ -19,12 +19,12 @@ class ManualBehavior : public Behavior {
  private:
   Behavior *next_desired_mode = nullptr;
 
-  sensor_msgs::Joy last_joy;
+  sensor_msgs::msg::Joy last_joy;
 
-  ros::Subscriber joy_sub;
+  rclcpp::Subscription<sensor_msgs::msg::Joy>::SharedPtr joy_sub;
 
  private:
-  void joy_received(const sensor_msgs::Joy &joy_msg);
+  void joy_received(const sensor_msgs::msg::Joy::SharedPtr joy_msg);
   void update_actions();
 
  public:

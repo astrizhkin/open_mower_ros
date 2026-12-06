@@ -333,6 +333,8 @@ and cannot be paused. In order, it:
 
 `mower_logic` does not start its behaviour loop until the world is present:
 
+- it reads its 61 parameters first, and **a value it cannot parse stops it there with exit 6** —
+  see "A parameter this node cannot parse stops the node" below;
 - it waits **indefinitely** for the first `/mower/status`, `/xbot_positioning/xb_pose` and
   `/xbot_positioning/odom_3d_out` (`:1037-1067`);
 - then it waits **60 s each** for `mower_service/emergency`, `slic3r_coverage_planner/plan_path`,
@@ -409,12 +411,14 @@ Two consequences worth knowing before you automate a mowing run in sim:
   the stop at 25 Hz (`IdleBehavior.cpp:65-68`) and the supervisor re-sends it on each 0.5 s tick while GPS is
   timed out (`mower_logic.cpp:692-694`). A behaviour that simply stops calling `stopMoving()` does not hold
   the robot still.
-- **The mowing checkpoint is a file, not a topic.** `checkpoint()` writes `checkpoint.bag` into the
-  process's working directory (`MowingBehavior.cpp:755`) and `restore_checkpoint()` reads it back
-  (`:779`). No launch file in this repo sets `cwd=`, so under roslaunch that directory is the node
-  default — `ROS_HOME`, normally `~/.ros`. The checkpoint therefore survives restarts, lives outside the
-  repo, and is not per-map: it is honoured only if the SHA-256 digest of the planned poses still matches
-  (`:255-280`), otherwise the area restarts from the beginning.
+- **The mowing checkpoint is a file, not a topic.** `MowingBehavior::checkpoint()` writes the store
+  into the process's working directory and `restore_checkpoint()` reads it back. The store name is
+  one constant, `mower_logic::checkpointStoreUri()`: the reference's was `checkpoint.bag`, this
+  port's is **`checkpoint`** — rosbag2 writes a directory, so the name has no extension — and the
+  message's fields are snake_case. Under roslaunch the working directory is the node default,
+  `ROS_HOME`, normally `~/.ros`; no launch file in this repo sets `cwd=`. The checkpoint therefore
+  survives restarts, lives outside the repo, and is not per-map: it is honoured only if the SHA-256
+  digest of the planned poses still matches, otherwise the area restarts from the beginning.
 - **`MowingBehavior::INSTANCE` is a singleton with state that outlives the behaviour.** `reset()` clears
   the area list and bumps the angle increment (`:142-154`); `enter()` refills it from the map service only
   when it is empty (`:120-129`). `IdleBehavior` passes area names into it through `setMowingAreas`
@@ -425,6 +429,147 @@ Two consequences worth knowing before you automate a mowing run in sim:
 - **`redirect_joystick()` is the gate on `/joy_vel`.** A gamepad moves the robot only in `MANUAL` and
   `AREA_RECORDING`; in `IDLE`, `MOWING` and `DOCKING` the joystick is read and discarded (`:930`).
 - **`mower_logic` is not `required`** in `open_mower.launch:23`, so its death is silent at the stack level.
+
+---
+
+## What the ROS 2 port moved in this contract (task-278)
+
+The package is now `ament_cmake` and builds. Four things a reader of an old recording, an external
+tool, or another package's launch file needs to know. The long form, with the measurements, is
+[PORT-NOTES.md](PORT-NOTES.md); this is the short form that belongs on the package page.
+
+### `msg/CheckPoint.msg` field names — renamed, and the old names are what old data uses
+
+`rosidl` refuses a message field that is not `[a-z][a-z0-9_]*`, so the ROS 1 camelCase fields could not
+be generated at all. The rename is at the message and at its accesses only; `MowingBehavior`'s own
+member variables keep their ROS 1 spelling because they are not a contract.
+
+| ROS 1 (and any recording made before this port) | now |
+|---|---|
+| `currentMowingPath` | `current_mowing_path` |
+| `currentMowingAreaName` | `current_mowing_area_name` |
+| `currentMowingPoseIndex` | `current_mowing_pose_index` |
+| `currentMowingPlanDigest` | `current_mowing_plan_digest` |
+| `currentMowingAngleIncrementSum` | `current_mowing_angle_increment_sum` |
+
+Anyone reading an old `checkpoint.bag`, or writing a tool against the message, must use the left column
+for old data and the right column for new. Nothing in this repo reads the old names: the grep that says
+so is in PORT-NOTES §3, with the rosidl error quoted.
+
+### The checkpoint file format changed — a checkpoint written by the reference cannot be restored
+
+`rosbag::Bag` has no ROS 2 equivalent, so the store moved to the rosbag2 C++ API. What is on disk
+changed in two ways, and an earlier version of this page named neither of them correctly:
+
+- **The name is not the same.** The reference wrote one file, `checkpoint.bag`. The port writes a
+  rosbag2 storage **directory** named **`checkpoint`** — no extension, because it is a directory —
+  from the single constant `mower_logic::checkpointStoreUri()`.
+- **The chunk format is not sqlite.** A rosbag2 directory is a `metadata.yaml` plus one or more chunk
+  files, and `writeCheckpoint()` deliberately leaves `storage_id` empty, so the installed rosbag2
+  default decides it. On Jazzy that default is **mcap** — measured in the pinned dev image, where
+  `ros2 bag record --help` prints `-s {sqlite3,mcap} … defaults to 'mcap'`. sqlite3 is installed
+  there and is not what this store gets.
+
+**A checkpoint written before this port is not read by the port.** `restore_checkpoint()` finds no
+message and returns false, so the mowing area restarts from its beginning rather than failing. That is
+a behaviour change visible to a user mid-session, and it is stated here so it is not discovered by
+losing a mowing run. The old `checkpoint.bag` is left in place, unread and undeleted.
+
+**Each write replaces the store, and it has to.** `writeCheckpoint()` removes the existing `checkpoint`
+directory before opening a new one. That is what the reference's `bag.open(path, Write)` did to the
+file — measured, not assumed: three successive `rosbag.Bag(path, "w")` opens on one path all succeed in
+the pinned ROS 1 image. rosbag2 refuses an existing store directory instead.
+
+Before that was fixed, the port wrote **one checkpoint per fresh environment and failed every one
+after it**, and it failed silently: `MowingBehavior::checkpoint()` ignores the return value, so the
+only trace was an ERROR line. The consequence is data loss with a two-day delay — a mowing session
+that is interrupted resumes at the pose index of the *first* checkpoint of the *first* session, so the
+robot starts the area over. No compile, and no start test, surfaces this; it appears only when a
+session is interrupted and the robot restarts the area. It was found by calling the product's own
+`writeCheckpoint()`/`readCheckpoint()` in a round-trip harness, which is also what proves the store
+round-trips at all: all five fields read back equal, a second write succeeds, and the read returns the
+**last** checkpoint. The harness has a negative control (`--corrupt` changes one expected field; the
+run must report DIFFERENT and exit 1) so the pass is not vacuous — see `PORT-NOTES.md` §3 for the
+artifact paths.
+
+The store is not an append-only history; at any moment it holds the last checkpoint written.
+
+### Navigation goals: different action names and types
+
+The reference used `actionlib` with `mbf_msgs`. The port uses `rclcpp_action` with the nav2 action
+types that exist in this tree.
+
+| reference exposed | the port exposes |
+|---|---|
+| action `/move_base_flex/exe_path` (`mbf_msgs/ExePathAction`) | action `/follow_path` (`nav2_msgs/action/FollowPath`) |
+| action `/move_base_flex/move_base` (`mbf_msgs/MoveBaseAction`) | action `/compute_path_to_pose` (`nav2_msgs/action/ComputePathToPose`), then `/follow_path` (`nav2_msgs/action/FollowPath`) |
+| service `/move_base_flex/FTCPlanner/planner_get_progress` | service `FTCPlanner/planner_get_progress` (and `/DockingFTCPlanner/planner_get_progress` for the docking controller) |
+
+Consumers checked: the launch tree's recording lists and the parameter files (the two stale
+`src/open_mower/launch/ros2/...` recording entries that still name the old topics are listed in
+PORT-NOTES §2; they are not this package's files to fix).
+
+### Parameters: the same 61 names, types and defaults — but the launch's string spelling is accepted
+
+`dynamic_reconfigure` is gone; the 61 parameters of `cfg/MowerLogic.cfg` are declared on the node with
+their recorded defaults (15 int / 33 double / 11 bool / 2 string; the table is in PORT-NOTES §4). The
+launch tree substitutes environment values, which arrive as strings, and a strictly typed declaration
+kills the node at startup with `InvalidParameterTypeException` — measured, exit code -6. The
+declarations therefore carry `dynamic_typing` and `readConfig()` coerces a string to the declared type,
+logging the coercion. Names, types and defaults are unchanged; what changed is that a value the
+deployment wrote as a string is used instead of being rejected.
+
+The `.cfg`'s min/max bounds are **not** re-enforced as ROS 2 parameter constraints. That is a deliberate
+change, recorded in PORT-NOTES §4 as a product change, because the bounds in the `.cfg` were never
+validated against the deployed files here and enforcing them would be a new failure mode nobody asked
+for.
+
+### A parameter this node cannot parse stops the node — it does not become a default
+
+Three different events, three different answers:
+
+| what arrived | what the node does |
+|---|---|
+| nothing for that name, or the empty string the launch substitutes for an unset `$(optenv)` | uses the declared default and logs a WARN |
+| a value it can parse, including the launch tree's string spelling (`"True"`, `"3"`) | coerces it, logs the coercion at WARN, and **uses the operator's value** |
+| a value it **cannot** parse — a string that does not reduce to the declared type, or a type it was not | **refuses to start**, naming every such parameter with the value as it arrived, and exits **6** |
+
+The third row is the contract, and it is the reason the second row is safe. A deployment value the
+node could not read used to log an ERROR, keep the built-in default, and carry on mowing. In the
+port's own product-graph run that hit seven battery and charge voltages at once — the owner's env
+file writes `OM_BATTERY_EMPTY_VOLTAGE=40 #2.5*16`, and `docker run --env-file` keeps the inline
+comment as part of the value — so the node ran with `battery_empty_voltage = 0.0`, the threshold
+that decides when the mower docks to charge. A node that quietly substitutes defaults for values an
+operator explicitly set is the same family of defect as a node that publishes zero for a sensor it
+does not have.
+
+A change made at runtime (`ros2 param set`) is refused the same way: the set-parameters callback
+validates the proposed value, returns `successful = false` with the parameter and the value in the
+reason, and leaves both the store and the running config on the last value that meant something.
+
+The empty string counts as "not supplied" on purpose: that is what the launch tree substitutes for a
+name the deployment left unset, and refusing to start over it would break a case the reference
+handled. A non-empty string that does not parse is the case that stops the node.
+
+---
+
+### Service calls: the wait is unbounded, and that is the contract
+
+Every service call in this package goes through `mower_logic::callService()`
+(`include/mower_logic/service_call.h`), which **has no timeout**. A call ends when the response
+arrives, when the node shuts down, or when the server disappears mid-call — never because a clock
+ran out. That matches the reference, whose `ros::ServiceClient::call()` blocked with no timeout.
+
+This matters most in `MOWING`: the angle search issues **63** `slic3r_coverage_planner/plan_path`
+calls per area, plus the final one, and a coverage plan on a real area can take a long time. A
+timeout there does not look like a timeout — it looks like a wrong mowing angle (the slow angle is
+skipped) or an abandoned area (`Error during coverage planning`). If a bound is ever added it must be
+a declared product decision with a measured allowance for `plan_path`, not a default in the helper.
+
+The bounds that do exist are declared: **60 s** for each startup service/action existence wait (the
+reference's own `waitForExistence(60 s)`), and **10 s** for an action **goal-send acknowledgement**
+(`nav_adapters.h`) — a local handshake, not a computation. The 10 s value is not measured against a
+live `controller_server`; it is named as unverified.
 
 ---
 

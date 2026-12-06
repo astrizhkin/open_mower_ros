@@ -18,17 +18,16 @@
 #ifndef SRC_UNDOCKINGBEHAVIOR_H
 #define SRC_UNDOCKINGBEHAVIOR_H
 
-#include <actionlib/client/simple_action_client.h>
-#include <mbf_msgs/ExePathAction.h>
+#include "mower_logic/nav_adapters.h"
 #include <tf2/LinearMath/Transform.h>
 
 #include "Behavior.h"
 #include "DockingBehavior.h"
 #include "IdleBehavior.h"
 #include "MowingBehavior.h"
-#include "ros/ros.h"
-#include "tf2_geometry_msgs/tf2_geometry_msgs.h"
-#include "xbot_msgs/AbsolutePose.h"
+#include "mower_logic/node_state.h"
+#include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
+#include "xbot_msgs/msg/absolute_pose.hpp"
 
 class UndockingBehavior : public Behavior {
  public:
@@ -39,7 +38,7 @@ class UndockingBehavior : public Behavior {
 
  private:
   Behavior* nextBehavior;
-  geometry_msgs::PoseStamped docking_pose_stamped;
+  geometry_msgs::msg::PoseStamped docking_pose_stamped;
   bool gpsRequired;
 
   bool waitForGPS();

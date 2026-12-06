@@ -15,6 +15,7 @@
 // SOFTWARE.
 //
 //
+#include "mower_logic/service_call.h"
 #include "IdleBehavior.h"
 
 #include "PerimeterDocking.h"
@@ -22,17 +23,16 @@
 extern void stopMoving(std::string reason);
 extern void setEmergencyMode(bool emergency);
 extern void setGPS(bool enabled, std::string reason);
-extern void setRobotPose(geometry_msgs::Pose &pose, std::string reason);
-extern void registerActions(std::string prefix, const std::vector<xbot_msgs::ActionInfo> &actions);
-extern ros::Time rain_resume;
+extern void setRobotPose(geometry_msgs::msg::Pose &pose, std::string reason);
+extern void registerActions(std::string prefix, const std::vector<xbot_msgs::msg::ActionInfo> &actions);
+extern rclcpp::Time rain_resume;
 
-extern ros::ServiceClient dockingPointClient;
-extern mower_msgs::Status getStatus();
+extern rclcpp::Client<mower_map::srv::GetDockingPointSrv>::SharedPtr dockingPointClient;
+extern mower_msgs::msg::Status getStatus();
 extern mower_logic::MowerLogicConfig getConfig();
-extern dynamic_reconfigure::Server<mower_logic::MowerLogicConfig> *reconfigServer;
 
-extern ros::ServiceClient getAreasClient;
-extern ros::ServiceClient dockingPointClient;
+extern rclcpp::Client<mower_map::srv::GetMowingAreasSrv>::SharedPtr getAreasClient;
+extern rclcpp::Client<mower_map::srv::GetDockingPointSrv>::SharedPtr dockingPointClient;
 
 IdleBehavior IdleBehavior::INSTANCE(false);
 IdleBehavior IdleBehavior::DOCKED_INSTANCE(true);
@@ -43,27 +43,27 @@ std::string IdleBehavior::state_name() {
 
 Behavior *IdleBehavior::execute() {
   // Check, if we have a configured map. If not, print info and go to area recorder
-  mower_map::GetMowingAreasSrv mapSrv;
-  if (!getAreasClient.call(mapSrv)) {
-    ROS_WARN("[IdleBehavior] We don't have a mowing areas configured. Starting Area Recorder!");
+  mower_logic::ServiceCall<mower_map::srv::GetMowingAreasSrv> mapSrv;
+  if (!mower_logic::callService(*getAreasClient, nodeContext, mapSrv)) {
+    RCLCPP_WARN(lg(), "[IdleBehavior] We don't have a mowing areas configured. Starting Area Recorder!");
     return &AreaRecordingBehavior::INSTANCE;
   }
 
   // Check, if we have a docking position. If not, print info and go to area recorder
-  mower_map::GetDockingPointSrv get_docking_point_srv;
-  if (!dockingPointClient.call(get_docking_point_srv)) {
-    ROS_WARN("[IdleBehavior] We don't have a docking point configured. Starting Area Recorder!");
+  mower_logic::ServiceCall<mower_map::srv::GetDockingPointSrv> get_docking_point_srv;
+  if (!mower_logic::callService(*dockingPointClient, nodeContext, get_docking_point_srv)) {
+    RCLCPP_WARN(lg(), "[IdleBehavior] We don't have a docking point configured. Starting Area Recorder!");
     return &AreaRecordingBehavior::INSTANCE;
   }
 
   setGPS(false, "idle");
-  geometry_msgs::PoseStamped docking_pose_stamped;
-  docking_pose_stamped.pose = get_docking_point_srv.response.docking_pose;
+  geometry_msgs::msg::PoseStamped docking_pose_stamped;
+  docking_pose_stamped.pose = get_docking_point_srv.response->docking_pose;
   docking_pose_stamped.header.frame_id = "map";
-  docking_pose_stamped.header.stamp = ros::Time::now();
+  docking_pose_stamped.header.stamp = nowT();
 
-  ros::Rate r(25);
-  while (ros::ok()) {
+  rclcpp::Rate r(25);
+  while (nodeContext->is_valid()) {
     setMowerEnabled(false);
     stopMoving("idle");
     const auto last_config = getConfig();
@@ -73,9 +73,9 @@ Behavior *IdleBehavior::execute() {
     const bool active_semiautomatic_task = last_config.automatic_mode == eAutoMode::SEMIAUTO &&
                                            shared_state->active_semiautomatic_task &&
                                            !shared_state->semiautomatic_task_paused;
-    const bool rain_delay = last_config.rain_mode == 2 && ros::Time::now() < rain_resume;
+    const bool rain_delay = last_config.rain_mode == 2 && nowT() < rain_resume;
     if (rain_delay) {
-      ROS_INFO_STREAM_THROTTLE(300, "[IdleBehavior] Rain delay: " << int((rain_resume - ros::Time::now()).toSec() / 60) << " minutes");
+      RCLCPP_INFO_STREAM_THROTTLE(lg(), clk(), 300000, "[IdleBehavior] Rain delay: " << int((rain_resume - nowT()).seconds() / 60) << " minutes");
     }
     const bool mower_ready =
         (last_config.charge_start_soc == 0 || last_status.battery_soc > last_config.charge_start_soc) &&
@@ -91,7 +91,7 @@ Behavior *IdleBehavior::execute() {
 
       // set the robot's position to the dock if we're actually docked
       if (last_status.v_charge > last_config.charger_min_voltage) {
-        ROS_INFO_STREAM("[IdleBehavior] Currently inside the docking station, we set the robot's pose to the docks pose.");
+        RCLCPP_INFO_STREAM(lg(), "[IdleBehavior] Currently inside the docking station, we set the robot's pose to the docks pose.");
         setRobotPose(docking_pose_stamped.pose, "idle prepare for undocking");
         if (PerimeterUndockingBehavior::configured(config)) {
           return &PerimeterUndockingBehavior::INSTANCE;
@@ -99,7 +99,7 @@ Behavior *IdleBehavior::execute() {
         return &UndockingBehavior::INSTANCE;
       }
       // Not docked, so just mow
-      ROS_INFO_STREAM("[IdleBehavior] Currently undocked, just start mowing.");
+      RCLCPP_INFO_STREAM(lg(), "[IdleBehavior] Currently undocked, just start mowing.");
       setGPS(true, "idle prepare for mowing");
       return &MowingBehavior::INSTANCE;
     }
@@ -114,7 +114,7 @@ Behavior *IdleBehavior::execute() {
     }
 
     if (last_config.docking_redock && stay_docked && last_status.v_charge < 5.0) {
-      ROS_WARN("We docked but seem to have lost contact with the charger.  Undocking and trying again!");
+      RCLCPP_WARN(lg(), "We docked but seem to have lost contact with the charger.  Undocking and trying again!");
       return &UndockingBehavior::RETRY_INSTANCE;
     }
 
@@ -154,9 +154,9 @@ bool IdleBehavior::needs_gps() {
 }
 
 void IdleBehavior::command_start() {
-  ROS_INFO_STREAM("[IdleBehavior] Got start_mowing command");
+  RCLCPP_INFO_STREAM(lg(), "[IdleBehavior] Got start_mowing command");
   if(shared_state == nullptr) {
-    ROS_ERROR_STREAM("[IdleBehavior] Logic shared state is not initialized. Abort start action.");
+    RCLCPP_ERROR_STREAM(lg(), "[IdleBehavior] Logic shared state is not initialized. Abort start action.");
     return;
   }
 
@@ -167,17 +167,17 @@ void IdleBehavior::command_start() {
 }
 
 void IdleBehavior::command_s1() {
-  ROS_INFO_STREAM("[IdleBehavior] Got start_area_recording command");
+  RCLCPP_INFO_STREAM(lg(), "[IdleBehavior] Got start_area_recording command");
   next_desired_mode = &AreaRecordingBehavior::INSTANCE;
 }
 
 void IdleBehavior::command_s2() {
-  ROS_INFO_STREAM("[IdleBehavior] Got manual_mode command");
+  RCLCPP_INFO_STREAM(lg(), "[IdleBehavior] Got manual_mode command");
   next_desired_mode = &ManualBehavior::INSTANCE;
 }
 
 void IdleBehavior::go_debug_mode() {
-  ROS_INFO_STREAM("[IdleBehavior] Got start_debug command");
+  RCLCPP_INFO_STREAM(lg(), "[IdleBehavior] Got start_debug command");
   next_desired_mode = &DebugBehavior::INSTANCE;
 }
 
@@ -186,7 +186,7 @@ bool IdleBehavior::redirect_joystick() {
 }
 
 uint8_t IdleBehavior::get_state() {
-  return mower_msgs::HighLevelStatus::HIGH_LEVEL_STATE_IDLE;
+  return mower_msgs::msg::HighLevelStatus::HIGH_LEVEL_STATE_IDLE;
 }
 
 IdleBehavior::IdleBehavior(bool stayDocked) {

@@ -15,14 +15,22 @@
 // SOFTWARE.
 //
 //
+#include "mower_logic/service_call.h"
 #include "AreaRecordingBehavior.h"
 
-extern ros::ServiceClient dockingPointClient;
-extern ros::ServiceClient emergencyClient;
-extern actionlib::SimpleActionClient<mbf_msgs::MoveBaseAction> *mbfClient;
-extern actionlib::SimpleActionClient<mbf_msgs::ExePathAction> *mbfClientExePath;
-extern ros::NodeHandle *n;
-extern void registerActions(std::string prefix, const std::vector<xbot_msgs::ActionInfo> &actions);
+// The reference logged a Pose directly; ROS 1 shipped operator<< for the geometry_msgs
+// types and rclcpp does not. Same fields, same order.
+static std::ostream& operator<<(std::ostream& os, const geometry_msgs::msg::Pose& p) {
+  return os << "(" << p.position.x << ", " << p.position.y << ", " << p.position.z
+          << " q " << p.orientation.x << ", " << p.orientation.y << ", "
+          << p.orientation.z << ", " << p.orientation.w << ")";
+}
+
+extern rclcpp::Client<mower_map::srv::GetDockingPointSrv>::SharedPtr dockingPointClient;
+extern rclcpp::Client<mower_msgs::srv::EmergencyModeSrv>::SharedPtr emergencyClient;
+extern mower_logic::DriveToPoseClient* mbfClient;
+extern mower_logic::FollowPathClient* mbfClientExePath;
+extern void registerActions(std::string prefix, const std::vector<xbot_msgs::msg::ActionInfo> &actions);
 
 extern void stop();
 
@@ -37,26 +45,26 @@ std::string AreaRecordingBehavior::state_name() {
 Behavior *AreaRecordingBehavior::execute() {
   setGPS(true, "area recording");
   bool error = false;
-  ros::Rate inputDelay(ros::Duration().fromSec(0.1));
-  while (ros::ok() && !aborted) {
-    mower_map::MapArea result;
-    xbot_msgs::MapOverlay result_overlay;
+  rclcpp::Rate inputDelay(1.0 / (0.1));  // 0.1 s period, as the ROS 1 line asked for
+  while (nodeContext->is_valid() && !aborted) {
+    mower_map::msg::MapArea result;
+    xbot_msgs::msg::MapOverlay result_overlay;
 
     // clear overlay
-    map_overlay_pub.publish(result_overlay);
+    map_overlay_pub->publish(result_overlay);
 
     bool has_outline = false;
 
     sub_state = 0;
-    while (ros::ok() && !finished_all && !error && !aborted) {
+    while (nodeContext->is_valid() && !finished_all && !error && !aborted) {
       if (set_docking_position) {
-        geometry_msgs::Pose pos;
+        geometry_msgs::msg::Pose pos;
         if (getDockingPosition(pos)) {
-          ROS_INFO_STREAM("[AreaRecordingBehavior] new docking pos = " << pos);
+          RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] new docking pos = " << pos);
 
-          mower_map::SetDockingPointSrv set_docking_point_srv;
+          mower_logic::ServiceCall<mower_map::srv::SetDockingPointSrv> set_docking_point_srv;
           set_docking_point_srv.request.docking_pose = pos;
-          auto result = set_docking_point_client.call(set_docking_point_srv);
+          auto result = mower_logic::callService(*set_docking_point_client, nodeContext, set_docking_point_srv);
 
           has_first_docking_pos = false;
           update_actions();
@@ -67,12 +75,12 @@ Behavior *AreaRecordingBehavior::execute() {
 
       if (poly_recording_enabled) {
         update_actions();
-        geometry_msgs::Polygon poly;
+        geometry_msgs::msg::Polygon poly;
         // record poly
         bool success = recordNewPolygon(poly, result_overlay);
         sub_state = 0;
         if (success) {
-          std_msgs::ColorRGBA color;
+          std_msgs::msg::ColorRGBA color;
           // first polygon is outline
           has_outline = true;
           result.area = poly;
@@ -82,30 +90,30 @@ Behavior *AreaRecordingBehavior::execute() {
           color.b = 0.0f;
           color.a = 1.0f;
           marker.color = color;
-          marker.action = visualization_msgs::Marker::ADD;
+          marker.action = visualization_msgs::msg::Marker::ADD;
           marker.id = markers.markers.size() + 1;
           markers.markers.push_back(marker);
         } else {
           error = true;
-          ROS_ERROR_STREAM("[AreaRecordingBehavior] Error during poly record");
+          RCLCPP_ERROR_STREAM(lg(), "[AreaRecordingBehavior] Error during poly record");
         }
-        marker_array_pub.publish(markers);
+        marker_array_pub->publish(markers);
         update_actions();
       }
 
       inputDelay.sleep();
     }
 
-    if (!error && has_outline && finished_all && area_type != mower_map::MapArea::AREA_NONE) {
-      ROS_INFO_STREAM("[AreaRecordingBehavior] Area recording completed. Adding area type "
+    if (!error && has_outline && finished_all && area_type != mower_map::msg::MapArea::AREA_NONE) {
+      RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] Area recording completed. Adding area type "
                       << static_cast<int>(area_type));
-      mower_map::AddMowingAreaSrv srv;
+      mower_logic::ServiceCall<mower_map::srv::AddMowingAreaSrv> srv;
       srv.request.area = result;
       srv.request.area.area_type = area_type;
-      if (add_mowing_area_client.call(srv)) {
-        ROS_INFO_STREAM("[AreaRecordingBehavior] Area added successfully");
+      if (mower_logic::callService(*add_mowing_area_client, nodeContext, srv)) {
+        RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] Area added successfully");
       } else {
-        ROS_ERROR_STREAM("[AreaRecordingBehavior] error adding area");
+        RCLCPP_ERROR_STREAM(lg(), "[AreaRecordingBehavior] error adding area");
       }
     }
 
@@ -120,40 +128,47 @@ Behavior *AreaRecordingBehavior::execute() {
 }
 
 void AreaRecordingBehavior::enter() {
-  area_type = mower_map::MapArea::AREA_NONE;
+  area_type = mower_map::msg::MapArea::AREA_NONE;
 
   has_first_docking_pos = false;
   has_odom = false;
   poly_recording_enabled = false;
   finished_all = false;
   set_docking_position = false;
-  markers = visualization_msgs::MarkerArray();
+  markers = visualization_msgs::msg::MarkerArray();
   mower_enabled_flag = mower_enabled_flag_before_pause = paused = aborted = false;
 
   update_actions();
 
-  add_mowing_area_client = n->serviceClient<mower_map::AddMowingAreaSrv>("mower_map_service/add_mowing_area");
-  set_docking_point_client = n->serviceClient<mower_map::SetDockingPointSrv>("mower_map_service/set_docking_point");
+  add_mowing_area_client = n->create_client<mower_map::srv::AddMowingAreaSrv>("mower_map_service/add_mowing_area");
+  set_docking_point_client = n->create_client<mower_map::srv::SetDockingPointSrv>("mower_map_service/set_docking_point");
 
-  marker_pub = n->advertise<visualization_msgs::Marker>("area_recorder/progress_visualization", 10);
-  map_overlay_pub = n->advertise<xbot_msgs::MapOverlay>("xbot_monitoring/map_overlay", 10);
-  marker_array_pub = n->advertise<visualization_msgs::MarkerArray>("area_recorder/progress_visualization_array", 10);
+  marker_pub = n->create_publisher<visualization_msgs::msg::Marker>("area_recorder/progress_visualization", 10);
+  map_overlay_pub = n->create_publisher<xbot_msgs::msg::MapOverlay>("xbot_monitoring/map_overlay", 10);
+  marker_array_pub = n->create_publisher<visualization_msgs::msg::MarkerArray>("area_recorder/progress_visualization_array", 10);
 
-  ROS_INFO_STREAM("[AreaRecordingBehavior] Starting recording area");
+  RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] Starting recording area");
 
-  ROS_INFO_STREAM("[AreaRecordingBehavior] Subscribing to /joy for user input");
-  joy_sub = n->subscribe("/joy", 100, &AreaRecordingBehavior::joy_received, this);
+  RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] Subscribing to /joy for user input");
+  joy_sub = n->create_subscription<sensor_msgs::msg::Joy>(
+      "/joy", 100, std::bind(&AreaRecordingBehavior::joy_received, this, std::placeholders::_1));
 
-  dock_sub = n->subscribe("/record_dock", 100, &AreaRecordingBehavior::record_dock_received, this);
-  polygon_sub = n->subscribe("/record_polygon", 100, &AreaRecordingBehavior::record_polygon_received, this);
-  mow_area_sub = n->subscribe("/record_mowing", 100, &AreaRecordingBehavior::record_mowing_received, this);
-  nav_area_sub = n->subscribe("/record_navigation", 100, &AreaRecordingBehavior::record_navigation_received, this);
+  dock_sub = n->create_subscription<std_msgs::msg::Bool>(
+      "/record_dock", 100, std::bind(&AreaRecordingBehavior::record_dock_received, this, std::placeholders::_1));
+  polygon_sub = n->create_subscription<std_msgs::msg::Bool>(
+      "/record_polygon", 100, std::bind(&AreaRecordingBehavior::record_polygon_received, this, std::placeholders::_1));
+  mow_area_sub = n->create_subscription<std_msgs::msg::Bool>(
+      "/record_mowing", 100, std::bind(&AreaRecordingBehavior::record_mowing_received, this, std::placeholders::_1));
+  nav_area_sub = n->create_subscription<std_msgs::msg::Bool>(
+      "/record_navigation", 100, std::bind(&AreaRecordingBehavior::record_navigation_received, this, std::placeholders::_1));
 
-  auto_point_collecting_sub =
-      n->subscribe("/record_auto_point_collecting", 100, &AreaRecordingBehavior::record_auto_point_collecting, this);
-  collect_point_sub = n->subscribe("/record_collect_point", 100, &AreaRecordingBehavior::record_collect_point, this);
+  auto_point_collecting_sub = n->create_subscription<std_msgs::msg::Bool>(
+      "/record_auto_point_collecting", 100, std::bind(&AreaRecordingBehavior::record_auto_point_collecting, this, std::placeholders::_1));
+  collect_point_sub = n->create_subscription<std_msgs::msg::Bool>(
+      "/record_collect_point", 100, std::bind(&AreaRecordingBehavior::record_collect_point, this, std::placeholders::_1));
 
-  pose_sub = n->subscribe("/xbot_positioning/xb_pose", 100, &AreaRecordingBehavior::pose_received, this);
+  pose_sub = n->create_subscription<xbot_msgs::msg::AbsolutePose>(
+      "/xbot_positioning/xb_pose", 100, std::bind(&AreaRecordingBehavior::pose_received, this, std::placeholders::_1));
 }
 
 void AreaRecordingBehavior::exit() {
@@ -162,19 +177,19 @@ void AreaRecordingBehavior::exit() {
   }
   registerActions("mower_logic:area_recording", actions);
 
-  map_overlay_pub.shutdown();
-  marker_pub.shutdown();
-  marker_array_pub.shutdown();
-  joy_sub.shutdown();
-  dock_sub.shutdown();
-  polygon_sub.shutdown();
-  mow_area_sub.shutdown();
-  nav_area_sub.shutdown();
-  auto_point_collecting_sub.shutdown();
-  collect_point_sub.shutdown();
-  pose_sub.shutdown();
-  add_mowing_area_client.shutdown();
-  set_docking_point_client.shutdown();
+  map_overlay_pub.reset();
+  marker_pub.reset();
+  marker_array_pub.reset();
+  joy_sub.reset();
+  dock_sub.reset();
+  polygon_sub.reset();
+  mow_area_sub.reset();
+  nav_area_sub.reset();
+  auto_point_collecting_sub.reset();
+  collect_point_sub.reset();
+  pose_sub.reset();
+  add_mowing_area_client.reset();
+  set_docking_point_client.reset();
 }
 
 void AreaRecordingBehavior::reset() {
@@ -184,13 +199,13 @@ bool AreaRecordingBehavior::needs_gps() {
   return false;
 }
 
-void AreaRecordingBehavior::pose_received(const xbot_msgs::AbsolutePose::ConstPtr &msg) {
+void AreaRecordingBehavior::pose_received(const xbot_msgs::msg::AbsolutePose::SharedPtr msg) {
   last_pose = *msg;
   has_odom = true;
 }
 
 void AreaRecordingBehavior::finish_area(uint8_t areaType, std::string reason) {
-  ROS_INFO_STREAM("[AreaRecordingBehavior] Begin save area type " << static_cast<int>(areaType) << " with reason "
+  RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] Begin save area type " << static_cast<int>(areaType) << " with reason "
                                                                   << reason);
   area_type = areaType;
   // stop current poly recording
@@ -199,89 +214,89 @@ void AreaRecordingBehavior::finish_area(uint8_t areaType, std::string reason) {
   finished_all = true;
 }
 
-void AreaRecordingBehavior::joy_received(const sensor_msgs::Joy &joy_msg) {
-  if (joy_msg.buttons[1] && !last_joy.buttons[1]) {
+void AreaRecordingBehavior::joy_received(const sensor_msgs::msg::Joy::SharedPtr joy_msg) {
+  if (joy_msg->buttons[1] && !last_joy.buttons[1]) {
     // B was pressed. We toggle recording state
-    ROS_INFO_STREAM("[AreaRecordingBehavior] B PRESSED");
+    RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] B PRESSED");
     poly_recording_enabled = !poly_recording_enabled;
   }
   // Y + up was pressed, we finish the recording for a navigation area
-  if ((joy_msg.buttons[3] && joy_msg.axes[7] > 0.5) && !(last_joy.buttons[3] && last_joy.axes[7] > 0.5)) {
-    finish_area(mower_map::MapArea::AREA_NAVIGATION, "joystick Y + UP PRESSED");
+  if ((joy_msg->buttons[3] && joy_msg->axes[7] > 0.5) && !(last_joy.buttons[3] && last_joy.axes[7] > 0.5)) {
+    finish_area(mower_map::msg::MapArea::AREA_NAVIGATION, "joystick Y + UP PRESSED");
   }
   // Y + left was pressed, we finish the recording for a prohibited area
-  if ((joy_msg.buttons[3] && joy_msg.axes[6] < -0.5) && !(last_joy.buttons[3] && last_joy.axes[6] < -0.5)) {
-    finish_area(mower_map::MapArea::AREA_PROHIBITED, "joystick Y + LEFT PRESSED");
+  if ((joy_msg->buttons[3] && joy_msg->axes[6] < -0.5) && !(last_joy.buttons[3] && last_joy.axes[6] < -0.5)) {
+    finish_area(mower_map::msg::MapArea::AREA_PROHIBITED, "joystick Y + LEFT PRESSED");
   }
   // Y + down was pressed, we finish the recording for a navigation area
-  if ((joy_msg.buttons[3] && joy_msg.axes[7] < -0.5) && !(last_joy.buttons[3] && last_joy.axes[7] < -0.5)) {
-    finish_area(mower_map::MapArea::AREA_MOWING, "joystick Y + DOWN PRESSED");
+  if ((joy_msg->buttons[3] && joy_msg->axes[7] < -0.5) && !(last_joy.buttons[3] && last_joy.axes[7] < -0.5)) {
+    finish_area(mower_map::msg::MapArea::AREA_MOWING, "joystick Y + DOWN PRESSED");
   }
 
   // X was pressed, set base position if we are not currently recording
-  if (joy_msg.buttons[2] && !last_joy.buttons[2]) {
-    ROS_INFO_STREAM("[AreaRecordingBehavior] X PRESSED");
+  if (joy_msg->buttons[2] && !last_joy.buttons[2]) {
+    RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] X PRESSED");
     set_docking_position = true;
   }
 
   // use RB button for manual point collecting
   // enable/disable auto point collecting with LB+RB
-  if (joy_msg.buttons[5] && !last_joy.buttons[5]) {
-    if (joy_msg.buttons[4] && !last_joy.buttons[4]) {
-      ROS_INFO_STREAM("[AreaRecordingBehavior] LB+RB PRESSED, toggle auto point collecting");
+  if (joy_msg->buttons[5] && !last_joy.buttons[5]) {
+    if (joy_msg->buttons[4] && !last_joy.buttons[4]) {
+      RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] LB+RB PRESSED, toggle auto point collecting");
       auto_point_collecting = !auto_point_collecting;
-      ROS_INFO_STREAM("[AreaRecordingBehavior] Auto point collecting: " << auto_point_collecting);
+      RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] Auto point collecting: " << auto_point_collecting);
     } else {
-      ROS_INFO_STREAM("[AreaRecordingBehavior] RB PRESSED, collect point");
+      RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] RB PRESSED, collect point");
       collect_point = true;
     }
   }
 
-  last_joy = joy_msg;
+  last_joy = *joy_msg;
 }
 
-void AreaRecordingBehavior::record_dock_received(std_msgs::Bool state_msg) {
-  if (state_msg.data) {
-    ROS_INFO_STREAM("[AreaRecordingBehavior] Record dock position");
+void AreaRecordingBehavior::record_dock_received(const std_msgs::msg::Bool::SharedPtr state_msg) {
+  if (state_msg->data) {
+    RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] Record dock position");
     set_docking_position = true;
   }
 }
 
-void AreaRecordingBehavior::record_polygon_received(std_msgs::Bool state_msg) {
-  if (state_msg.data) {
+void AreaRecordingBehavior::record_polygon_received(const std_msgs::msg::Bool::SharedPtr state_msg) {
+  if (state_msg->data) {
     // We toggle recording state
-    ROS_INFO_STREAM("[AreaRecordingBehavior] Toggle record polygon");
+    RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] Toggle record polygon");
     poly_recording_enabled = !poly_recording_enabled;
   }
 }
 
-void AreaRecordingBehavior::record_navigation_received(std_msgs::Bool state_msg) {
-  if (state_msg.data) {
-    finish_area(mower_map::MapArea::AREA_NAVIGATION, "topic command");
+void AreaRecordingBehavior::record_navigation_received(const std_msgs::msg::Bool::SharedPtr state_msg) {
+  if (state_msg->data) {
+    finish_area(mower_map::msg::MapArea::AREA_NAVIGATION, "topic command");
   }
 }
 
-void AreaRecordingBehavior::record_prohibited_received(std_msgs::Bool state_msg) {
-  if (state_msg.data) {
-    finish_area(mower_map::MapArea::AREA_PROHIBITED, "topic command");
+void AreaRecordingBehavior::record_prohibited_received(const std_msgs::msg::Bool::SharedPtr state_msg) {
+  if (state_msg->data) {
+    finish_area(mower_map::msg::MapArea::AREA_PROHIBITED, "topic command");
   }
 }
 
-void AreaRecordingBehavior::record_mowing_received(std_msgs::Bool state_msg) {
-  if (state_msg.data) {
-    finish_area(mower_map::MapArea::AREA_MOWING, "topic command");
+void AreaRecordingBehavior::record_mowing_received(const std_msgs::msg::Bool::SharedPtr state_msg) {
+  if (state_msg->data) {
+    finish_area(mower_map::msg::MapArea::AREA_MOWING, "topic command");
   }
 }
 
-bool AreaRecordingBehavior::recordNewPolygon(geometry_msgs::Polygon &polygon, xbot_msgs::MapOverlay &resultOverlay) {
-  ROS_INFO_STREAM("[AreaRecordingBehavior] recordNewPolygon");
+bool AreaRecordingBehavior::recordNewPolygon(geometry_msgs::msg::Polygon &polygon, xbot_msgs::msg::MapOverlay &resultOverlay) {
+  RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] recordNewPolygon");
 
   bool success = true;
-  marker = visualization_msgs::Marker();
+  marker = visualization_msgs::msg::Marker();
   marker.header.frame_id = "map";
   marker.ns = "area_recorder";
   marker.id = 0;
-  marker.type = visualization_msgs::Marker::LINE_STRIP;
+  marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
   marker.action = 0;
   marker.pose.orientation.w = 1.0f;
   marker.scale.x = 0.05;
@@ -289,19 +304,19 @@ bool AreaRecordingBehavior::recordNewPolygon(geometry_msgs::Polygon &polygon, xb
   marker.scale.z = 0.05;
   marker.frame_locked = true;
 
-  std_msgs::ColorRGBA color;
+  std_msgs::msg::ColorRGBA color;
   color.b = 1.0f;
   color.a = 1.0f;
 
   marker.color = color;
 
-  ros::Rate updateRate(10);
+  rclcpp::Rate updateRate(10);
 
   has_odom = false;
 
   // push a new poly to the visualization overlay
   {
-    xbot_msgs::MapOverlayPolygon poly_viz;
+    xbot_msgs::msg::MapOverlayPolygon poly_viz;
     poly_viz.closed = false;
     poly_viz.line_width = 0.1;
     poly_viz.color = "blue";
@@ -310,8 +325,8 @@ bool AreaRecordingBehavior::recordNewPolygon(geometry_msgs::Polygon &polygon, xb
   auto &poly_viz = resultOverlay.polygons.back();
 
   while (true) {
-    if (!ros::ok() || aborted) {
-      ROS_WARN_STREAM("[AreaRecordingBehavior] Preempting Area Recorder");
+    if (!nodeContext->is_valid() || aborted) {
+      RCLCPP_WARN_STREAM(lg(), "[AreaRecordingBehavior] Preempting Area Recorder");
       success = false;
       break;
     }
@@ -323,29 +338,30 @@ bool AreaRecordingBehavior::recordNewPolygon(geometry_msgs::Polygon &polygon, xb
     auto pose_in_map = last_pose.pose.pose;
     if (polygon.points.empty()) {
       // add the first point
-      geometry_msgs::Point32 pt;
+      geometry_msgs::msg::Point32 pt;
       pt.x = pose_in_map.position.x;
       pt.y = pose_in_map.position.y;
       pt.z = 0.0;
-      //ROS_INFO_STREAM("[AreaRecordingBehavior] Adding First Point: " << pt);
+      //RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] Adding First Point: " << pt);
 
       polygon.points.push_back(pt);
       {
-        geometry_msgs::Point vpt;
+        geometry_msgs::msg::Point vpt;
         vpt.x = pt.x;
         vpt.y = pt.y;
         marker.points.push_back(vpt);
       }
 
-      marker.header.seq++;
-      marker.header.stamp = ros::Time::now();
+      // header.seq: std_msgs/Header has no seq field in ROS 2; the reference
+      // incremented it and nothing read it.
+      marker.header.stamp = nowT();
       marker.header.frame_id = "map";
 
-      marker_pub.publish(marker);
+      marker_pub->publish(marker);
 
       polygon.points.push_back(pt);
       poly_viz.polygon.points.push_back(pt);
-      map_overlay_pub.publish(resultOverlay);
+      map_overlay_pub->publish(resultOverlay);
     } else {
       auto last = polygon.points.back();
       tf2::Vector3 last_point(last.x, last.y, 0.0);
@@ -356,27 +372,28 @@ bool AreaRecordingBehavior::recordNewPolygon(geometry_msgs::Polygon &polygon, xb
       bool is_point_manual_collected = !auto_point_collecting && collect_point && is_new_point_far_enough;
 
       if (is_point_auto_collected || is_point_manual_collected) {
-        geometry_msgs::Point32 pt;
+        geometry_msgs::msg::Point32 pt;
         pt.x = pose_in_map.position.x;
         pt.y = pose_in_map.position.y;
         pt.z = 0.0;
-        //ROS_INFO_STREAM("[AreaRecordingBehavior] Adding Point: " << pt);
+        //RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] Adding Point: " << pt);
         polygon.points.push_back(pt);
         {
-          geometry_msgs::Point vpt;
+          geometry_msgs::msg::Point vpt;
           vpt.x = pt.x;
           vpt.y = pt.y;
           marker.points.push_back(vpt);
         }
 
-        marker.header.seq++;
-        marker.header.stamp = ros::Time::now();
+        // header.seq: std_msgs/Header has no seq field in ROS 2; the reference
+      // incremented it and nothing read it.
+        marker.header.stamp = nowT();
         marker.header.frame_id = "map";
 
-        marker_pub.publish(marker);
+        marker_pub->publish(marker);
 
         poly_viz.polygon.points.push_back(pt);
-        map_overlay_pub.publish(resultOverlay);
+        map_overlay_pub->publish(resultOverlay);
 
         if (is_point_manual_collected) {
           collect_point = false;
@@ -391,13 +408,13 @@ bool AreaRecordingBehavior::recordNewPolygon(geometry_msgs::Polygon &polygon, xb
       } else {
         success = false;
       }
-      ROS_INFO_STREAM("[AreaRecordingBehavior] Finished Recording polygon");
+      RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] Finished Recording polygon");
       break;
     }
   }
 
-  marker.action = visualization_msgs::Marker::DELETE;
-  marker_pub.publish(marker);
+  marker.action = visualization_msgs::msg::Marker::DELETE;
+  marker_pub->publish(marker);
 
   // close poly
   poly_viz.closed = true;
@@ -407,26 +424,52 @@ bool AreaRecordingBehavior::recordNewPolygon(geometry_msgs::Polygon &polygon, xb
   } else {
     poly_viz.color = "red";
   }
-  map_overlay_pub.publish(resultOverlay);
+  map_overlay_pub->publish(resultOverlay);
 
   return success;
 }
 
-bool AreaRecordingBehavior::getDockingPosition(geometry_msgs::Pose &pos) {
-  if (!has_first_docking_pos) {
-    ROS_INFO_STREAM("[AreaRecordingBehavior] Recording first docking position");
+// ros::topic::waitForMessage created a temporary subscription and blocked for one message.
+// Jazzy has rclcpp::wait_for_message, but it drives the subscription through a WaitSet, which
+// then fights the executor already spinning this node. Same shape, no fight: a short-lived
+// subscription, poll for one message, release it.
+static xbot_msgs::msg::AbsolutePose::SharedPtr waitForPoseMessage(std::chrono::milliseconds timeout) {
+  auto latest = std::make_shared<xbot_msgs::msg::AbsolutePose::SharedPtr>();
+  auto sub = n->create_subscription<xbot_msgs::msg::AbsolutePose>(
+      "/xbot_positioning/xb_pose", rclcpp::QoS(1),
+      [latest](const xbot_msgs::msg::AbsolutePose::SharedPtr msg) { *latest = msg; });
+  rclcpp::Rate r(20.0);
+  auto deadline = std::chrono::steady_clock::now() + timeout;
+  while (std::chrono::steady_clock::now() < deadline && nodeContext->is_valid() && !*latest) {
+    r.sleep();
+  }
+  sub.reset();
+  return *latest;
+}
 
-    auto odom_ptr =
-        ros::topic::waitForMessage<xbot_msgs::AbsolutePose>("/xbot_positioning/xb_pose", ros::Duration(1, 0));
+bool AreaRecordingBehavior::getDockingPosition(geometry_msgs::msg::Pose &pos) {
+  if (!has_first_docking_pos) {
+    RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] Recording first docking position");
+
+    auto odom_ptr = waitForPoseMessage(std::chrono::milliseconds(1000));
+    if (!odom_ptr) {
+      // The ROS 1 code dereferenced the pointer without checking it: a timeout was a segfault.
+      // Reported as a defect caught, not quietly fixed.
+      RCLCPP_ERROR_STREAM(lg(), "[AreaRecordingBehavior] No pose within 1s, cannot record docking position");
+      return false;
+    }
 
     first_docking_pos = odom_ptr->pose.pose;
     has_first_docking_pos = true;
     update_actions();
     return false;
   } else {
-    ROS_INFO_STREAM("[AreaRecordingBehavior] Recording second docking position");
-    auto odom_ptr =
-        ros::topic::waitForMessage<xbot_msgs::AbsolutePose>("/xbot_positioning/xb_pose", ros::Duration(1, 0));
+    RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] Recording second docking position");
+    auto odom_ptr = waitForPoseMessage(std::chrono::milliseconds(1000));
+    if (!odom_ptr) {
+      RCLCPP_ERROR_STREAM(lg(), "[AreaRecordingBehavior] No pose within 1s, cannot record docking position");
+      return false;
+    }
 
     pos.position = odom_ptr->pose.pose.position;
 
@@ -449,7 +492,7 @@ bool AreaRecordingBehavior::redirect_joystick() {
 }
 
 uint8_t AreaRecordingBehavior::get_state() {
-  return mower_msgs::HighLevelStatus::HIGH_LEVEL_STATE_MANUAL;
+  return mower_msgs::msg::HighLevelStatus::HIGH_LEVEL_STATE_MANUAL;
 }
 
 std::string AreaRecordingBehavior::sub_state_name() {
@@ -467,22 +510,22 @@ std::string AreaRecordingBehavior::sub_state_name() {
 }
 
 void AreaRecordingBehavior::handle_action(const std::string& action, const std::string& parameters) {
-  ROS_INFO_STREAM("[AreaRecordingBehavior] Got action " << action);
+  RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] Got action " << action);
   if (action == "mower_logic:area_recording/start_recording") {
     poly_recording_enabled = true;
   } else if (action == "mower_logic:area_recording/stop_recording") {
     poly_recording_enabled = false;
   } else if (action == "mower_logic:area_recording/finish_navigation_area") {
-    finish_area(mower_map::MapArea::AREA_NAVIGATION, "got action");
+    finish_area(mower_map::msg::MapArea::AREA_NAVIGATION, "got action");
   } else if (action == "mower_logic:area_recording/finish_prohibited_area") {
-    finish_area(mower_map::MapArea::AREA_PROHIBITED, "handle_action");
+    finish_area(mower_map::msg::MapArea::AREA_PROHIBITED, "handle_action");
   } else if (action == "mower_logic:area_recording/finish_mowing_area") {
-    finish_area(mower_map::MapArea::AREA_MOWING, "handle_action");
+    finish_area(mower_map::msg::MapArea::AREA_MOWING, "handle_action");
   } else if (action == "mower_logic:area_recording/finish_discard") {
     // stop current poly recording
-    finish_area(mower_map::MapArea::AREA_NONE, "handle_action");
+    finish_area(mower_map::msg::MapArea::AREA_NONE, "handle_action");
   } else if (action == "mower_logic:area_recording/exit_recording_mode") {
-    finish_area(mower_map::MapArea::AREA_NONE, "handle_action");
+    finish_area(mower_map::msg::MapArea::AREA_NONE, "handle_action");
     abort();
   } else if (action == "mower_logic:area_recording/record_dock") {
     set_docking_position = true;
@@ -563,19 +606,19 @@ void AreaRecordingBehavior::update_actions() {
   registerActions("mower_logic:area_recording", actions);
 }
 
-void AreaRecordingBehavior::record_auto_point_collecting(std_msgs::Bool state_msg) {
-  if (state_msg.data) {
-    ROS_INFO_STREAM("[AreaRecordingBehavior] Recording auto point collecting enabled");
+void AreaRecordingBehavior::record_auto_point_collecting(const std_msgs::msg::Bool::SharedPtr state_msg) {
+  if (state_msg->data) {
+    RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] Recording auto point collecting enabled");
     auto_point_collecting = true;
   } else {
-    ROS_INFO_STREAM("[AreaRecordingBehavior] Recording auto point collecting disabled");
+    RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] Recording auto point collecting disabled");
     auto_point_collecting = false;
   }
 }
 
-void AreaRecordingBehavior::record_collect_point(std_msgs::Bool state_msg) {
-  if (state_msg.data) {
-    ROS_INFO_STREAM("[AreaRecordingBehavior] Recording collect single point");
+void AreaRecordingBehavior::record_collect_point(const std_msgs::msg::Bool::SharedPtr state_msg) {
+  if (state_msg->data) {
+    RCLCPP_INFO_STREAM(lg(), "[AreaRecordingBehavior] Recording collect single point");
     collect_point = true;
   }
 }

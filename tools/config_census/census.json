@@ -1586,8 +1586,8 @@
         "wheel_motor_phase_resistance",
         "wheel_motor_thermal_enabled"
       ],
-      "port": null,
-      "state": "live-dr"
+      "port": "task-278 - mower_logic ported to ament_cmake / rclcpp (branch task/278-mower-logic-ament, cut from ros2_dev @ 0d0a23d). The codegen block is gone because dynamic_reconfigure has no Jazzy release; the live declarations are mower_logic::declareParameters() over the binding tables in include/mower_logic/MowerLogicConfig.h, which carry the same 61 names, types and defaults as this file. The file stays in the tree as the record those tables are checked against; it is no longer fed to a generator.",
+      "state": "migrated"
     },
     "src/mower_simulation/cfg/MowerSimulation.cfg": {
       "names": [
@@ -1618,11 +1618,11 @@
   "total_parameters": 134,
   "totals_are_reported_not_asserted": true,
   "totals_reported": {
-    "live_files": 3,
-    "live_parameters": 74,
+    "live_files": 2,
+    "live_parameters": 13,
     "pinned_absent_files": 0,
-    "pinned_live_dr_files": 3,
-    "pinned_migrated_files": 4,
+    "pinned_live_dr_files": 2,
+    "pinned_migrated_files": 5,
     "record_files": 7,
     "record_parameters": 134
   }

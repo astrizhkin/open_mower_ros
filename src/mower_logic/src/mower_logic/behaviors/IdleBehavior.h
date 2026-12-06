@@ -18,15 +18,14 @@
 #ifndef SRC_IDLEBEHAVIOR_H
 #define SRC_IDLEBEHAVIOR_H
 
-#include <dynamic_reconfigure/server.h>
-#include <mower_map/GetDockingPointSrv.h>
+#include "mower_map/srv/get_docking_point_srv.hpp"
 
 #include "Behavior.h"
 #include "AreaRecordingBehavior.h"
 #include "ManualBehavior.h"
 #include "DebugBehavior.h"
-#include "mower_map/GetMowingAreasSrv.h"
-#include "mower_map/GetDockingPointSrv.h"
+#include "mower_map/srv/get_mowing_areas_srv.hpp"
+#include "mower_map/srv/get_docking_point_srv.hpp"
 
 class IdleBehavior : public Behavior {
  private:
