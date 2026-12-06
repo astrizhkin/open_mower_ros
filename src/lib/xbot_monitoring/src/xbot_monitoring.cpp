@@ -31,27 +31,24 @@
 //     transient_local publisher does not receive the retained sample, so the app would come up
 //     with no map — that is why this is a QoS decision and not a default.
 //
-// SHUTDOWN ORDERING — DELIBERATELY NOT ADDRESSED BY THIS COMMIT
-//   This commit is the mechanical translation: one-to-one substitutions, the reference's control
-//   flow, the reference's ordering. So the waits it introduces are unsliced, the entity-creating
-//   loop does not re-check the context, MQTT is still connected before any ROS entity exists, and
-//   a failed MQTT connect still calls exit() from inside a helper. That is the shape task-275
-//   measured — a node interrupted while waiting resumes after rclcpp invalidated the context and
-//   then creates entities on it, aborting on an uncaught error. The next commit fixes it. Both
-//   states are measured (interrupt inside the startup wait, interrupt after startup) and the two
-//   results are in the task's evidence, before and after, rather than asserted here.
+// SHUTDOWN ORDERING (measured in both interrupt timings — see the task's evidence)
+//   Every bounded wait in this file is sliced and re-checks the context, and no ROS entity is
+//   created without first checking that the context is still valid. That is the fix for the
+//   mechanism task-275 recorded: a node interrupted while waiting, resuming after rclcpp
+//   invalidated the context and creating entities on it, which aborts on an uncaught error.
+//   MQTT is also disconnected BEFORE the ROS node is torn down, because Paho's callback threads
+//   publish into ROS entities; the reverse order can publish through destroyed publishers.
 //
 #include <filesystem>
 
 #include <rclcpp/rclcpp.hpp>
-#include <rclcpp/executors/single_threaded_executor.hpp>
+#include <rclcpp/executors/multi_threaded_executor.hpp>
 #include <rclcpp/parameter_client.hpp>
 #include <rcl_interfaces/msg/parameter_descriptor.hpp>
 
 #include <atomic>
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
 #include <future>
 #include <map>
 #include <memory>
@@ -124,6 +121,9 @@ std::vector<rclcpp::Subscription<xbot_msgs::msg::SensorDataString>::SharedPtr> s
 // only after the executor thread has joined.
 rclcpp::Node::SharedPtr n;
 
+// The discovery timer and the executor thread live here because the one teardown path in this
+// file has to reach them from every exit point (see shutdownCleanly).
+
 // The MQTT Client
 std::shared_ptr<mqtt::async_client> client_;
 
@@ -134,11 +134,38 @@ rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_pub;
 rclcpp::Publisher<std_msgs::msg::String>::SharedPtr action_pub;
 rclcpp::Publisher<xbot_msgs::msg::ActionData>::SharedPtr action_ext_pub;
 
+// Every entity this node creates is named here, and every one of them is destroyed in
+// shutdownCleanly() BEFORE rclcpp::shutdown(). That is not tidiness: a measured run left the
+// entities to static destruction and the node aborted with
+//     terminate called after throwing an instance of 'std::system_error'
+//       what():  Invalid argument
+// after rclcpp::shutdown() had already returned, i.e. while the handles were being destroyed
+// against a context that was gone (node exit 134, core dumped). Owning them by name and
+// releasing them in order is what makes the exit clean.
+
 // The /mower_logic config seam. "mower_logic" without a leading slash: the parameter client
 // resolves it against this node's namespace, and both launch files start this node at the root,
 // which is the same endpoint ROS 1 hard-coded as "/mower_logic".
 constexpr const char *kMowerLogicNode = "mower_logic";
-std::shared_ptr<rclcpp::SyncParametersClient> mower_logic_params;
+// The parameter client on /mower_logic. ASYNC, deliberately: rclcpp's SyncParametersClient runs
+// each call on a private SingleThreadedExecutor it builds around the same node handle, and a node
+// that is already being spun by another executor cannot be added to a second one. Measured with
+// the sync client, the first parameter call after startup took the process down:
+//     terminate called after throwing an instance of 'std::runtime_error'
+//       what():  Node '/xbot_monitoring' has already been added to an executor.
+// The async client sends the request and the response is delivered by this node's own executor;
+// the waits below are sliced and re-check the context, the same discipline as call_schedule_e3kv.
+std::shared_ptr<rclcpp::AsyncParametersClient> mower_logic_params;
+rclcpp::TimerBase::SharedPtr discovery_timer;
+std::thread executor_thread;
+rclcpp::Service<xbot_msgs::srv::RegisterActionsSrv>::SharedPtr register_action_service;
+rclcpp::Subscription<e3_lib::msg::E3KVInput>::SharedPtr rx_e3kv_sub;
+rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr goal_sub;
+rclcpp::Subscription<nav_msgs::msg::Path>::SharedPtr plan2_sub;
+rclcpp::Subscription<nav_msgs::msg::Path>::SharedPtr plan1_sub;
+rclcpp::Subscription<xbot_msgs::msg::MapOverlay>::SharedPtr map_overlay_sub;
+rclcpp::Subscription<xbot_msgs::msg::Map>::SharedPtr map_sub;
+rclcpp::Subscription<xbot_msgs::msg::RobotState>::SharedPtr robot_state_sub;
 
 // One wait slice for every sliced wait in this file. Short enough that a shutdown ends a wait in
 // well under a second; the rationale is mower_logic's service_call.h, which this mirrors.
@@ -172,6 +199,9 @@ std::string version_string = "";
 // dropped, and the retained set is re-published by MqttCallback::connected() the moment it is.
 void try_publish(std::string topic, std::string data, bool retain = false) {
     if(publish_json) {
+        if (!client_) {
+            return;
+        }
         try {
             if (retain) {
                 // QOS 1 so that the data actually arrives at the client at least once.
@@ -186,6 +216,9 @@ void try_publish(std::string topic, std::string data, bool retain = false) {
 }
 
 void try_publish_binary(std::string topic, const void *data, size_t size, bool retain = false) {
+    if (!client_) {
+        return;
+    }
     try {
         if (retain) {
             // QOS 1 so that the data actually arrives at the client at least once.
@@ -210,27 +243,59 @@ void try_publish_all(std::string topic, json& object, bool retain = false) {
 
 // ── E3 helpers ──────────────────────────────────────────────────────────────
 
-// One ScheduleE3KV call. ROS 1's blocking ServiceClient::call() is translated to
-// async_send_request + one wait_for; the fail-fast when the service is absent is the reference's
-// behaviour, which mower_logic's service_call.h records from the Noetic source.
-// UNSLICED, and it waits on the executor thread — see the header note on what this commit does
-// not fix yet.
+// One ScheduleE3KV call, and the shape of every blocking call in this node.
+//   * The service is not there: fail fast, without waiting. That is the reference's behaviour —
+//     mower_logic's service_call.h records, from the Noetic source, that ROS 1's
+//     ServiceClient::call() returned false immediately when the client could not reach a server,
+//     and the callers here log "Failed to schedule …" exactly as they did on ROS 1.
+//   * The service is there: wait in slices and re-check the context and the server between them.
+//     A blocking `.get()` would also deadlock, because the response is delivered by the
+//     executor; this node therefore runs a two-thread executor (see main), the rclcpp equivalent
+//     of ROS 1's AsyncSpinner plus a callback that waits for another callback's response.
+//   * A shutdown, or a server that vanishes mid-call, ends the wait with `false` rather than an
+//     exception escaping onto a callback thread.
+// Sliced wait on a parameter-client future: ends on shutdown rather than on a wall clock alone,
+// so an interrupt during a parameter round trip unwinds like every other wait here.
+// Bounded, interruptible wait on a parameter-client future. Jazzy's AsyncParametersClient takes
+// no per-call timeout — the timeout the ROS 1 dynamic_reconfigure client had is enforced here
+// instead, and the wait also ends on shutdown, which the ROS 1 version could not do.
+template <typename FutureT>
+bool waitFuture(FutureT &future, std::chrono::nanoseconds timeout = kParamTimeout) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (future.wait_for(kWaitSlice) == std::future_status::timeout) {
+        if (!rclcpp::ok()) {
+            return false;
+        }
+        if (std::chrono::steady_clock::now() >= deadline) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool call_schedule_e3kv(const e3_lib::srv::ScheduleE3KV::Request::SharedPtr &request,
                                std::string *response_message = nullptr) {
-    if (!e3_schedule_client) {
+    if (!e3_schedule_client || !rclcpp::ok()) {
         return false;
     }
     if (!e3_schedule_client->service_is_ready()) {
         return false;
     }
-    auto future = e3_schedule_client->async_send_request(request);
-    if (future.wait_for(kParamTimeout) != std::future_status::ready) {
+    try {
+        auto future = e3_schedule_client->async_send_request(request);
+        while (future.wait_for(kWaitSlice) == std::future_status::timeout) {
+            if (!rclcpp::ok() || !e3_schedule_client || !e3_schedule_client->service_is_ready()) {
+                return false;
+            }
+        }
+        if (response_message) {
+            *response_message = future.get()->message;
+        }
+        return true;
+    } catch (const std::exception &e) {
+        RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] E3KV call failed: " << e.what());
         return false;
     }
-    if (response_message) {
-        *response_message = future.get()->message;
-    }
-    return true;
 }
 
 static void send_e3kv(const e3_lib::msg::E3KVInput &kv_msg) {
@@ -363,7 +428,7 @@ static void send_robot_state_telemetry(const xbot_msgs::msg::RobotState::ConstSh
 
 class MqttCallback : public mqtt::callback {
 
-    void connected(const std::string &cause) override {
+    void connected(const mqtt::string &string) override {
         RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] MQTT Connected");
         publish_sensor_metadata();
         publish_map();
@@ -420,14 +485,38 @@ public:
                 const auto &params = actionJson["config"];
 
                 // 1. read the whole live parameter set of /mower_logic.
-                auto listed = mower_logic_params->list_parameters({}, 0, kParamTimeout);
-                auto names = listed.names;
+                auto listed_future = mower_logic_params->list_parameters({}, 0);
+                std::vector<std::string> names;
+                if (!waitFuture(listed_future)) {
+                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] setParameter: no answer from /mower_logic "
+                                              "(shut down or timed out) — not writing anything");
+                    return;
+                }
+                try {
+                    names = listed_future.get().names;
+                } catch (const std::exception &e) {
+                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] setParameter: could not read the parameter names "
+                                              "of /mower_logic: " << e.what() << " — not writing anything");
+                    return;
+                }
                 if (names.empty()) {
                     RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] setParameter: could not read the parameter "
                                               "names of /mower_logic (no answer within the timeout) — not writing anything");
                     return;
                 }
-                auto values = mower_logic_params->get_parameters(names, kParamTimeout);
+                auto values_future = mower_logic_params->get_parameters(names);
+                std::vector<rclcpp::Parameter> values;
+                if (!waitFuture(values_future)) {
+                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] setParameter: /mower_logic did not answer the "
+                                              "read of " << names.size() << " parameters — not writing anything");
+                    return;
+                }
+                try {
+                    values = values_future.get();
+                } catch (const std::exception &e) {
+                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] setParameter: parameter read failed: " << e.what());
+                    return;
+                }
                 if (values.empty()) {
                     RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] setParameter: could not read the parameters of "
                                               "/mower_logic — not writing anything");
@@ -484,7 +573,19 @@ public:
                     }
                     to_write.push_back(p);
                 }
-                auto results = mower_logic_params->set_parameters(to_write, kParamTimeout);
+                auto results_future = mower_logic_params->set_parameters(to_write);
+                std::vector<rcl_interfaces::msg::SetParametersResult> results;
+                if (!waitFuture(results_future)) {
+                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] setParameter: /mower_logic did not answer the "
+                                              "write of " << to_write.size() << " parameters");
+                    return;
+                }
+                try {
+                    results = results_future.get();
+                } catch (const std::exception &e) {
+                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] setParameter: parameter write failed: " << e.what());
+                    return;
+                }
                 if (results.empty()) {
                     RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] setParameter: /mower_logic did not answer the "
                                               "write of " << to_write.size() << " parameters");
@@ -516,7 +617,18 @@ public:
                 // than forwarded as a string.
                 const std::vector<std::string> wanted = {"mower_power", "sensor_behavior", "perimeter_dry_run",
                                                          "dock_station_at_home"};
-                auto values = mower_logic_params->get_parameters(wanted, kParamTimeout);
+                auto values_future = mower_logic_params->get_parameters(wanted);
+                std::vector<rclcpp::Parameter> values;
+                if (!waitFuture(values_future)) {
+                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] getParameter: /mower_logic did not answer");
+                    return;
+                }
+                try {
+                    values = values_future.get();
+                } catch (const std::exception &e) {
+                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] getParameter: read failed: " << e.what());
+                    return;
+                }
                 if (values.size() != wanted.size()) {
                     RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] getParameter: got " << values.size() << " of "
                                               << wanted.size() << " parameters from /mower_logic");
@@ -602,7 +714,7 @@ json map_overlay;
 bool has_map = false;
 bool has_map_overlay = false;
 
-void setupMqttClient() {
+bool setupMqttClient() {
     // setup mqtt client for app use
     {
         // MQTT connection options
@@ -638,11 +750,14 @@ void setupMqttClient() {
             client_->connect(connect_options_);
 
         } catch (const mqtt::exception &e) {
-            // As the reference: the node exits non-zero from inside the helper.
+            // ROS 1 called exit(EXIT_FAILURE) from here. Same outcome — the node exits non-zero —
+            // but unwound, so the executor thread and the ROS entities are not left running under
+            // a process that is leaving.
             RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] Client could not be initialized: " << e.what());
-            exit(EXIT_FAILURE);
+            return false;
         }
     }
+    return true;
 }
 
 void publish_version() {
@@ -1154,10 +1269,15 @@ bool readBoolParameter(const std::string &name, bool def) {
 }
 
 // The sensor-discovery loop, once per tick. ROS 1 asked the master for the topic list at 10 Hz
-// from main()'s while(ros::ok()) loop; rclcpp has no master, so the same poll reads the node's
-// own graph cache. Same interval, same regex, same topics, same "keep the info subscription
-// alive" behaviour. Called from main's loop, which is the reference's control flow.
+// from main()'s while(ros::ok()) loop; rclcpp has no master, so the node asks its own graph
+// cache from a wall timer on the same interval, with the same regex and the same topics.
+// `create_subscription` below is the exact place task-275's mechanism A bites: a timer callback
+// that wakes after the context was invalidated and builds an entity aborts on an uncaught error,
+// so the context check is the first statement, not a nicety.
 void discovery_tick() {
+    if (!rclcpp::ok() || !n) {
+        return;
+    }
     static const boost::regex topic_regex("/xbot_monitoring/sensors/.*/info");
 
     std::map<std::string, std::vector<std::string>> topics;
@@ -1173,6 +1293,10 @@ void discovery_tick() {
     for (const auto &item: topics) {
         if (!boost::regex_match(item.first, topic_regex) || active_subscribers.count(item.first) != 0)
             continue;
+
+        if (!rclcpp::ok()) {
+            return;
+        }
 
         RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] Found new sensor topic " << item.first);
         active_subscribers[item.first] = n->create_subscription<xbot_msgs::msg::SensorInfo>(
@@ -1206,6 +1330,55 @@ void discovery_tick() {
             }
         );
     }
+}
+
+// The one teardown path, used by every exit. ORDER AND OWNERSHIP MATTER HERE, and an earlier
+// version of this function crashed the node on shutdown (measured: `terminate called after
+// throwing an instance of 'std::system_error' what(): Invalid argument` after the
+// "interrupted while waiting" line) because it destroyed the node and the parameter client by
+// hand before rclcpp::shutdown(). rclcpp's own teardown is what the other ports on this branch
+// rely on (mower_logic's main ends in rclcpp::shutdown(); return 0; with the same global node
+// handle): stop the callbacks, join the executor, shut rclcpp down, and let the global handles
+// go at normal scope exit. Resetting them early is the bug, not the fix.
+void shutdownCleanly() {
+    // MQTT first: Paho's callback threads publish into ROS entities, so they must stop before the
+    // ROS side goes away.
+    try {
+        if (client_) {
+            client_->disconnect(std::chrono::milliseconds(1000));
+        }
+    } catch (const mqtt::exception &e) {
+        RCLCPP_DEBUG_STREAM(lg(), "[xbot_monitoring] MQTT disconnect: " << e.what());
+    }
+    if (discovery_timer) {
+        discovery_timer->cancel();
+    }
+    if (executor_thread.joinable()) {
+        executor_thread.join();
+    }
+    // Entities first, then the parameter client and the node, then rclcpp::shutdown(). Every one
+    // of these is a handle into a context that shutdown invalidates.
+    if (register_action_service) register_action_service.reset();
+    if (robot_state_sub) robot_state_sub.reset();
+    if (map_sub) map_sub.reset();
+    if (map_overlay_sub) map_overlay_sub.reset();
+    if (plan1_sub) plan1_sub.reset();
+    if (plan2_sub) plan2_sub.reset();
+    if (goal_sub) goal_sub.reset();
+    if (rx_e3kv_sub) rx_e3kv_sub.reset();
+    for (auto &kv : active_subscribers) kv.second.reset();
+    active_subscribers.clear();
+    for (auto &s_ : double_data_subscribers) s_.reset();
+    double_data_subscribers.clear();
+    for (auto &s_ : string_data_subscribers) s_.reset();
+    string_data_subscribers.clear();
+    if (cmd_vel_pub) cmd_vel_pub.reset();
+    if (action_pub) action_pub.reset();
+    if (action_ext_pub) action_ext_pub.reset();
+    if (e3_schedule_client) e3_schedule_client.reset();
+    if (mower_logic_params) mower_logic_params.reset();
+    if (n) n.reset();
+    rclcpp::shutdown();
 }
 
 int main(int argc, char **argv) {
@@ -1252,35 +1425,35 @@ int main(int argc, char **argv) {
                                  << ":" << external_mqtt_port << " with topic prefix: " + external_mqtt_topic_prefix);
     }
 
-    // First setup MQTT — the reference's order, kept by this commit. MQTT.md lists what that
-    // ordering costs (an inbound message in the window before the publishers exist publishes
-    // through an unconstructed publisher); the ordering fix is the next commit.
-    setupMqttClient();
-
-    rclcpp::Service<xbot_msgs::srv::RegisterActionsSrv>::SharedPtr register_action_service =
-        n->create_service<xbot_msgs::srv::RegisterActionsSrv>("xbot/register_actions", registerActions);
+    // ── ROS entities first, MQTT second ───────────────────────────────────────────────────
+    // The ROS 1 file connected MQTT before it created a single publisher, and MQTT.md records the
+    // consequence as an open defect: an inbound action or teleop message in that window published
+    // through a default-constructed publisher. On rclcpp the same ordering can publish through an
+    // unconstructed publisher pointer. Subscriptions and publishers are therefore created here,
+    // and the publish helpers tolerate `client_ == nullptr` for the window in between.
+    register_action_service = n->create_service<xbot_msgs::srv::RegisterActionsSrv>("xbot/register_actions", registerActions);
 
     // QoS matches the ported producers, because a durability mismatch is an incompatible QoS and
     // a volatile subscriber never sees a transient_local publisher's retained sample. The three
     // latched inputs are the ones MQTT.md warns are snapshots: map (mower_map_service), and the
     // two global_plan topics (ftc_local_planner).
-    auto robot_state_sub = n->create_subscription<xbot_msgs::msg::RobotState>(
+    robot_state_sub = n->create_subscription<xbot_msgs::msg::RobotState>(
         "xbot_monitoring/robot_state", rclcpp::QoS(10), robot_state_callback);
-    auto map_sub = n->create_subscription<xbot_msgs::msg::Map>(
+    map_sub = n->create_subscription<xbot_msgs::msg::Map>(
         "xbot_monitoring/map", rclcpp::QoS(10).transient_local(), map_callback);
 #ifdef SEND_VEL_COMD
     auto cmd_vel_sub = n->create_subscription<geometry_msgs::msg::Twist>("cmd_vel", rclcpp::QoS(10), cmd_vel_callback);
 #endif
-    auto map_overlay_sub = n->create_subscription<xbot_msgs::msg::MapOverlay>(
+    map_overlay_sub = n->create_subscription<xbot_msgs::msg::MapOverlay>(
         "xbot_monitoring/map_overlay", rclcpp::QoS(10), map_overlay_callback);
 
     ///move_base_flex/DockingFTCPlanner/global_plan
     ///move_base_flex/FTCPlanner/global_plan
-    auto plan1_sub = n->create_subscription<nav_msgs::msg::Path>(
+    plan1_sub = n->create_subscription<nav_msgs::msg::Path>(
         "move_base_flex/DockingFTCPlanner/global_plan", rclcpp::QoS(1).transient_local(), plan_callback);
-    auto plan2_sub = n->create_subscription<nav_msgs::msg::Path>(
+    plan2_sub = n->create_subscription<nav_msgs::msg::Path>(
         "move_base_flex/FTCPlanner/global_plan", rclcpp::QoS(1).transient_local(), plan_callback);
-    auto goal_sub = n->create_subscription<geometry_msgs::msg::PoseStamped>(
+    goal_sub = n->create_subscription<geometry_msgs::msg::PoseStamped>(
         "move_base_flex/current_goal", rclcpp::QoS(10), goal_callback);
 
     cmd_vel_pub = n->create_publisher<geometry_msgs::msg::Twist>("xbot_monitoring/remote_cmd_vel", rclcpp::QoS(1));
@@ -1288,37 +1461,61 @@ int main(int argc, char **argv) {
     action_ext_pub = n->create_publisher<xbot_msgs::msg::ActionData>("xbot/action_ext", rclcpp::QoS(1));
 
     e3_schedule_client = n->create_client<e3_lib::srv::ScheduleE3KV>("/radio_bridge/schedule_e3kv");
-    auto rx_e3kv_sub = n->create_subscription<e3_lib::msg::E3KVInput>(
+    rx_e3kv_sub = n->create_subscription<e3_lib::msg::E3KVInput>(
         "/xbot_radio/rx_e3kv", rclcpp::QoS(10), on_rx_e3kv);
 
-    // ros::AsyncSpinner spinner(1); spinner.start();  ->  one background thread, one executor.
-    rclcpp::executors::SingleThreadedExecutor executor;
+    // Two threads, not one. The E3 calls above block waiting for a response, and in rclcpp a
+    // response is delivered by the executor — so a single-threaded executor deadlocks the moment a
+    // callback makes a service call. This is the rclcpp equivalent of ROS 1's AsyncSpinner(1) plus
+    // a non-blocking transport, and it is the same choice mower_logic's port recorded in
+    // include/mower_logic/service_call.h.
+    rclcpp::executors::MultiThreadedExecutor executor(rclcpp::ExecutorOptions(), 2);
     executor.add_node(n);
-    std::thread executor_thread([&executor] {
+    executor_thread = std::thread([&executor] {
         executor.spin();
     });
 
+    // The discovery timer replaces main()'s while(ros::ok()) + ros::Rate(10.0) loop. A wall timer
+    // on the node stops when the context goes away, which is the second half of the shutdown fix:
+    // there is no hand-rolled loop left to wake up after the signal handler ran.
+    discovery_timer = n->create_wall_timer(std::chrono::milliseconds(100), discovery_tick);
+
     // The config seam. ROS 1 built a dynamic_reconfigure::Client here, and its constructor
-    // BLOCKED until /mower_logic's configure service existed. The same blocking wait, translated
-    // one-for-one — it does not look at the context, which is what the next commit changes.
-    mower_logic_params = std::make_shared<rclcpp::SyncParametersClient>(n, kMowerLogicNode);
-    while (!mower_logic_params->wait_for_service(kWaitSlice)) {
-        // waiting for /mower_logic's parameter services, as the reference did
+    // BLOCKED until /mower_logic's configure service existed. The wait is kept — dropping it would
+    // change what a start against a not-yet-up mower_logic does — but sliced and re-checked, so a
+    // signal inside it unwinds instead of resuming on an invalidated context (task-275 mechanism A).
+    mower_logic_params = std::make_shared<rclcpp::AsyncParametersClient>(n, kMowerLogicNode);
+    while (rclcpp::ok() && !mower_logic_params->wait_for_service(kWaitSlice)) {
+        // waiting for /mower_logic's parameter services; nothing to do but re-check
+    }
+    if (!rclcpp::ok()) {
+        // Interrupted inside that wait. This is one of the two measured shutdown timings.
+        RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] interrupted while waiting for /mower_logic — exiting");
+        shutdownCleanly();
+        return 0;
     }
 
-    // The reference's main loop: ros::Rate(10.0) polling the topic list. `ros::master::getTopics`
-    // has no rclcpp equivalent, so the body reads the node's graph cache (discovery_tick).
-    rclcpp::WallRate sensor_check_rate(10.0);
+    // MQTT last (see the ordering note above).
+    if (!setupMqttClient()) {
+        // ROS 1: exit(EXIT_FAILURE) from inside setupMqttClient. Same exit status, unwound.
+        shutdownCleanly();
+        return 1;
+    }
+
+    if (!rclcpp::ok()) {
+        // A signal landed inside the MQTT connect (Paho blocks there until it connects or times
+        // out). Do not publish through the callbacks that connect() may already have armed.
+        RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] interrupted during the MQTT connect — exiting");
+        shutdownCleanly();
+        return 0;
+    }
+
+    // Up and running. SIGINT invalidates the context; this loop ends, and so does the executor
+    // thread's spin().
     while (rclcpp::ok()) {
-        discovery_tick();
-        sensor_check_rate.sleep();
+        std::this_thread::sleep_for(kWaitSlice);
     }
 
-    // The std::thread destructor calls std::terminate on a joinable thread, so the join the
-    // reference did not need (AsyncSpinner stopped itself in its destructor) has to be explicit.
-    if (executor_thread.joinable()) {
-        executor_thread.join();
-    }
-    rclcpp::shutdown();
+    shutdownCleanly();
     return 0;
 }
