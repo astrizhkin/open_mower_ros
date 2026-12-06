@@ -222,6 +222,54 @@ ENV DEBIAN_FRONTEND=noninteractive
 #   same flags the recipe uses.** `--print-uris` in simulate mode returns 0 URIs on this apt, so no
 #   download size was measured.
 #
+# libpaho-mqtt-dev + libpaho-mqttpp-dev (task-284, 2026-12-06) — the two packages the merged tree needs and
+#   this image did not carry. `src/lib/xbot_monitoring/src/xbot_monitoring.cpp` includes
+#   `<mqtt/async_client.h>`, and its build file calls `find_package(PahoMqttCpp REQUIRED)` and links
+#   `PahoMqttCpp::paho-mqttpp3` (`src/lib/xbot_monitoring/CMakeLists.txt`). `xbot_monitoring` became a kept
+#   package on the integration branch at `6102c61`, so from that commit forward a red at the build step of
+#   branch verification says something about this image, not about the tree.
+#   **Why a C++ client library belongs in a dev image, in one line: the product links it, so a dev image
+#   without it is a dev image in which a merged package does not compile.** That is the failure mode this
+#   file exists to prevent — task-153 on record: a port compiled green only because a session apt-installed
+#   the closure by hand inside a running container, and the installs died with the container. The C package
+#   is not decoration next to the C++ one: the C++ client builds on the C client, its deb is what ships the
+#   `PahoMqttC` config the C++ config package resolves against, and the product manifest declares both.
+#   Measured 2026-12-06 from a REFRESHED amd64 index inside the pinned image `9d7b0eeb20d8…`
+#   (`apt-get update` rc 0, 22 `Get:` lines) — read from the index, not typed from memory:
+#     `libpaho-mqtt-dev`   candidate `1.3.13-1build2`, arch **amd64**, `noble/universe`
+#     `libpaho-mqttpp-dev` candidate `1.2.0-2`,         arch **amd64**, `noble/universe`
+#     `apt-get install -s --no-install-recommends` of these two names = **4 Inst lines**, all amd64:
+#       libpaho-mqtt1.3 (1.3.13-1build2), libpaho-mqtt-dev (1.3.13-1build2),
+#       libpaho-mqttpp3-1 (1.2.0-2), libpaho-mqttpp-dev (1.2.0-2)
+#     Installed-Size over those four = 717 + 1683 + 265 + 321 = **2 986 KB** (≈2.9 MiB).
+#   The gap in the image being replaced, measured in that same container before this edit:
+#   `dpkg -l | grep -ci paho` = **0** (1091 debs installed), `ls /usr/include/mqtt/async_client.h` →
+#   `No such file or directory`, and `find /usr -iname '*paho*' -print` printed **nothing** — no header, no
+#   library, no CMake config. Transcript:
+#   team/epic/epic-1-ros2/artifacts/task-284/raw/02-gap-probe-old-pin-9d7b0eeb20d8-devops-2026-12-06.log.
+#   Where that failure actually lands, measured by building the same tree in that image: at **CMake
+#   configure**, not at the include and not at the link — `find_package(PahoMqttCpp REQUIRED)`
+#   (`src/lib/xbot_monitoring/CMakeLists.txt:30`) dies before any compiler runs. Byte-exact from the
+#   transcript, `Failed   <<< xbot_monitoring [5.22s, exited with code 1]` after:
+#     CMake Error at CMakeLists.txt:30 (find_package):
+#          Could not find a package configuration file provided by "PahoMqttCpp" with
+#          any of the following names:
+
+#   and that one failure is what colcon's fail-fast then multiplies: `Summary: 7 packages finished
+#   [5min 9s] / 1 package failed: xbot_monitoring / 3 packages aborted / 6 packages not processed`,
+#   exit 1. Red control transcript (same tree, same cold command, the image being replaced):
+#   team/epic/epic-1-ros2/artifacts/task-284/raw/14-cold-build-red-control-old-pin-9d7b0eeb20d8-devops-2026-12-06.log.
+#   Why these two names and not the ROS 1 key: `src/lib/xbot_monitoring/package.xml` declares
+#   `<build_depend>libpaho-mqtt-dev</build_depend>` and `<build_depend>libpaho-mqttpp-dev</build_depend>`,
+#   and in this image's own rosdep database each resolves to `#apt` + the same name (exit 0). The key the
+#   ROS 1 manifest carried, `paho-mqtt-cpp`, is **not a rosdep key**: `rosdep resolve paho-mqtt-cpp` and
+#   `rosdep resolve paho-mqtt-c` both print `ERROR: no rosdep rule for …` (exit 1), measured in the same
+#   container. `docker/Dockerfile` makes an unresolvable key FATAL for every kept package, and **that gate is
+#   correct and stays**: a manifest naming `paho-mqtt-cpp` must stop the production build naming the key,
+#   rather than ship an image missing a library and stop 20 minutes later at a `find_package()` that reads
+#   like a compiler bug. The fix belongs in the manifest (the developer landed it at `6162b5a`), not here.
+#   **arm64 is NOT verified for either name**, as for every name added since the arm64 image was cut.
+#
 # Size, measured before building: `apt-get install -s` of these 12 names in the previous image
 # = 389 Inst lines, 380 new + 9 already installed.
 RUN apt-get update && apt-get install --no-install-recommends --yes \
@@ -232,6 +280,8 @@ RUN apt-get update && apt-get install --no-install-recommends --yes \
         libboost-thread-dev \
         libgeographiclib-dev \
         libopencv-dev \
+        libpaho-mqtt-dev \
+        libpaho-mqttpp-dev \
         libwebsocketpp-dev \
         nlohmann-json3-dev \
         python3-colcon-common-extensions \
