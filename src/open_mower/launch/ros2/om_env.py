@@ -52,27 +52,59 @@ import sys
 #: (name, kind, value) for every environment read this process has made.
 AUDIT = []
 
+#: The GUARD spelling set — `truthy()`'s only, used for `if=`/`unless=` equivalents
+#: (`OM_HW_SIMULATION`, `OM_TELEOP_ENABLED`, …). It models roslaunch, not a node: roslaunch's
+#: `if=` tested the substituted TEXT through `convert_value(value, 'bool')`, which reads `true`/`1`
+#: in any case and `false`/`0`. Do not narrow this set to match a node's parameter reader:
+#: `truthy()` answers `False` rather than raising, so a spelling it stops reading is a switch
+#: silently thrown the other way — `OM_HW_SIMULATION=TRUE` would start the hardware graph instead
+#: of the simulation one, which is a worse defect than the widening it removes. Parameter
+#: conversion is a different contract with its own set: see `BOOL_TRUE_WORDS`.
 TRUE_WORDS = ("true", "True", "TRUE", "1")
 
-#: The false half of the same spelling set, mirroring `TRUE_WORDS`' shape. Kept next to it on
-#: purpose: a boolean read that knows only one half calls anything else false, and the
-#: deployment's `False` and a typo look the same. The behaviour server's own text rule
-#: (`MowerLogicConfig.h`'s `coerceBool`) is narrower — it has no `FALSE` — and that divergence
-#: is recorded in the epic, not harmonised here: `truthy()` stays the tree's one truth test.
+#: The false half of the GUARD set, mirroring `TRUE_WORDS`' shape. Kept next to it on purpose: a
+#: boolean read that knows only one half calls anything else false, and the deployment's `False`
+#: and a typo look the same.
 FALSE_WORDS = ("false", "False", "FALSE", "0")
+
+#: The BOOLEAN PARAMETER spelling set, and it is exactly the six the behaviour server reads as
+#: text: `coerceBool` in `MowerLogicConfig.h` answers for `true`/`True`/`1` and `false`/`False`/`0`
+#: and refuses everything else. This is deliberately NOT `TRUE_WORDS`: the launch converts a
+#: parameter the node will read, so a spelling the node refuses must stop here — naming the
+#: parameter and the value — instead of booting a machine on a switch the node would reject.
+#: task-285's `boolean()` accepted `TRUE`/`FALSE` on top of the node's six, which measured as a
+#: start that used to fail becoming a start that succeeds (`OM_ENABLE_MOWER=TRUE` booted the blade
+#: motor through the launch while `coerceBool` refused the same text). Census before the trim,
+#: active lines only, all three of the owner's env files: every boolean name this tree converts is
+#: spelled `True`/`true`/`False`/`false`; nothing deployed writes `TRUE`/`FALSE`, so no start that
+#: works today is stopped by this.
+BOOL_TRUE_WORDS = ("true", "True", "1")
+BOOL_FALSE_WORDS = ("false", "False", "0")
 
 #: An INTEGER parameter spelled in text. `coerceInt` in `MowerLogicConfig.h` requires the whole
 #: string to be consumed by its parse, so `1.5` is not an integer there either; `1.5` reaching a
 #: double parameter is the opposite mismatch and `floating` answers it.
 INT_TEXT = re.compile(r"[+-]?[0-9]+\Z")
 
+#: A DOUBLE parameter spelled in text, in the grammar `coerceDouble`'s whole-string `strtod` test
+#: covers. Deliberately narrower than Python's `float()`, which also reads an underscore separator
+#: (`1_000` — Python's spelling, not C's: `strtod` stops after the `1`, so the node refuses it) and
+#: the named non-numbers. Underscores are refused by name rather than by accident, because the
+#: divergence is what a reader needs to see. `nan`/`inf` are refused by `_as_double` for a separate
+#: reason, and `strtod`'s hex float (`0x10`) is refused here even though the node would read it:
+#: narrowing the launch's set is safe, widening it is what turned a dead start into a live one.
+DOUBLE_TEXT = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\Z")
+
 
 class _Unset:
     """Marker: no deployment value stands behind this name.
 
-    Returned by the typed readers when the text is empty, which is what `optional(NAME)`
-    substitutes for a name the deployment never set. It is not a value: it means "do not supply
-    this parameter". See `drop_unset`.
+    Returned by a typed reader ONLY where the call site opted into it with `allow_unset=True` —
+    which is the roslaunch `$(optenv NAME)` spelling, an empty string standing for "not supplied".
+    It is not a value: it means "do not supply this parameter", and only `drop_unset` may turn that
+    into a parameter dictionary. A call site that did not opt in gets a refusal instead, because
+    the deployment wrote an empty assignment and dropping it would quietly substitute the node's
+    default for a value somebody typed.
     """
 
     def __repr__(self):
@@ -103,11 +135,13 @@ class UnparsableValue(MissingEnvironment):
     Deliberately a subclass of `MissingEnvironment`: both stop the launch while the description
     is being built, before a single process starts, and anything that catches one has to keep
     catching the other. They are different events and the message says which one happened —
-    the name is absent, or the name is present and unusable. The refusal names the parameter,
-    the environment name and the value as it arrived, because that is what the behaviour server
-    does (`MowerLogicConfig.h`'s `rejectedText`: `battery_empty_voltage = "40 #2.5*16" (received
-    STRING, expected DOUBLE)`) and because a launch that exits 1 without those three words sends
-    someone to read a Python traceback to find out what to edit.
+    the name is absent, or the name is present and unusable. The refusal names the parameter
+    and the value as it arrived, because that is what the behaviour server does
+    (`MowerLogicConfig.h`'s `rejectedText`: `battery_empty_voltage = "40 #2.5*16" (received
+    STRING, expected DOUBLE)`) and because a launch that exits 1 without those two words sends
+    someone to read a Python traceback to find out what to edit. The environment name is not in
+    the message, and `_typed` cannot add it: it is handed text, and the call site that produced
+    that text reads the name on the same statement.
     """
 
 
@@ -181,7 +215,7 @@ def truthy(value):
     return str(value).strip() in TRUE_WORDS
 
 
-def _typed(param, value, kind, convert, audit_kind):
+def _typed(param, value, kind, convert, audit_kind, allow_unset=False):
     """Shared shape of the three typed readers: text in, typed value or refusal out.
 
     `param` is the parameter the node declared — the same string as the dictionary key the value
@@ -191,9 +225,29 @@ def _typed(param, value, kind, convert, audit_kind):
     `kind` is the word the refusal uses for the declared type, taken from the node's own tables
     (`INTEGER` / `DOUBLE` / `BOOLEAN`), because a person being told what to write should be
     spoken to in the words their node uses.
+
+    `allow_unset` is the caller opting in to the `$(optenv NAME)` spelling — an empty string
+    meaning "not supplied" — and it is the ONLY way a reader produces `UNSET`. A call site that
+    passes it must pass the resulting dictionary through `drop_unset`; a call site that does not
+    pass it gets a refusal, which is what keeps the marker out of every parameter dictionary that
+    is not dropped.
     """
     text = str(value).strip()
     if text == "":
+        if not allow_unset:
+            # An empty assignment is a value somebody typed, not an absent name. Dropping it would
+            # put the node's default where the operator wrote something — for `wheel_radius_m` that
+            # is a mower driving on geometry nobody set — and leaving `UNSET` in the dictionary puts
+            # the marker in front of launch_ros, whose answer is a `TypeError` naming neither the
+            # parameter nor the value. Refuse, and name both.
+            AUDIT.append((param, "empty-typed", value))
+            raise UnparsableValue(
+                "parameter %s = %r is empty: %s was supplied with no value. A typed parameter "
+                "cannot take an empty string — the node that declared it would refuse it — and the "
+                "'not supplied' marker this module uses is not a value either, so handing it on "
+                "stops the start with a TypeError that names nothing. Either give %s a value or "
+                "delete the assignment and let the node's declared default stand. Fix the value, "
+                "not the launch." % (param, value, param, param))
         # `optional(NAME)` substitutes "" for a name the deployment never set. That is the
         # roslaunch contract and this module keeps it, but "" is not a typed value: it is the
         # spelling of "not supplied". `isUnsetSpelling` in `MowerLogicConfig.h` reads it the same
@@ -218,17 +272,21 @@ def _as_integer(text):
 
 
 def _as_double(text):
-    try:
-        parsed = float(text)
-    except ValueError:
+    if "_" in text:
+        # `float("1_000")` answers 1000.0; `coerceDouble`'s `strtod` stops after the `1` and the
+        # node refuses the whole parameter. The underscore separator is Python's spelling, and this
+        # launch is not allowed to accept a number the node will not.
         return None
+    if not DOUBLE_TEXT.match(text):
+        return None
+    parsed = float(text)
     # `float("nan")` and `float("inf")` parse, and a node declared DOUBLE would take them. A
     # threshold that is not a number is not a milder answer than no answer: `nan` compares false
     # against everything, so a battery cutoff written as nan never fires. Refused, named.
     return parsed if math.isfinite(parsed) else None
 
 
-def integer(param, value):
+def integer(param, value, allow_unset=False):
     """An INTEGER parameter, converted from the environment's text.
 
     `param` is the parameter the node declared and `value` is the text produced for it: pass the
@@ -240,11 +298,15 @@ def integer(param, value):
     (`coerceInt` in `MowerLogicConfig.h` requires the whole string to be consumed), and a
     half-written value should stop the start here rather than be read differently by the two
     halves of the tree.
+
+    `allow_unset=True` only where the text came from `optional(NAME)`: empty then means "not
+    supplied" and the answer is `UNSET` for `drop_unset` to leave out. Empty from `required` or
+    `defaulted` is an empty assignment and raises, naming the parameter and the value.
     """
-    return _typed(param, value, "INTEGER", _as_integer, "integer")
+    return _typed(param, value, "INTEGER", _as_integer, "integer", allow_unset)
 
 
-def floating(param, value):
+def floating(param, value, allow_unset=False):
     """A DOUBLE parameter, converted from the environment's text.
 
     Supersedes `number`, which is the same conversion under a name that does not say which type
@@ -252,39 +314,52 @@ def floating(param, value):
     INTEGER parameter at all. `10` becomes `10.0`, which is what the ROS 1 parameter server
     inferred for a double and what `rclcpp` demands where a double was declared (an INTEGER is
     refused where a DOUBLE was declared, in the other direction).
+
+    `allow_unset` works as in `integer`. The accepted spelling is the node's `strtod` whole-string
+    grammar: `1_000` is refused, because the node stops reading at the underscore.
     """
-    return _typed(param, value, "DOUBLE", _as_double, "number")
+    return _typed(param, value, "DOUBLE", _as_double, "number", allow_unset)
 
 
 def _as_bool(text):
-    if text in TRUE_WORDS:
+    if text in BOOL_TRUE_WORDS:
         return True
-    if text in FALSE_WORDS:
+    if text in BOOL_FALSE_WORDS:
         return False
     return None
 
 
-def boolean(param, value):
+def boolean(param, value, allow_unset=False):
     """A BOOLEAN parameter, converted from the environment's text.
 
-    The spelling set is the one this module already uses for guards (`TRUE_WORDS`) plus its false
-    half — measured against the two shipped env files, which send `True`/`False` (`striga.env`)
-    and `true`/`false` (`striga-ros2.env`) and nothing else. Anything outside that set is
-    refused, not read as false: a switch the tree cannot read is a switch nobody set, and the
-    deployment's intent is not recoverable from a typo.
+    The spelling set is the node's own — `BOOL_TRUE_WORDS`/`BOOL_FALSE_WORDS`, the six
+    `coerceBool` reads — not the wider guard set `truthy()` uses, because this converts a
+    parameter the node will read and the two halves must agree. Measured against the shipped env
+    files, which send `True`/`False` (`striga.env`) and `true`/`false` (`striga-ros2.env`) and
+    nothing else. Anything outside the six is refused, not read as false: a switch the tree cannot
+    read is a switch nobody set, and the deployment's intent is not recoverable from a typo.
+
+    `allow_unset` works as in `integer`.
     """
-    return _typed(param, value, "BOOLEAN", _as_bool, "boolean")
+    return _typed(param, value, "BOOLEAN", _as_bool, "boolean", allow_unset)
 
 
 def drop_unset(values):
     """Drop the typed parameters no deployment value stands behind, and say which.
 
-    `optional(NAME)` answers "" for a name the deployment never set, and the typed readers answer
-    UNSET for that spelling. Handing "" to a typed parameter is the defect this module exists to
-    close — a strictly typed node rejects it and, measured in Jazzy, the parameter then does not
-    exist at all, so the node runs with a hole and raises on first use. Not supplying the name is
-    the honest translation: the node's declared default stands, exactly as `isUnsetSpelling` in
-    `MowerLogicConfig.h` decides, and the name is logged so the omission is not silent.
+    `optional(NAME)` answers "" for a name the deployment never set, and a typed reader answers
+    UNSET for that spelling ONLY where the call site passed `allow_unset=True`. Two consequences,
+    and the pair is the contract: a dictionary containing such a read must be passed through this
+    helper, and no other dictionary can contain the marker, because every other typed read refuses
+    an empty value out loud. That is what keeps `UNSET` away from `launch_ros`, whose only answer
+    to it is `TypeError: Unexpected type for parameter value <om_env.UNSET>` — a refusal naming
+    neither the parameter nor the value, which is the failure this module exists to prevent.
+
+    Handing "" to a typed parameter is the same defect from the other side: a strictly typed node
+    rejects it and, measured in Jazzy, the parameter then does not exist at all, so the node runs
+    with a hole and raises on first use. Not supplying the name is the honest translation: the
+    node's declared default stands, exactly as `isUnsetSpelling` in `MowerLogicConfig.h` decides,
+    and the name is logged so the omission is not silent.
     """
     kept = {}
     for key, value in values.items():

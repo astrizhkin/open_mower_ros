@@ -65,8 +65,9 @@ def generate_launch_description():
     # prints `You need to provide datum_lat and datum_long and datum_height in order to use the
     # absolute mode` and exits 2. That is the measured production-image death, and the values behind
     # these names in the shipped env files are clean numbers, so the only thing wrong was the type
-    # this launch handed. `floating` converts to a double or stops the launch naming parameter and
-    # value, exactly as it does for the behaviour server's doubles.
+    # this launch handed. `floating` converts to a double, or stops the launch naming parameter,
+    # value and declared type — including for `OM_DATUM_LAT=`, which the merged typed readers refuse
+    # as an empty supplied value rather than dropping the name.
     map_params = [{"map_filename": om_env.required("OM_MAP_FILENAME"),
                    "mode": "relative" if relative else "absolute"}]
     if not relative:
@@ -76,9 +77,6 @@ def generate_launch_description():
             "datum_long", om_env.required("OM_DATUM_LONG"))
         map_params[0]["datum_height"] = om_env.floating(
             "datum_height", om_env.required("OM_DATUM_HEIGHT"))
-    # A deployment that writes `OM_DATUM_LAT=` supplied nothing, in the roslaunch spelling of "not
-    # supplied" — same rule as the behaviour server's dict below and `isUnsetSpelling` in the node.
-    map_params[0] = om_env.drop_unset(map_params[0])
     ld.add_action(Node(package="mower_map", executable="mower_map_service",
                        name="map_service", output="screen", parameters=map_params))
 
@@ -105,9 +103,15 @@ def generate_launch_description():
         "undock_distance": om_env.floating(
             "undock_distance", om_env.required("OM_UNDOCK_DISTANCE")),
         # `optional` on a name the deployment does not set answers "", which is the spelling of
-        # "not supplied" — see `drop_unset` below, and `isUnsetSpelling` in the node.
+        # "not supplied" — see `drop_unset` below, and `isUnsetSpelling` in the node. This is the
+        # only read in the tree that opts in, and it may because this dictionary IS passed through
+        # `drop_unset`. Note what opting in costs: `optional` cannot tell an unset name from
+        # `OM_PERIMETER_SIGNAL=`, so both are answered with the NOTE that names the parameter and
+        # the node's declared default standing — which is also what the node's own
+        # `isUnsetSpelling` decides for an empty string, so the two spellings mean the same thing
+        # at both ends. A name that must have a value is `required`, and refuses.
         "perimeter_signal": om_env.integer(
-            "perimeter_signal", om_env.optional("OM_PERIMETER_SIGNAL")),
+            "perimeter_signal", om_env.optional("OM_PERIMETER_SIGNAL"), allow_unset=True),
         "tool_width": om_env.floating(
             "tool_width", om_env.required("OM_TOOL_WIDTH")),
         "enable_mower": om_env.boolean(
@@ -211,11 +215,7 @@ def generate_launch_description():
     ld.add_action(Node(
         package="xbot_monitoring", executable="xbot_monitoring", name="xbot_monitoring",
         output="screen", respawn=True, respawn_delay=10.0,
-        # `drop_unset` here for the same reason as the behaviour server's dict: the two BOOLEAN
-        # readers below answer UNSET when the deployment writes `OM_MQTT_ENABLE=` with no value,
-        # and an UNSET marker reaching launch_ros answers a TypeError that names neither parameter
-        # nor value — the failure this tree's refusal exists to prevent.
-        parameters=[om_env.drop_unset({
+        parameters=[{
             "external_mqtt_enable": om_env.boolean(
                 "external_mqtt_enable", om_env.defaulted("OM_MQTT_ENABLE", "False")),
             "external_mqtt_hostname": om_env.optional("OM_MQTT_HOSTNAME"),
@@ -234,7 +234,7 @@ def generate_launch_description():
             "publish_json": om_env.boolean(
                 "publish_json", om_env.defaulted("OM_MQTT_PUBLISH_JSON", "False")),
             "software_version": om_env.optional("OM_SOFTWARE_VERSION"),
-        })],
+        }],
         remappings=[("xbot_monitoring/remote_cmd_vel", "/joy_vel")],
     ))
 

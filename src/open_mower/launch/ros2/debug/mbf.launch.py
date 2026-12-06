@@ -27,7 +27,6 @@ def generate_launch_description():
         params[0]["datum_lat"] = om_env.floating("datum_lat", om_env.required("OM_DATUM_LAT"))
         params[0]["datum_long"] = om_env.floating("datum_long", om_env.required("OM_DATUM_LONG"))
         params[0]["datum_height"] = om_env.floating("datum_height", om_env.required("OM_DATUM_HEIGHT"))
-    params[0] = om_env.drop_unset(params[0])
     return LaunchDescription([
         IncludeLaunchDescription(PythonLaunchDescriptionSource(
             os.path.join(LAUNCH_DIR, "include", "_move_base.launch.py"))),
