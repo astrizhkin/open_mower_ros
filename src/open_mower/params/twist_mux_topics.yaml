@@ -1,28 +1,27 @@
 # Input topics handled/muxed.
-# For each topic:
-# - name    : name identifier to select the topic
+# Each input is a map entry under topics: whose KEY is the name identifier that
+# selects it - there is no `name` field in this ROS 2 release.
+# For each input:
 # - topic   : input topic of geometry_msgs::Twist type
 # - timeout : timeout in seconds to start discarding old messages, and use 0.0 speed instead
 # - priority: priority in the range [0, 255]; the higher the more priority over other topics
 
-topics:
-  -
-    name    : navigation
-    topic   : nav_vel
-    timeout : 0.5
-    priority: 10
-  -
-    name    : antislip
-    topic   : antislip_vel
-    timeout : 0.1
-    priority: 50
-  -
-    name    : uss
-    topic   : uss_vel
-    timeout : 0.3
-    priority: 70
-  -
-    name    : logic
-    topic   : logic_vel
-    timeout : 0.5
-    priority: 100
+twist_mux:
+  ros__parameters:
+    topics:
+      navigation:
+        topic   : nav_vel
+        timeout : 0.5
+        priority: 10
+      antislip:
+        topic   : antislip_vel
+        timeout : 0.1
+        priority: 50
+      uss:
+        topic   : uss_vel
+        timeout : 0.3
+        priority: 70
+      logic:
+        topic   : logic_vel
+        timeout : 0.5
+        priority: 100
