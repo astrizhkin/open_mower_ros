@@ -240,6 +240,8 @@ COPY ./docker/openmower_entrypoint.sh /openmower_entrypoint.sh
 RUN chmod +x /openmower_entrypoint.sh
 
 ENTRYPOINT ["/openmower_entrypoint.sh"]
+# STOPSIGNAL replaces the default stop signal SIGTERM, which this container's PID 1 discards (the entrypoint execs the launch, and the launch keeps SIGTERM at SIG_DFL); SIGINT is the signal launch does catch, so a container stop runs its own per-node ladder instead of ending in a SIGKILL at the grace deadline.
+STOPSIGNAL SIGINT
 # open_mower and its launch tree are still catkin and excluded, so this fails with
 # "package not found" instead of pretending to start a machine with no nodes in it.
 CMD ["ros2", "launch", "open_mower", "open_mower.launch"]

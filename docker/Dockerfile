@@ -225,6 +225,8 @@ COPY ./docker/openmower_entrypoint.sh /openmower_entrypoint.sh
 RUN chmod +x /openmower_entrypoint.sh
 
 ENTRYPOINT ["/openmower_entrypoint.sh"]
+# STOPSIGNAL replaces the default stop signal SIGTERM, which this container's PID 1 discards (the entrypoint execs the launch, and the launch keeps SIGTERM at SIG_DFL); SIGINT is the signal launch does catch, so a container stop runs its own per-node ladder instead of ending in a SIGKILL at the grace deadline.
+STOPSIGNAL SIGINT
 # `ros2 launch <pkg> <name>` matches the name EXACTLY over the whole share dir, no extension
 # appended (ros2launch/api/api.py get_share_file_path_from_package, quoted in task-236), so the
 # name must be the installed file's exact name: launch/ros2/open_mower.launch.py installs as
