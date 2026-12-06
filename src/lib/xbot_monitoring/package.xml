@@ -1,35 +1,90 @@
 <?xml version="1.0"?>
-<package format="2">
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
   <name>xbot_monitoring</name>
   <version>0.0.0</version>
-  <description>The xbot_monitoring package</description>
+  <description>The xbot_monitoring package — the outbound product surface (MQTT/BSON bridge)</description>
+
   <maintainer email="clemens.elflein@googlemail.com">Clemens Elflein</maintainer>
   <license>MIT</license>
 
   <url type="website">https://github.com/ClemensElflein</url>
 
-  <buildtool_depend>catkin</buildtool_depend>
-  <build_depend>xbot_msgs</build_depend>
-  <build_depend>nav_msgs</build_depend>
-  <build_depend>roscpp</build_depend>
-  <build_export_depend>xbot_msgs</build_export_depend>
-  <build_export_depend>roscpp</build_export_depend>
-  <exec_depend>xbot_msgs</exec_depend>
-  <exec_depend>roscpp</exec_depend>
-  <depend>paho-mqtt-cpp</depend>
-  <depend>geometry_msgs</depend>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>rclcpp</depend>
+  <!-- rcl_interfaces: the parameter client on /mower_logic speaks its ParameterValue /
+       SetParameters-GetParameters services. There is no dynamic_reconfigure on Jazzy, so the
+       ROS 1 config seam IS the parameter API — see src/xbot_monitoring.cpp. -->
+  <depend>rcl_interfaces</depend>
   <depend>std_msgs</depend>
-  <depend>grid_map</depend>
+  <depend>geometry_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>xbot_msgs</depend>
+  <!-- e3_lib is INTERFACES ONLY on this branch (its own CMakeLists says so). This is a real
+       dependency, not a formality: the E3 telemetry/command path compiles against
+       e3_lib::msg::E3KVInput, e3_lib::srv::ScheduleE3KV and e3_lib/e3parser.h. The other side
+       of those endpoints (radio_bridge_node) is not built here, so the path is dead at runtime
+       on this branch either way — the product line is written in the e3_lib package. -->
+  <depend>e3_lib</depend>
+
+  <!-- heatmap_generator only. Named as components, not as the `grid_map` umbrella: the dev
+       image and the production closure carry grid-map-core/-cv/-msgs/-ros, and the umbrella
+       key would pull a metapackage nothing in this tree links. Measured in the pinned image:
+       grid_map_core, grid_map_ros and grid_map_msgs present; GridMapRosConverter's
+       saveToBag/loadFromBag implemented over rosbag2_cpp (rosbag1 is absent on Jazzy). -->
   <depend>grid_map_core</depend>
   <depend>grid_map_ros</depend>
   <depend>grid_map_msgs</depend>
-  <depend>dynamic_reconfigure</depend>
-  <depend>mower_logic</depend>
-  <depend>e3_lib</depend>
 
-  <!-- The export tag contains other, unspecified, tags -->
+  <!--
+    DROPPED from the catkin manifest, each with the reason:
+      catkin                  -> ament_cmake (this is the ROS 2 line; there is no dual-compat
+                                 form here by owner ruling)
+      roscpp                  -> rclcpp
+      dynamic_reconfigure     -> no Jazzy release. Measured: not installed in the pinned dev
+                                 image 9d7b0eeb… (no /opt/ros/jazzy/share/dynamic_reconfigure),
+                                 and mower_logic's own port records the same absence for the
+                                 server side it replaced with declared parameters.
+      mower_logic             -> the ROS 1 build depended on it for the generated
+                                 mower_logic::MowerLogicConfig header. That compile-time coupling
+                                 is gone: the seam is now the ROS 2 parameter API on the running
+                                 /mower_logic node, so there is no type to include. The
+                                 RUNTIME contract (61 parameters, whole-blob write-back) is
+                                 unchanged and is asserted in the port's own comments.
+      grid_map (umbrella)     -> the three components above, which is what the image has.
+      paho-mqtt-cpp           -> NOT a rosdep key. Measured in the pinned image's rosdep db:
+                                 `rosdep resolve paho-mqtt-cpp` and `paho-mqtt-c` both answer
+                                 "no rosdep rule", and docker/Dockerfile.proxy makes an
+                                 unresolvable key FATAL for every kept package, so this key would
+                                 have failed the production build the moment this package became
+                                 kept. The resolvable keys are the two below.
+  -->
+
+  <!-- System dependencies, declared as the rosdep keys that resolve (measured with
+       `rosdep resolve <k>` in the pinned image, each -> `#apt <same name>`):
+         libpaho-mqtt-dev   1.3.13-1build2   (Paho MQTT C, provides PahoMqttC config)
+         libpaho-mqttpp-dev 1.2.0-2          (Paho MQTT C++, provides PahoMqttCpp::paho-mqttpp3)
+         libboost-dev / libboost-regex-dev   (boost/regex in the sensor-discovery loop,
+                                              boost/algorithm in heatmap_generator)
+       NOTE: the pinned dev image 9d7b0eeb… installs NEITHER paho package, so this branch's
+       compile was proven in a derived image (FROM that pin + these two keys). The recipe change
+       is owed separately — see team/epic/epic-1-ros2/artifacts/task-281/. -->
+  <build_depend>libpaho-mqtt-dev</build_depend>
+  <build_depend>libpaho-mqttpp-dev</build_depend>
+  <build_depend>libboost-dev</build_depend>
+  <build_depend>libboost-regex-dev</build_depend>
+
+  <!--
+    nlohmann/json is NOT declared here, unchanged from the ROS 1 manifest, and that is a known
+    open defect rather than a decision: CMakeLists.txt FetchContents it from GitHub at configure
+    time, so the build needs network. Board task-51 owns replacing that with the apt package
+    (the dev image already carries nlohmann-json3-dev 3.11.3-1, the same upstream version).
+    Changing it is out of this task's scope.
+  -->
+
   <export>
-    <!-- Other tools can request additional information be placed here -->
-
+    <build_type>ament_cmake</build_type>
   </export>
 </package>

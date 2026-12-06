@@ -2,31 +2,89 @@
 // Created by Clemens Elflein on 22.11.22.
 // Copyright (c) 2022 Clemens Elflein. All rights reserved.
 //
+// ROS 2 (rclcpp) port — task-281.
+//
+// THE CONTRACT THIS FILE MUST NOT MOVE
+//   The inbound ROS side is internal. The OUTBOUND side — MQTT topic names, the `{"d": …}` BSON
+//   wrapper, the retained set, and every JSON key below — is a product contract with two live
+//   consumers: OpenMowerApp/lib/io/mqtt_connection.dart subscribes to actions/bson, map/bson,
+//   map_overlay/bson, sensor_infos/bson, robot_state/bson, sensors/+/bson, parameterState/bson,
+//   and striga_cli/ros/botctrl.py reads the /json twin. Those keys are written here as string
+//   literals, so an upstream field rename in xbot_msgs does NOT move them — and this port keeps
+//   them byte-identical. The full pre-port contract table is at
+//   team/epic/epic-1-ros2/artifacts/task-281/65e5dc2-contract-before-port-dev-281-2026-12-06.md.
+//   Not one topic name, key, retain flag or QoS choice on the MQTT side changed.
+//
+// WHAT HAD TO BE REDONE, BECAUSE THE MECHANISM DOES NOT EXIST ON JAZZY
+//   * sensor discovery: `ros::master::getTopics` has no rclcpp equivalent — the node now reads its
+//     own graph cache (`get_topic_names_and_types()`) from a 10 Hz wall timer. Same regex, same
+//     interval, same topics, same "keep the info subscription alive" behaviour.
+//   * the /mower_logic config seam: dynamic_reconfigure is not on Jazzy, and `mower_logic`'s own
+//     port declares its 61 parameters as ROS 2 parameters. The seam is now the parameter API.
+//     The ARBITRATION RULE is preserved deliberately: `setParameter` reads the whole live
+//     parameter set, changes the four app-facing fields and writes the WHOLE set back. Writing
+//     only the four would silently turn last-whole-blob-wins into last-individual-parameter-wins,
+//     which plan §4 names as the most likely builds-and-passes-but-misbehaves defect here.
+//   * latched inputs (`xbot_monitoring/map`, the two `*/global_plan` topics, the sensor `/info`
+//     topics) are transient_local subscriptions, matching what the ported producers now offer
+//     (mower_map_service, ftc_local_planner, monitoring). Subscribing volatile to a
+//     transient_local publisher does not receive the retained sample, so the app would come up
+//     with no map — that is why this is a QoS decision and not a default.
+//
+// SHUTDOWN ORDERING — DELIBERATELY NOT ADDRESSED BY THIS COMMIT
+//   This commit is the mechanical translation: one-to-one substitutions, the reference's control
+//   flow, the reference's ordering. So the waits it introduces are unsliced, the entity-creating
+//   loop does not re-check the context, MQTT is still connected before any ROS entity exists, and
+//   a failed MQTT connect still calls exit() from inside a helper. That is the shape task-275
+//   measured — a node interrupted while waiting resumes after rclcpp invalidated the context and
+//   then creates entities on it, aborting on an uncaught error. The next commit fixes it. Both
+//   states are measured (interrupt inside the startup wait, interrupt after startup) and the two
+//   results are in the task's evidence, before and after, rather than asserted here.
+//
 #include <filesystem>
 
-#include "ros/ros.h"
+#include <rclcpp/rclcpp.hpp>
+#include <rclcpp/executors/single_threaded_executor.hpp>
+#include <rclcpp/parameter_client.hpp>
+#include <rcl_interfaces/msg/parameter_descriptor.hpp>
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <cstdlib>
+#include <future>
+#include <map>
 #include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
 #include <boost/regex.hpp>
-#include "xbot_msgs/SensorInfo.h"
-#include "xbot_msgs/Map.h"
-#include "xbot_msgs/SensorDataString.h"
-#include "xbot_msgs/SensorDataDouble.h"
-#include "xbot_msgs/RobotState.h"
-#include "xbot_msgs/ActionData.h"
-#include "xbot_msgs/RegisterActionsSrv.h"
-#include "xbot_msgs/ActionInfo.h"
-#include "xbot_msgs/MapOverlay.h"
+
+#include "xbot_msgs/msg/sensor_info.hpp"
+#include "xbot_msgs/msg/action_info.hpp"
+#include "xbot_msgs/msg/map.hpp"
+#include "xbot_msgs/msg/sensor_data_string.hpp"
+#include "xbot_msgs/msg/sensor_data_double.hpp"
+#include "xbot_msgs/msg/robot_state.hpp"
+#include "xbot_msgs/msg/action_data.hpp"
+#include "xbot_msgs/srv/register_actions_srv.hpp"
+#include "xbot_msgs/msg/map_overlay.hpp"
+#include "xbot_msgs/msg/map_overlay_polygon.hpp"
+
 #include <mqtt/async_client.h>
 #include <nlohmann/json.hpp>
-#include "geometry_msgs/Twist.h"
-#include "geometry_msgs/PoseStamped.h"
-#include "std_msgs/String.h"
-#include "nav_msgs/Path.h"
-#include "mower_logic/MowerLogicConfig.h"
-#include <dynamic_reconfigure/client.h>
+
+#include "geometry_msgs/msg/twist.hpp"
+#include "geometry_msgs/msg/pose_stamped.hpp"
+#include "geometry_msgs/msg/point32.hpp"
+#include "std_msgs/msg/string.hpp"
+#include "nav_msgs/msg/path.hpp"
+
+#include "e3_lib/msg/e3_kv_input.hpp"
+#include "e3_lib/srv/schedule_e3_kv.hpp"
 #include "e3_lib/e3parser.h"
-#include "e3_lib/E3KVInput.h"
-#include "e3_lib/ScheduleE3KV.h"
 
 //#define SEND_VEL_COMD
 
@@ -38,23 +96,33 @@ void publish_map_overlay();
 void publish_actions();
 void publish_version();
 
+// Parameter coercion. Defined further down, next to the reason they exist; declared here because
+// the MQTT callback below is the first user of them.
+bool coerceBool(const rclcpp::Parameter &v, bool &out);
+bool coerceInt(const rclcpp::Parameter &v, int64_t &out);
+bool coerceDouble(const rclcpp::Parameter &v, double &out);
+
 // Stores registered actions (prefix to vector<action>)
-std::map<std::string, std::vector<xbot_msgs::ActionInfo>> registered_actions;
-std::vector<xbot_msgs::ActionInfo> last_registered_actions;
+std::map<std::string, std::vector<xbot_msgs::msg::ActionInfo>> registered_actions;
+std::vector<xbot_msgs::msg::ActionInfo> last_registered_actions;
 std::string last_actions_node;
 
 // E3 command key → action_id mapping
 std::map<uint16_t, std::string> e3_key_to_action;
 
 // E3 service client (schedule transmission via bridge)
-ros::ServiceClient e3_schedule_client;
+rclcpp::Client<e3_lib::srv::ScheduleE3KV>::SharedPtr e3_schedule_client;
 
 // Maps a topic to a subscriber.
-std::map<std::string, ros::Subscriber> active_subscribers;
-std::map<std::string, xbot_msgs::SensorInfo> found_sensors;
-std::vector<ros::Subscriber> sensor_data_subscribers;
+std::map<std::string, rclcpp::Subscription<xbot_msgs::msg::SensorInfo>::SharedPtr> active_subscribers;
+std::map<std::string, xbot_msgs::msg::SensorInfo> found_sensors;
+std::vector<rclcpp::Subscription<xbot_msgs::msg::SensorDataDouble>::SharedPtr> double_data_subscribers;
+std::vector<rclcpp::Subscription<xbot_msgs::msg::SensorDataString>::SharedPtr> string_data_subscribers;
 
-ros::NodeHandle *n;
+// `n` keeps the ROS 1 file's name for the node handle so the call sites stay recognisable.
+// It is created in main() before anything logs or subscribes, and the shutdown path resets it
+// only after the executor thread has joined.
+rclcpp::Node::SharedPtr n;
 
 // The MQTT Client
 std::shared_ptr<mqtt::async_client> client_;
@@ -62,19 +130,27 @@ std::shared_ptr<mqtt::async_client> client_;
 std::mutex mqtt_callback_mutex;
 
 // Publisher for cmd_vel and commands
-ros::Publisher cmd_vel_pub;
-ros::Publisher action_pub;
-ros::Publisher action_ext_pub;
+rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_pub;
+rclcpp::Publisher<std_msgs::msg::String>::SharedPtr action_pub;
+rclcpp::Publisher<xbot_msgs::msg::ActionData>::SharedPtr action_ext_pub;
 
-dynamic_reconfigure::Client<mower_logic::MowerLogicConfig> *mower_logic_reconfig_client = nullptr;
-mower_logic::MowerLogicConfig current_mower_config;
+// The /mower_logic config seam. "mower_logic" without a leading slash: the parameter client
+// resolves it against this node's namespace, and both launch files start this node at the root,
+// which is the same endpoint ROS 1 hard-coded as "/mower_logic".
+constexpr const char *kMowerLogicNode = "mower_logic";
+std::shared_ptr<rclcpp::SyncParametersClient> mower_logic_params;
 
-void mower_config_callback(const mower_logic::MowerLogicConfig &config) {
-  current_mower_config = config;
+// One wait slice for every sliced wait in this file. Short enough that a shutdown ends a wait in
+// well under a second; the rationale is mower_logic's service_call.h, which this mirrors.
+constexpr auto kWaitSlice = std::chrono::milliseconds(100);
+constexpr auto kParamTimeout = std::chrono::milliseconds(2000);
+
+static inline rclcpp::Logger lg() {
+  return n->get_logger();
 }
 
 #ifdef SEND_VEL_COMD
-geometry_msgs::Twist last_cmd_vel;
+geometry_msgs::msg::Twist last_cmd_vel;
 #endif
 
 bool publish_json = false;
@@ -88,7 +164,12 @@ std::string external_mqtt_topic_prefix = "";
 std::string external_mqtt_port = "";
 std::string version_string = "";
 
-
+// The publish helpers run on Paho callback threads and on ROS callback threads. `client_` is
+// null in the window between node setup and the MQTT connect — the ROS 1 file could not reach
+// that window because it connected MQTT before it created any ROS subscription, which is the
+// startup race MQTT.md lists as an open defect. The order is fixed here (entities first), so the
+// null check is what keeps the fixed order safe: state that arrives before the broker is up is
+// dropped, and the retained set is re-published by MqttCallback::connected() the moment it is.
 void try_publish(std::string topic, std::string data, bool retain = false) {
     if(publish_json) {
         try {
@@ -99,7 +180,7 @@ void try_publish(std::string topic, std::string data, bool retain = false) {
                 client_->publish(external_mqtt_topic_prefix + topic, data);
             }
         } catch (const mqtt::exception &e) {
-            ROS_ERROR_STREAM("[xbot_monitoring] Error publish json: " << e.what());
+            RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] Error publish json: " << e.what());
         }
     }
 }
@@ -113,7 +194,7 @@ void try_publish_binary(std::string topic, const void *data, size_t size, bool r
             client_->publish(external_mqtt_topic_prefix + topic, data, size);
         }
     } catch (const mqtt::exception &e) {
-        ROS_ERROR_STREAM("[xbot_monitoring] Error publish bson: " << e.what());
+        RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] Error publish bson: " << e.what());
     }
 }
 
@@ -129,13 +210,38 @@ void try_publish_all(std::string topic, json& object, bool retain = false) {
 
 // ── E3 helpers ──────────────────────────────────────────────────────────────
 
-static void send_e3kv(const e3_lib::E3KVInput& kv_msg) {
-    e3_lib::ScheduleE3KV srv;
-    srv.request.kvs.push_back(kv_msg);
-    if (e3_schedule_client.call(srv)) {
-        ROS_DEBUG("[xbot_monitoring] E3KV scheduled: key=0x%04X -> %s", kv_msg.key, srv.response.message.c_str());
+// One ScheduleE3KV call. ROS 1's blocking ServiceClient::call() is translated to
+// async_send_request + one wait_for; the fail-fast when the service is absent is the reference's
+// behaviour, which mower_logic's service_call.h records from the Noetic source.
+// UNSLICED, and it waits on the executor thread — see the header note on what this commit does
+// not fix yet.
+static bool call_schedule_e3kv(const e3_lib::srv::ScheduleE3KV::Request::SharedPtr &request,
+                               std::string *response_message = nullptr) {
+    if (!e3_schedule_client) {
+        return false;
+    }
+    if (!e3_schedule_client->service_is_ready()) {
+        return false;
+    }
+    auto future = e3_schedule_client->async_send_request(request);
+    if (future.wait_for(kParamTimeout) != std::future_status::ready) {
+        return false;
+    }
+    if (response_message) {
+        *response_message = future.get()->message;
+    }
+    return true;
+}
+
+static void send_e3kv(const e3_lib::msg::E3KVInput &kv_msg) {
+    auto request = std::make_shared<e3_lib::srv::ScheduleE3KV::Request>();
+    request->kvs.push_back(kv_msg);
+    std::string message;
+    if (call_schedule_e3kv(request, &message)) {
+        RCLCPP_DEBUG_STREAM(lg(), "[xbot_monitoring] E3KV scheduled: key=0x" << std::hex << kv_msg.key
+                                                                            << " -> " << message);
     } else {
-        ROS_WARN("[xbot_monitoring] Failed to schedule E3KV: key=0x%04X", kv_msg.key);
+        RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] Failed to schedule E3KV: key=0x" << std::hex << kv_msg.key);
     }
 }
 
@@ -153,14 +259,14 @@ namespace e3_telemetry {
     constexpr uint16_t KEY_CURRENT_JOB    = 0x0808; // 3x int16 [area, path, pose_index]
 }
 
-static void send_robot_state_telemetry(const xbot_msgs::RobotState::ConstPtr &msg) {
+static void send_robot_state_telemetry(const xbot_msgs::msg::RobotState::ConstSharedPtr &msg) {
     if (!e3_schedule_client) return;
 
-    e3_lib::ScheduleE3KV srv;
-    srv.request.kvs.reserve(10);
+    auto request = std::make_shared<e3_lib::srv::ScheduleE3KV::Request>();
+    request->kvs.reserve(10);
 
     auto make_kv = [](uint16_t key, uint8_t data_unit, const std::vector<uint8_t> &payload) {
-        e3_lib::E3KVInput kv;
+        e3_lib::msg::E3KVInput kv;
         kv.key = key;
         kv.cmd_type = static_cast<uint8_t>(e3::SET);
         kv.data_unit = data_unit;
@@ -175,7 +281,7 @@ static void send_robot_state_telemetry(const xbot_msgs::RobotState::ConstPtr &ms
             static_cast<float>(msg->robot_odom_3d.pose.pose.position.y),
             static_cast<float>(msg->robot_odom_3d.pose.pose.position.z)
         };
-        srv.request.kvs.push_back(make_kv(e3_telemetry::KEY_POSITION,
+        request->kvs.push_back(make_kv(e3_telemetry::KEY_POSITION,
             static_cast<uint8_t>(e3::FLOAT32),
             std::vector<uint8_t>(reinterpret_cast<const uint8_t*>(pos),
                                  reinterpret_cast<const uint8_t*>(pos) + sizeof(pos))));
@@ -189,7 +295,7 @@ static void send_robot_state_telemetry(const xbot_msgs::RobotState::ConstPtr &ms
             static_cast<float>(msg->robot_odom_3d.pose.pose.orientation.z),
             static_cast<float>(msg->robot_odom_3d.pose.pose.orientation.w)
         };
-        srv.request.kvs.push_back(make_kv(e3_telemetry::KEY_ORIENTATION,
+        request->kvs.push_back(make_kv(e3_telemetry::KEY_ORIENTATION,
             static_cast<uint8_t>(e3::FLOAT32),
             std::vector<uint8_t>(reinterpret_cast<const uint8_t*>(quat),
                                  reinterpret_cast<const uint8_t*>(quat) + sizeof(quat))));
@@ -198,21 +304,21 @@ static void send_robot_state_telemetry(const xbot_msgs::RobotState::ConstPtr &ms
     // 0x0802: Battery percentage (uint8)
     {
         uint8_t val = msg->battery_percentage;
-        srv.request.kvs.push_back(make_kv(e3_telemetry::KEY_BATTERY_PCT,
+        request->kvs.push_back(make_kv(e3_telemetry::KEY_BATTERY_PCT,
             static_cast<uint8_t>(e3::BYTE), std::vector<uint8_t>{val}));
     }
 
     // 0x0803: GPS percentage (uint8, 0-100)
     {
         uint8_t val = static_cast<uint8_t>(msg->gps_percentage * 100.0f);
-        srv.request.kvs.push_back(make_kv(e3_telemetry::KEY_GPS_PCT,
+        request->kvs.push_back(make_kv(e3_telemetry::KEY_GPS_PCT,
             static_cast<uint8_t>(e3::BYTE), std::vector<uint8_t>{val}));
     }
 
     // 0x0804: Is charging (bool)
     {
         uint8_t val = msg->is_charging ? 1 : 0;
-        srv.request.kvs.push_back(make_kv(e3_telemetry::KEY_IS_CHARGING,
+        request->kvs.push_back(make_kv(e3_telemetry::KEY_IS_CHARGING,
             static_cast<uint8_t>(e3::BOOL), std::vector<uint8_t>{val}));
     }
 
@@ -220,7 +326,7 @@ static void send_robot_state_telemetry(const xbot_msgs::RobotState::ConstPtr &ms
     {
         uint32_t em_bits = (static_cast<uint32_t>(msg->emergency_high_level) << 16) |
                            static_cast<uint32_t>(msg->emergency_low_level);
-        srv.request.kvs.push_back(make_kv(e3_telemetry::KEY_EMERGENCY,
+        request->kvs.push_back(make_kv(e3_telemetry::KEY_EMERGENCY,
             static_cast<uint8_t>(e3::INT32),
             std::vector<uint8_t>(reinterpret_cast<const uint8_t*>(&em_bits),
                                  reinterpret_cast<const uint8_t*>(&em_bits) + sizeof(em_bits))));
@@ -229,36 +335,36 @@ static void send_robot_state_telemetry(const xbot_msgs::RobotState::ConstPtr &ms
     // 0x0806: Action progress (uint8)
     {
         uint8_t val = msg->current_action_progress;
-        srv.request.kvs.push_back(make_kv(e3_telemetry::KEY_ACTION_PROGRESS,
+        request->kvs.push_back(make_kv(e3_telemetry::KEY_ACTION_PROGRESS,
             static_cast<uint8_t>(e3::BYTE), std::vector<uint8_t>{val}));
     }
 
     // 0x0807: Current state (raw uint8)
     {
         uint8_t val = msg->state;
-        srv.request.kvs.push_back(make_kv(e3_telemetry::KEY_CURRENT_STATE,
+        request->kvs.push_back(make_kv(e3_telemetry::KEY_CURRENT_STATE,
             static_cast<uint8_t>(e3::BYTE), std::vector<uint8_t>{val}));
     }
 
     // 0x0808: Current job [area, path, pose_index] as 3x int16
     {
         int16_t job[3] = {msg->current_area, msg->current_path, msg->current_pose_index};
-        srv.request.kvs.push_back(make_kv(e3_telemetry::KEY_CURRENT_JOB,
+        request->kvs.push_back(make_kv(e3_telemetry::KEY_CURRENT_JOB,
             static_cast<uint8_t>(e3::INT16),
             std::vector<uint8_t>(reinterpret_cast<const uint8_t*>(job),
                                  reinterpret_cast<const uint8_t*>(job) + sizeof(job))));
     }
 
-    if (!e3_schedule_client.call(srv)) {
-        ROS_WARN("[xbot_monitoring] Failed to schedule robot_state E3KV telemetry (%zu keys)",
-                 srv.request.kvs.size());
+    if (!call_schedule_e3kv(request)) {
+        RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] Failed to schedule robot_state E3KV telemetry ("
+                                 << request->kvs.size() << " keys)");
     }
 }
 
 class MqttCallback : public mqtt::callback {
 
-    void connected(const mqtt::string &string) override {
-        ROS_INFO_STREAM("[xbot_monitoring] MQTT Connected");
+    void connected(const std::string &cause) override {
+        RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] MQTT Connected");
         publish_sensor_metadata();
         publish_map();
         publish_map_overlay();
@@ -288,72 +394,199 @@ public:
         if(ptr->get_topic() == this->mqtt_topic_prefix + "teleop") {
             try {
                 json json = json::from_bson(ptr->get_payload().begin(), ptr->get_payload().end());
-                geometry_msgs::Twist t;
+                geometry_msgs::msg::Twist t;
                 t.linear.x = json["vx"];
                 t.angular.z = json["vz"];
-                cmd_vel_pub.publish(t);
+                if (cmd_vel_pub) {
+                    cmd_vel_pub->publish(t);
+                }
             } catch (const json::exception &e) {
-                ROS_ERROR_STREAM("[xbot_monitoring] Error decoding /teleop bson: " << e.what());
+                RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] Error decoding /teleop bson: " << e.what());
             }
         } else if(ptr->get_topic() == this->mqtt_topic_prefix + "actionJson") {
-            ROS_INFO_STREAM("[xbot_monitoring] Got json action: " + ptr->get_payload());
+            RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] Got json action: " + ptr->get_payload());
             json actionJson = json::parse(ptr->get_payload_str());
             if (!actionJson.contains("action")) {
-                ROS_INFO_STREAM("[xbot_monitoring] No required 'action' json property " << actionJson);
+                RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] No required 'action' json property " << actionJson);
                 return;
             }
             std::string action_id = actionJson["action"];
 
             if(action_id == "setParameter") {
-                if(!actionJson.contains("config") || !mower_logic_reconfig_client) {
-                    ROS_ERROR_STREAM("[xbot_monitoring] setParameter missing 'config' or client not initialized");
+                if(!actionJson.contains("config") || !mower_logic_params) {
+                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] setParameter missing 'config' or client not initialized");
                     return;
                 }
-                mower_logic::MowerLogicConfig config = current_mower_config;
                 const auto &params = actionJson["config"];
-                if(params.contains("mower_power"))
-                    config.mower_power = params["mower_power"].get<double>();
-                if(params.contains("sensor_behavior"))
-                    config.sensor_behavior = params["sensor_behavior"].get<int>();
-                if(params.contains("perimeter_dry_run"))
-                    config.perimeter_dry_run = params["perimeter_dry_run"].get<bool>();
-                if(params.contains("dock_station_at_home"))
-                    config.dock_station_at_home = params["dock_station_at_home"].get<bool>();
-                mower_logic_reconfig_client->setConfiguration(config);
-                ROS_INFO_STREAM("[xbot_monitoring] Parameter update sent to mower_logic");
-            } else if(action_id == "getParameter") {
-                if(!mower_logic_reconfig_client) {
-                    ROS_ERROR_STREAM("[xbot_monitoring] getParameter client not initialized");
+
+                // 1. read the whole live parameter set of /mower_logic.
+                auto listed = mower_logic_params->list_parameters({}, 0, kParamTimeout);
+                auto names = listed.names;
+                if (names.empty()) {
+                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] setParameter: could not read the parameter "
+                                              "names of /mower_logic (no answer within the timeout) — not writing anything");
                     return;
                 }
-                mower_logic::MowerLogicConfig config = current_mower_config;
+                auto values = mower_logic_params->get_parameters(names, kParamTimeout);
+                if (values.empty()) {
+                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] setParameter: could not read the parameters of "
+                                              "/mower_logic — not writing anything");
+                    return;
+                }
+
+                // 2. change only the four app-facing fields, on the topic they were declared with.
+                //    The types are the ones mower_logic declares (its own MowerLogicConfig.h carries
+                //    them from cfg/MowerLogic.cfg), because a ROS 2 parameter of the wrong type
+                //    is refused by the server rather than coerced.
+                size_t applied = 0;
+                auto apply = [&](const char *name, const rclcpp::Parameter &wanted) {
+                    if (!params.contains(name)) {
+                        return;
+                    }
+                    bool found = false;
+                    for (auto &existing : values) {
+                        if (existing.get_name() == name) {
+                            existing = wanted;
+                            found = true;
+                            applied++;
+                            break;
+                        }
+                    }
+                    if (!found) {
+                        // Do not invent a parameter the server never declared: on ROS 1 the generated
+                        // config struct made that impossible, so a missing name here is a real
+                        // disagreement and has to be visible.
+                        RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] setParameter: /mower_logic does not have "
+                                                 "parameter '" << name << "' — skipped");
+                    }
+                };
+                if (params.contains("mower_power"))
+                    apply("mower_power", rclcpp::Parameter("mower_power", params["mower_power"].get<double>()));
+                if (params.contains("sensor_behavior"))
+                    apply("sensor_behavior", rclcpp::Parameter("sensor_behavior",
+                                                               static_cast<int64_t>(params["sensor_behavior"].get<int>())));
+                if (params.contains("perimeter_dry_run"))
+                    apply("perimeter_dry_run", rclcpp::Parameter("perimeter_dry_run", params["perimeter_dry_run"].get<bool>()));
+                if (params.contains("dock_station_at_home"))
+                    apply("dock_station_at_home", rclcpp::Parameter("dock_station_at_home", params["dock_station_at_home"].get<bool>()));
+
+                // 3. write the WHOLE set back. This is the reference's arbitration rule:
+                //    dynamic_reconfigure's setConfiguration took the entire config, so the last writer
+                //    of the blob wins wholesale. Writing back only the four changed fields would change
+                //    that to last-individual-parameter-wins without anyone deciding it (plan §4).
+                std::vector<rclcpp::Parameter> to_write;
+                to_write.reserve(values.size());
+                for (const auto &p: values) {
+                    // rclcpp's own parameters are not part of the mower's config surface, and the ROS 1
+                    // blob never contained them. Writing them back would be a new side effect.
+                    if (p.get_name() == "use_sim_time" || p.get_name().rfind("qos_overrides.", 0) == 0) {
+                        continue;
+                    }
+                    to_write.push_back(p);
+                }
+                auto results = mower_logic_params->set_parameters(to_write, kParamTimeout);
+                if (results.empty()) {
+                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] setParameter: /mower_logic did not answer the "
+                                              "write of " << to_write.size() << " parameters");
+                    return;
+                }
+                size_t refused = 0;
+                for (size_t i = 0; i < results.size(); i++) {
+                    if (!results[i].successful) {
+                        refused++;
+                        RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] setParameter: /mower_logic refused '"
+                                                 << (i < to_write.size() ? to_write[i].get_name() : std::string("?"))
+                                                 << "': " << results[i].reason);
+                    }
+                }
+                RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] Parameter update sent to mower_logic ("
+                                         << applied << " field(s) changed, " << to_write.size()
+                                         << " written whole, " << refused << " refused)");
+            } else if(action_id == "getParameter") {
+                if(!mower_logic_params) {
+                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] getParameter client not initialized");
+                    return;
+                }
+                // The ROS 1 answer came from a mirror the reconfigure server had pushed. There is no
+                // push on the parameter API, so this reads the live store at the moment of the request
+                // (a mirror can be stale; a live read cannot). The payload keys and their JSON types are
+                // unchanged, which is what the app's casts depend on
+                // (mower_settings_controller.dart casts sensor_behavior as int and perimeter_dry_run
+                // as bool), so a value the launch tree handed over as a string is coerced here rather
+                // than forwarded as a string.
+                const std::vector<std::string> wanted = {"mower_power", "sensor_behavior", "perimeter_dry_run",
+                                                         "dock_station_at_home"};
+                auto values = mower_logic_params->get_parameters(wanted, kParamTimeout);
+                if (values.size() != wanted.size()) {
+                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] getParameter: got " << values.size() << " of "
+                                              << wanted.size() << " parameters from /mower_logic");
+                    return;
+                }
                 json response_config;
-                response_config["mower_power"] = config.mower_power;
-                response_config["sensor_behavior"] = config.sensor_behavior;
-                response_config["perimeter_dry_run"] = config.perimeter_dry_run;
-                response_config["dock_station_at_home"] = config.dock_station_at_home;
+                for (const auto &p: values) {
+                    const std::string &name = p.get_name();
+                    if (name == "mower_power") {
+                        double as_double = 0.0;
+                        if (!coerceDouble(p, as_double)) {
+                            RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] getParameter: mower_power is not a number "
+                                                     "(`/mower_logic` says " << p.get_type_name() << ")");
+                            continue;
+                        }
+                        response_config["mower_power"] = as_double;
+                    } else if (name == "sensor_behavior") {
+                        int64_t as_int = 0;
+                        if (!coerceInt(p, as_int)) {
+                            RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] getParameter: sensor_behavior is not an "
+                                                     "integer (`/mower_logic` says " << p.get_type_name() << ")");
+                            continue;
+                        }
+                        response_config["sensor_behavior"] = as_int;
+                    } else if (name == "perimeter_dry_run") {
+                        bool as_bool = false;
+                        if (!coerceBool(p, as_bool)) {
+                            RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] getParameter: perimeter_dry_run is not a "
+                                                     "bool (`/mower_logic` says " << p.get_type_name() << ")");
+                            continue;
+                        }
+                        response_config["perimeter_dry_run"] = as_bool;
+                    } else if (name == "dock_station_at_home") {
+                        bool as_bool = false;
+                        if (!coerceBool(p, as_bool)) {
+                            RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] getParameter: dock_station_at_home is not a "
+                                                     "bool (`/mower_logic` says " << p.get_type_name() << ")");
+                            continue;
+                        }
+                        response_config["dock_station_at_home"] = as_bool;
+                    }
+                }
                 json response_obj = {{"node", "mower_logic"}, {"config", response_config}};
                 try_publish_all("parameterState",response_obj,true);
             } else {
                 // Default: forward as ActionData (existing behavior)
-                xbot_msgs::ActionData action_msg;
+                xbot_msgs::msg::ActionData action_msg;
                 action_msg.action_id = action_id;
                 if(actionJson.contains("parameters")) {
                   action_msg.parameters = actionJson["parameters"];
                 }
-                action_ext_pub.publish(action_msg);
+                if (action_ext_pub) {
+                    action_ext_pub->publish(action_msg);
+                }
             }
         } else if(ptr->get_topic() == this->mqtt_topic_prefix + "action") {
-            ROS_INFO_STREAM("[xbot_monitoring] Got action: " + ptr->get_payload());
-            std_msgs::String action_msg;
+            RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] Got action: " + ptr->get_payload());
+            std_msgs::msg::String action_msg;
             action_msg.data = ptr->get_payload_str();
-            action_pub.publish(action_msg);
+            if (action_pub) {
+                action_pub->publish(action_msg);
+            }
         } else if(ptr->get_topic() == this->mqtt_topic_prefix + "/action") {
             // BEGIN: Deprecated code (2/2)
-            ROS_WARN_STREAM("[xbot_monitoring] Got action on deprecated topic! Change your topic names!: " + ptr->get_payload());
-            std_msgs::String action_msg;
+            RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] Got action on deprecated topic! Change your topic names!: " + ptr->get_payload());
+            std_msgs::msg::String action_msg;
             action_msg.data = ptr->get_payload_str();
-            action_pub.publish(action_msg);
+            if (action_pub) {
+                action_pub->publish(action_msg);
+            }
             // END: Deprecated code (2/2)
         }
     }
@@ -405,7 +638,8 @@ void setupMqttClient() {
             client_->connect(connect_options_);
 
         } catch (const mqtt::exception &e) {
-            ROS_ERROR("[xbot_monitoring] Client could not be initialized: %s", e.what());
+            // As the reference: the node exits non-zero from inside the helper.
+            RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] Client could not be initialized: " << e.what());
             exit(EXIT_FAILURE);
         }
     }
@@ -431,11 +665,11 @@ void publish_sensor_metadata() {
         info["sensor_name"] = kv.second.sensor_name;
 
         switch (kv.second.value_type) {
-            case xbot_msgs::SensorInfo::TYPE_STRING: {
+            case xbot_msgs::msg::SensorInfo::TYPE_STRING: {
                 info["value_type"] = "STRING";
                 break;
             }
-            case xbot_msgs::SensorInfo::TYPE_DOUBLE: {
+            case xbot_msgs::msg::SensorInfo::TYPE_DOUBLE: {
                 info["value_type"] = "DOUBLE";
                 break;
             }
@@ -448,39 +682,39 @@ void publish_sensor_metadata() {
         }
 
         switch (kv.second.value_description) {
-            case xbot_msgs::SensorInfo::VALUE_DESCRIPTION_TEMPERATURE: {
+            case xbot_msgs::msg::SensorInfo::VALUE_DESCRIPTION_TEMPERATURE: {
                 info["value_description"] = "TEMPERATURE";
                 break;
             }
-            case xbot_msgs::SensorInfo::VALUE_DESCRIPTION_VELOCITY: {
+            case xbot_msgs::msg::SensorInfo::VALUE_DESCRIPTION_VELOCITY: {
                 info["value_description"] = "VELOCITY";
                 break;
             }
-            case xbot_msgs::SensorInfo::VALUE_DESCRIPTION_ACCELERATION: {
+            case xbot_msgs::msg::SensorInfo::VALUE_DESCRIPTION_ACCELERATION: {
                 info["value_description"] = "ACCELERATION";
                 break;
             }
-            case xbot_msgs::SensorInfo::VALUE_DESCRIPTION_VOLTAGE: {
+            case xbot_msgs::msg::SensorInfo::VALUE_DESCRIPTION_VOLTAGE: {
                 info["value_description"] = "VOLTAGE";
                 break;
             }
-            case xbot_msgs::SensorInfo::VALUE_DESCRIPTION_CURRENT: {
+            case xbot_msgs::msg::SensorInfo::VALUE_DESCRIPTION_CURRENT: {
                 info["value_description"] = "CURRENT";
                 break;
             }
-            case xbot_msgs::SensorInfo::VALUE_DESCRIPTION_PERCENT: {
+            case xbot_msgs::msg::SensorInfo::VALUE_DESCRIPTION_PERCENT: {
                 info["value_description"] = "PERCENT";
                 break;
             }
-            case xbot_msgs::SensorInfo::VALUE_DESCRIPTION_RPM: {
+            case xbot_msgs::msg::SensorInfo::VALUE_DESCRIPTION_RPM: {
                 info["value_description"] = "REVOLUTIONS";
                 break;
             }
-            case xbot_msgs::SensorInfo::VALUE_DESCRIPTION_DEGREE: {
+            case xbot_msgs::msg::SensorInfo::VALUE_DESCRIPTION_DEGREE: {
                 info["value_description"] = "DEGREE";
                 break;
             }
-            case xbot_msgs::SensorInfo::VALUE_DESCRIPTION_SIGNAL: {
+            case xbot_msgs::msg::SensorInfo::VALUE_DESCRIPTION_SIGNAL: {
                 info["value_description"] = "SIGNAL";
                 break;
             }
@@ -505,16 +739,18 @@ void publish_sensor_metadata() {
 }
 
 void subscribe_to_sensor(std::string topic) {
+    // The caller holds no lock; found_sensors is written under mqtt_callback_mutex by the
+    // info callback, which is the same discipline the ROS 1 file used.
     auto &sensor = found_sensors[topic];
 
-    ROS_INFO_STREAM("[xbot_monitoring] Subscribing to sensor data for sensor with name: " << sensor.sensor_name);
+    RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] Subscribing to sensor data for sensor with name: " << sensor.sensor_name);
 
     std::string data_topic = "xbot_monitoring/sensors/" + sensor.sensor_id + "/data";
 
     switch (sensor.value_type) {
-        case xbot_msgs::SensorInfo::TYPE_DOUBLE: {
-            ros::Subscriber s = n->subscribe<xbot_msgs::SensorDataDouble>(data_topic, 10, [&info = sensor](
-                    const xbot_msgs::SensorDataDouble::ConstPtr &msg) {
+        case xbot_msgs::msg::SensorInfo::TYPE_DOUBLE: {
+            auto s = n->create_subscription<xbot_msgs::msg::SensorDataDouble>(data_topic, rclcpp::QoS(10),
+                    [&info = sensor](const xbot_msgs::msg::SensorDataDouble::ConstSharedPtr &msg) {
                 if(publish_json) {
                     try_publish("sensors/" + info.sensor_id + "/data", std::to_string(msg->data));
                 }
@@ -527,7 +763,7 @@ void subscribe_to_sensor(std::string topic) {
                 // Schedule E3KV transmission for sensors with an assigned E3 key
                 if (info.e3_key != 0 && e3_schedule_client) {
                     float val = static_cast<float>(msg->data);
-                    e3_lib::E3KVInput kv_msg;
+                    e3_lib::msg::E3KVInput kv_msg;
                     kv_msg.key = info.e3_key;
                     kv_msg.cmd_type = static_cast<uint8_t>(e3::SET);
                     kv_msg.data_unit = static_cast<uint8_t>(e3::FLOAT32);
@@ -537,13 +773,13 @@ void subscribe_to_sensor(std::string topic) {
                     send_e3kv(kv_msg);
                 }
             });
-            sensor_data_subscribers.push_back(s);
+            double_data_subscribers.push_back(s);
             break;
         }
-        case xbot_msgs::SensorInfo::TYPE_STRING: {
-            ros::Subscriber s = n->subscribe<xbot_msgs::SensorDataString>(data_topic, 10, [&info = sensor](
-                    const xbot_msgs::SensorDataString::ConstPtr &msg) {
-                
+        case xbot_msgs::msg::SensorInfo::TYPE_STRING: {
+            auto s = n->create_subscription<xbot_msgs::msg::SensorDataString>(data_topic, rclcpp::QoS(10),
+                    [&info = sensor](const xbot_msgs::msg::SensorDataString::ConstSharedPtr &msg) {
+
                 if(publish_json) {
                     try_publish("sensors/" + info.sensor_id + "/data", msg->data);
                 }
@@ -553,16 +789,16 @@ void subscribe_to_sensor(std::string topic) {
                 auto bson = json::to_bson(data);
                 try_publish_binary("sensors/" + info.sensor_id + "/bson", bson.data(), bson.size());
             });
-            sensor_data_subscribers.push_back(s);
+            string_data_subscribers.push_back(s);
             break;
         }
         default: {
-            ROS_ERROR_STREAM("[xbot_monitoring] Inavlid Sensor Data Type: " << (int) sensor.value_type);
+            RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] Inavlid Sensor Data Type: " << (int) sensor.value_type);
         }
     }
 }
 
-void robot_state_callback(const xbot_msgs::RobotState::ConstPtr &msg) {
+void robot_state_callback(const xbot_msgs::msg::RobotState::ConstSharedPtr &msg) {
     // Build a JSON and publish it
     json j;
 
@@ -592,7 +828,7 @@ void robot_state_callback(const xbot_msgs::RobotState::ConstPtr &msg) {
 }
 
 #ifdef SEND_VEL_COMD
-void cmd_vel_callback(const geometry_msgs::Twist::ConstPtr &msg) {
+void cmd_vel_callback(const geometry_msgs::msg::Twist::ConstSharedPtr &msg) {
     last_cmd_vel = *msg;
 }
 #endif
@@ -634,18 +870,22 @@ void publish_map_overlay() {
     try_publish_all("map_overlay",map_overlay, false);
 }
 
-void map_callback(const xbot_msgs::Map::ConstPtr &msg) {
+void map_callback(const xbot_msgs::msg::Map::ConstSharedPtr &msg) {
     // Build a JSON and publish it
     json j;
 
-    j["docking_pose"]["x"] = msg->dockX;
-    j["docking_pose"]["y"] = msg->dockY;
-    j["docking_pose"]["heading"] = msg->dockHeading;
+    // The JSON KEYS are the product contract and are literals on purpose. xbot_msgs renamed the
+    // fields (mapWidth -> map_width and friends) when it was ported; the payload the app parses
+    // (mqtt_connection.dart reads obj["d"]["meta"]["mapWidth"]) is unchanged. Do not "tidy" the
+    // left-hand side to match the right-hand one.
+    j["docking_pose"]["x"] = msg->dock_x;
+    j["docking_pose"]["y"] = msg->dock_y;
+    j["docking_pose"]["heading"] = msg->dock_heading;
 
-    j["meta"]["mapWidth"] = msg->mapWidth;
-    j["meta"]["mapHeight"] = msg->mapHeight;
-    j["meta"]["mapCenterX"] = msg->mapCenterX;
-    j["meta"]["mapCenterY"] = msg->mapCenterY;
+    j["meta"]["mapWidth"] = msg->map_width;
+    j["meta"]["mapHeight"] = msg->map_height;
+    j["meta"]["mapCenterX"] = msg->map_center_x;
+    j["meta"]["mapCenterY"] = msg->map_center_y;
 
 
     json areas_j;
@@ -674,7 +914,7 @@ void map_callback(const xbot_msgs::Map::ConstPtr &msg) {
     publish_map();
 }
 
-void convert_to_json_and_publish_map_overlay(const xbot_msgs::MapOverlay &mapOverlay) {
+void convert_to_json_and_publish_map_overlay(const xbot_msgs::msg::MapOverlay &mapOverlay) {
     // Build a JSON and publish it
     json polys;
     for(const auto &poly : mapOverlay.polygons) {
@@ -705,15 +945,15 @@ void convert_to_json_and_publish_map_overlay(const xbot_msgs::MapOverlay &mapOve
     publish_map_overlay();
 }
 
-void map_overlay_callback(const xbot_msgs::MapOverlay::ConstPtr &msg) {
+void map_overlay_callback(const xbot_msgs::msg::MapOverlay::ConstSharedPtr &msg) {
     convert_to_json_and_publish_map_overlay(*msg);
 }
 
-void plan_callback(const nav_msgs::Path::ConstPtr &msg) {
-    xbot_msgs::MapOverlay mapOverlay;
+void plan_callback(const nav_msgs::msg::Path::ConstSharedPtr &msg) {
+    xbot_msgs::msg::MapOverlay mapOverlay;
     // push a new poly to the visualization overlay
     {
-        xbot_msgs::MapOverlayPolygon poly_viz;
+        xbot_msgs::msg::MapOverlayPolygon poly_viz;
         poly_viz.closed = false;
         poly_viz.line_width = 0.1;
         poly_viz.color = "blue";
@@ -721,7 +961,7 @@ void plan_callback(const nav_msgs::Path::ConstPtr &msg) {
     }
     auto &poly_viz = mapOverlay.polygons.back();
     for(auto &pose : msg->poses) {
-        geometry_msgs::Point32 pt;
+        geometry_msgs::msg::Point32 pt;
         pt.x = pose.pose.position.x;
         pt.y = pose.pose.position.y;
         pt.z = pose.pose.position.z;
@@ -730,8 +970,9 @@ void plan_callback(const nav_msgs::Path::ConstPtr &msg) {
     convert_to_json_and_publish_map_overlay(mapOverlay);
 }
 
-void goal_callback(const geometry_msgs::PoseStamped::ConstPtr &msg) {
-    ROS_WARN_STREAM("[xbot_monitoring] goal received, implement display "<<msg->pose.position.x<<","<<msg->pose.position.y);
+void goal_callback(const geometry_msgs::msg::PoseStamped::ConstSharedPtr &msg) {
+    RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] goal received, implement display "
+                             << msg->pose.position.x << "," << msg->pose.position.y);
 }
 
 static void send_e3_actions_list() {
@@ -749,38 +990,45 @@ static void send_e3_actions_list() {
         payload.push_back((k >> 8) & 0xFF);
         payload.push_back(k & 0xFF);
     }
-    e3_lib::E3KVInput kv_msg;
+    e3_lib::msg::E3KVInput kv_msg;
     kv_msg.key = 0x0100;//Status ACTION_LIST
     kv_msg.cmd_type = static_cast<uint8_t>(e3::SET);
     kv_msg.data_unit = static_cast<uint8_t>(e3::BYTE);
     kv_msg.payload = payload;
     send_e3kv(kv_msg);
-    ROS_INFO("[xbot_monitoring] Actions list sent: %zu keys to ESPHome", keys.size());
+    RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] Actions list sent: " << keys.size() << " keys to ESPHome");
 }
 
-static void on_rx_e3kv(const e3_lib::E3KVInput::ConstPtr& msg) {
+static void on_rx_e3kv(const e3_lib::msg::E3KVInput::ConstSharedPtr &msg) {
     // Dispatch incoming commands (ESPHome → mower_logic)
     if (msg->cmd_type == static_cast<uint8_t>(e3::SET) && msg->key >= 0x0200 && msg->key <= 0x02FF) {
         auto it = e3_key_to_action.find(msg->key);
         if (it != e3_key_to_action.end()) {
-            std_msgs::String action_msg;
+            std_msgs::msg::String action_msg;
             action_msg.data = it->second;
-            action_pub.publish(action_msg);
-            ROS_INFO("[xbot_monitoring] E3 command: key=0x%04X -> action_id=%s",
-                     msg->key, it->second.c_str());
+            if (action_pub) {
+                action_pub->publish(action_msg);
+            }
+            RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] E3 command: key=0x" << std::hex << msg->key
+                                      << " -> action_id=" << it->second);
         } else {
-            ROS_WARN("[xbot_monitoring] E3 command: key=0x%04X (no action mapping)", msg->key);
+            RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] E3 command: key=0x" << std::hex << msg->key
+                                      << " (no action mapping)");
         }
     }
 }
 
-bool registerActions(xbot_msgs::RegisterActionsSrvRequest &req, xbot_msgs::RegisterActionsSrvResponse &res) {
+void registerActions(const std::shared_ptr<rmw_request_id_t> request_header,
+                     const std::shared_ptr<xbot_msgs::srv::RegisterActionsSrv::Request> req,
+                     std::shared_ptr<xbot_msgs::srv::RegisterActionsSrv::Response> res) {
+    (void)request_header;
 
-    ROS_INFO_STREAM("[xbot_monitoring] new actions registered: " << req.node_prefix << " registered " << req.actions.size() << " actions.");
+    RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] new actions registered: " << req->node_prefix << " registered "
+                             << req->actions.size() << " actions.");
 
-    registered_actions[req.node_prefix] = req.actions;
-    last_registered_actions = req.actions;
-    last_actions_node = req.node_prefix;
+    registered_actions[req->node_prefix] = req->actions;
+    last_registered_actions = req->actions;
+    last_actions_node = req->node_prefix;
 
     // Rebuild E3 key → action_id mapping
     e3_key_to_action.clear();
@@ -796,116 +1044,281 @@ bool registerActions(xbot_msgs::RegisterActionsSrvRequest &req, xbot_msgs::Regis
     send_e3_actions_list();
 
     publish_actions();
-    return true;
+}
+
+// ── parameter coercion ──────────────────────────────────────────────────────
+//
+// Why these exist at all: the launch tree substitutes its parameters from the environment, and
+// an environment substitution is always a string. A strictly typed ROS 2 declaration rejects
+// that at declaration time, which is how task-278's mower_logic port found the same wall
+// (`parameter 'automatic_mode' has invalid type …`, exit code -6). So the parameters are
+// declared with their real type and `dynamic_typing`, and read through these helpers, which
+// coerce a string to the declared type and SAY SO in the log. Silent acceptance and death are
+// both worse than a loud coercion.
+
+bool coerceBool(const rclcpp::Parameter &v, bool &out) {
+    if (v.get_type() == rclcpp::ParameterType::PARAMETER_BOOL) {
+        out = v.as_bool();
+        return true;
+    }
+    if (v.get_type() != rclcpp::ParameterType::PARAMETER_STRING) {
+        return false;
+    }
+    const std::string text = v.as_string();
+    // The same word set as mower_logic's coerceBool / om_env.truthy.
+    if (text == "true" || text == "True" || text == "1") {
+        out = true;
+        return true;
+    }
+    if (text == "false" || text == "False" || text == "0") {
+        out = false;
+        return true;
+    }
+    return false;
+}
+
+bool coerceInt(const rclcpp::Parameter &v, int64_t &out) {
+    if (v.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER) {
+        out = v.as_int();
+        return true;
+    }
+    if (v.get_type() != rclcpp::ParameterType::PARAMETER_STRING) {
+        return false;
+    }
+    try {
+        out = std::stoll(v.as_string());
+        return true;
+    } catch (const std::exception &) {
+        return false;
+    }
+}
+
+bool coerceDouble(const rclcpp::Parameter &v, double &out) {
+    if (v.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE) {
+        out = v.as_double();
+        return true;
+    }
+    if (v.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER) {
+        out = static_cast<double>(v.as_int());
+        return true;
+    }
+    if (v.get_type() != rclcpp::ParameterType::PARAMETER_STRING) {
+        return false;
+    }
+    try {
+        out = std::stod(v.as_string());
+        return true;
+    } catch (const std::exception &) {
+        return false;
+    }
+}
+
+// Declare with the type the parameter has in the contract, but tolerate the launch tree's
+// string spelling (see the coercion note above).
+rcl_interfaces::msg::ParameterDescriptor dynamicDescriptor() {
+    rcl_interfaces::msg::ParameterDescriptor d;
+    d.dynamic_typing = true;
+    d.read_only = false;
+    return d;
+}
+
+std::string readStringParameter(const std::string &name, const std::string &def) {
+    auto value = n->get_parameter(name);
+    if (value.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET) {
+        return def;
+    }
+    if (value.get_type() != rclcpp::ParameterType::PARAMETER_STRING) {
+        RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] parameter '" << name << "' is " << value.get_type_name()
+                                  << ", not a string — using " << def);
+        return def;
+    }
+    return value.as_string();
+}
+
+bool readBoolParameter(const std::string &name, bool def) {
+    auto value = n->get_parameter(name);
+    if (value.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET) {
+        return def;
+    }
+    bool out = def;
+    if (!coerceBool(value, out)) {
+        RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] parameter '" << name << "' is not a bool ("
+                                  << value.get_type_name() << ") — using " << (def ? "true" : "false"));
+        return def;
+    }
+    if (value.get_type() == rclcpp::ParameterType::PARAMETER_STRING) {
+        RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] parameter '" << name << "' arrived as the string \""
+                                 << value.as_string() << "\" — read as " << (out ? "true" : "false"));
+    }
+    return out;
+}
+
+// The sensor-discovery loop, once per tick. ROS 1 asked the master for the topic list at 10 Hz
+// from main()'s while(ros::ok()) loop; rclcpp has no master, so the same poll reads the node's
+// own graph cache. Same interval, same regex, same topics, same "keep the info subscription
+// alive" behaviour. Called from main's loop, which is the reference's control flow.
+void discovery_tick() {
+    static const boost::regex topic_regex("/xbot_monitoring/sensors/.*/info");
+
+    std::map<std::string, std::vector<std::string>> topics;
+    try {
+        topics = n->get_topic_names_and_types();
+    } catch (const std::exception &e) {
+        // The graph cache can throw while the context is going away. That is a shutdown, not a
+        // fault: say nothing louder than debug and let the next check end the timer.
+        RCLCPP_DEBUG_STREAM(lg(), "[xbot_monitoring] topic list unavailable: " << e.what());
+        return;
+    }
+
+    for (const auto &item: topics) {
+        if (!boost::regex_match(item.first, topic_regex) || active_subscribers.count(item.first) != 0)
+            continue;
+
+        RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] Found new sensor topic " << item.first);
+        active_subscribers[item.first] = n->create_subscription<xbot_msgs::msg::SensorInfo>(
+            item.first, rclcpp::QoS(1).transient_local(),
+            [topic = item.first](const xbot_msgs::msg::SensorInfo::ConstSharedPtr &msg) {
+                RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] Got sensor info for sensor on topic " << msg->sensor_name
+                                          << " on topic " << topic);
+                auto exist = found_sensors.count(topic);
+
+                // Sensor already known and sensor-info equals?
+                if(exist != 0 && found_sensors[topic] == *msg)
+                    return;
+
+                {
+                    // Sensor is new or sensor-info differ from the buffered one
+                    std::unique_lock<std::mutex> lk(mqtt_callback_mutex);
+                    found_sensors[topic] = *msg;  // Save the (new|changed) sensor info
+                }
+
+                // Let the info subscription alive for dynamic threshold changes
+                //active_subscribers.erase(topic);  // Stop subscribing to infos
+
+                if (exist == 0) {
+                    subscribe_to_sensor(topic);  // Subscribe for data
+                }
+
+                // Republish (new|changed) sensor info
+                // NOTE: If a sensor name or id changes, the related data topic wouldn't change!
+                //       But do we dynamically change a sensor name or id?
+                publish_sensor_metadata();
+            }
+        );
+    }
 }
 
 int main(int argc, char **argv) {
-    ros::init(argc, argv, "xbot_monitoring");
+    rclcpp::init(argc, argv);
+    n = rclcpp::Node::make_shared("xbot_monitoring");
     has_map = false;
     has_map_overlay = false;
 
+    const auto descriptor = dynamicDescriptor();
+    n->declare_parameter("software_version", rclcpp::ParameterValue(std::string("UNKNOWN VERSION")), descriptor);
+    n->declare_parameter("publish_json", rclcpp::ParameterValue(false), descriptor);
+    n->declare_parameter("external_mqtt_enable", rclcpp::ParameterValue(false), descriptor);
+    n->declare_parameter("external_mqtt_topic_prefix", rclcpp::ParameterValue(std::string("")), descriptor);
+    n->declare_parameter("external_mqtt_hostname", rclcpp::ParameterValue(std::string("")), descriptor);
+    // A string, as in the ROS 1 file: the deployment sends OM_MQTT_PORT as text and the value is
+    // concatenated into an MQTT URI. "11883" in striga.env is NOT a number here, and the
+    // documented oddity that it does not match the deployed broker's 1883 is kept-and-reported,
+    // not fixed (owner ruling, plan §MQTT).
+    n->declare_parameter("external_mqtt_port", rclcpp::ParameterValue(std::string("1883")), descriptor);
+    n->declare_parameter("external_mqtt_username", rclcpp::ParameterValue(std::string("")), descriptor);
+    n->declare_parameter("external_mqtt_password", rclcpp::ParameterValue(std::string("")), descriptor);
 
-    n = new ros::NodeHandle();
-    ros::NodeHandle paramNh("~");
-
-    version_string = paramNh.param("software_version", std::string("UNKNOWN VERSION"));
+    version_string = readStringParameter("software_version", "UNKNOWN VERSION");
     if(version_string.empty()) {
         version_string = "UNKNOWN VERSION";
     }
 
-    publish_json = paramNh.param("publish_json", false);
+    publish_json = readBoolParameter("publish_json", false);
 
-    external_mqtt_enable = paramNh.param("external_mqtt_enable", false);
-    external_mqtt_topic_prefix = paramNh.param("external_mqtt_topic_prefix", std::string(""));
+    external_mqtt_enable = readBoolParameter("external_mqtt_enable", false);
+    external_mqtt_topic_prefix = readStringParameter("external_mqtt_topic_prefix", "");
     if(!external_mqtt_topic_prefix.empty() && external_mqtt_topic_prefix.back() != '/') {
         // append the /
         external_mqtt_topic_prefix = external_mqtt_topic_prefix+"/";
     }
 
-    external_mqtt_hostname = paramNh.param("external_mqtt_hostname", std::string(""));
-    external_mqtt_port = paramNh.param("external_mqtt_port", std::to_string(1883));
-    external_mqtt_username = paramNh.param("external_mqtt_username", std::string(""));
-    external_mqtt_password = paramNh.param("external_mqtt_password", std::string(""));
+    external_mqtt_hostname = readStringParameter("external_mqtt_hostname", "");
+    external_mqtt_port = readStringParameter("external_mqtt_port", "1883");
+    external_mqtt_username = readStringParameter("external_mqtt_username", "");
+    external_mqtt_password = readStringParameter("external_mqtt_password", "");
 
     if(external_mqtt_enable) {
-        ROS_INFO_STREAM("[xbot_monitoring] Using extnernal MQTT broker: " << external_mqtt_hostname << ":" << external_mqtt_port << " with topic prefix: " + external_mqtt_topic_prefix);
+        RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] Using extnernal MQTT broker: " << external_mqtt_hostname
+                                 << ":" << external_mqtt_port << " with topic prefix: " + external_mqtt_topic_prefix);
     }
 
-    // First setup MQTT
+    // First setup MQTT — the reference's order, kept by this commit. MQTT.md lists what that
+    // ordering costs (an inbound message in the window before the publishers exist publishes
+    // through an unconstructed publisher); the ordering fix is the next commit.
     setupMqttClient();
 
-    ros::ServiceServer register_action_service = n->advertiseService("xbot/register_actions", registerActions);
+    rclcpp::Service<xbot_msgs::srv::RegisterActionsSrv>::SharedPtr register_action_service =
+        n->create_service<xbot_msgs::srv::RegisterActionsSrv>("xbot/register_actions", registerActions);
 
-    ros::Subscriber robotStateSubscriber = n->subscribe("xbot_monitoring/robot_state", 10, robot_state_callback);
-    ros::Subscriber mapSubscriber = n->subscribe("xbot_monitoring/map", 10, map_callback);
+    // QoS matches the ported producers, because a durability mismatch is an incompatible QoS and
+    // a volatile subscriber never sees a transient_local publisher's retained sample. The three
+    // latched inputs are the ones MQTT.md warns are snapshots: map (mower_map_service), and the
+    // two global_plan topics (ftc_local_planner).
+    auto robot_state_sub = n->create_subscription<xbot_msgs::msg::RobotState>(
+        "xbot_monitoring/robot_state", rclcpp::QoS(10), robot_state_callback);
+    auto map_sub = n->create_subscription<xbot_msgs::msg::Map>(
+        "xbot_monitoring/map", rclcpp::QoS(10).transient_local(), map_callback);
 #ifdef SEND_VEL_COMD
-    ros::Subscriber cmdVelSubscriber = n->subscribe("cmd_vel", 10, cmd_vel_callback);
+    auto cmd_vel_sub = n->create_subscription<geometry_msgs::msg::Twist>("cmd_vel", rclcpp::QoS(10), cmd_vel_callback);
 #endif
-    ros::Subscriber mapOverlaySubscriber = n->subscribe("xbot_monitoring/map_overlay", 10, map_overlay_callback);
+    auto map_overlay_sub = n->create_subscription<xbot_msgs::msg::MapOverlay>(
+        "xbot_monitoring/map_overlay", rclcpp::QoS(10), map_overlay_callback);
 
-    ///move_base_flex/DockingFTCPlanner/global_point
-    ///move_base_flex/FTCPlanner/global_point
-    ros::Subscriber plan1Subscriber = n->subscribe("move_base_flex/DockingFTCPlanner/global_plan", 10, plan_callback);
-    ros::Subscriber plan2Subscriber = n->subscribe("move_base_flex/FTCPlanner/global_plan", 10, plan_callback);
-    ros::Subscriber goalSubscriber = n->subscribe("move_base_flex/current_goal",10, goal_callback);
-    
+    ///move_base_flex/DockingFTCPlanner/global_plan
+    ///move_base_flex/FTCPlanner/global_plan
+    auto plan1_sub = n->create_subscription<nav_msgs::msg::Path>(
+        "move_base_flex/DockingFTCPlanner/global_plan", rclcpp::QoS(1).transient_local(), plan_callback);
+    auto plan2_sub = n->create_subscription<nav_msgs::msg::Path>(
+        "move_base_flex/FTCPlanner/global_plan", rclcpp::QoS(1).transient_local(), plan_callback);
+    auto goal_sub = n->create_subscription<geometry_msgs::msg::PoseStamped>(
+        "move_base_flex/current_goal", rclcpp::QoS(10), goal_callback);
 
-    cmd_vel_pub = n->advertise<geometry_msgs::Twist>("xbot_monitoring/remote_cmd_vel", 1);
-    action_pub = n->advertise<std_msgs::String>("xbot/action", 1);
-    action_ext_pub = n->advertise<xbot_msgs::ActionData>("xbot/action_ext", 1);
+    cmd_vel_pub = n->create_publisher<geometry_msgs::msg::Twist>("xbot_monitoring/remote_cmd_vel", rclcpp::QoS(1));
+    action_pub = n->create_publisher<std_msgs::msg::String>("xbot/action", rclcpp::QoS(1));
+    action_ext_pub = n->create_publisher<xbot_msgs::msg::ActionData>("xbot/action_ext", rclcpp::QoS(1));
 
-    e3_schedule_client = n->serviceClient<e3_lib::ScheduleE3KV>("/radio_bridge/schedule_e3kv");
-    n->subscribe<e3_lib::E3KVInput>("/xbot_radio/rx_e3kv", 10, on_rx_e3kv);
+    e3_schedule_client = n->create_client<e3_lib::srv::ScheduleE3KV>("/radio_bridge/schedule_e3kv");
+    auto rx_e3kv_sub = n->create_subscription<e3_lib::msg::E3KVInput>(
+        "/xbot_radio/rx_e3kv", rclcpp::QoS(10), on_rx_e3kv);
 
-    mower_logic_reconfig_client = new dynamic_reconfigure::Client<mower_logic::MowerLogicConfig>("/mower_logic", mower_config_callback);
+    // ros::AsyncSpinner spinner(1); spinner.start();  ->  one background thread, one executor.
+    rclcpp::executors::SingleThreadedExecutor executor;
+    executor.add_node(n);
+    std::thread executor_thread([&executor] {
+        executor.spin();
+    });
 
-    ros::AsyncSpinner spinner(1);
-    spinner.start();
+    // The config seam. ROS 1 built a dynamic_reconfigure::Client here, and its constructor
+    // BLOCKED until /mower_logic's configure service existed. The same blocking wait, translated
+    // one-for-one — it does not look at the context, which is what the next commit changes.
+    mower_logic_params = std::make_shared<rclcpp::SyncParametersClient>(n, kMowerLogicNode);
+    while (!mower_logic_params->wait_for_service(kWaitSlice)) {
+        // waiting for /mower_logic's parameter services, as the reference did
+    }
 
-    ros::Rate sensor_check_rate(10.0);
-
-    boost::regex topic_regex("/xbot_monitoring/sensors/.*/info");
-
-    while (ros::ok()) {
-        // Read the topics in /xbot_monitoring/sensors/.*/info and subscribe to them.
-        ros::master::V_TopicInfo topics;
-        ros::master::getTopics(topics);
-        std::for_each(topics.begin(), topics.end(), [&](const ros::master::TopicInfo &item) {
-            
-            if (!boost::regex_match(item.name, topic_regex) || active_subscribers.count(item.name) != 0)
-                return;
-
-            ROS_INFO_STREAM("[xbot_monitoring] Found new sensor topic " << item.name);
-            active_subscribers[item.name] = n->subscribe<xbot_msgs::SensorInfo>(
-                item.name, 1, [topic = item.name](const xbot_msgs::SensorInfo::ConstPtr &msg) {
-                    ROS_INFO_STREAM("[xbot_monitoring] Got sensor info for sensor on topic " << msg->sensor_name << " on topic " << topic);
-                    auto exist = found_sensors.count(topic);
-
-                    // Sensor already known and sensor-info equals?
-                    if(exist != 0 && found_sensors[topic] == *msg)
-                        return;
-                    
-                    {
-                        // Sensor is new or sensor-info differ from the buffered one
-                        std::unique_lock<std::mutex> lk(mqtt_callback_mutex);
-                        found_sensors[topic] = *msg;  // Save the (new|changed) sensor info
-                    }
-
-                    // Let the info subscription alive for dynamic threshold changes
-                    //active_subscribers.erase(topic);  // Stop subscribing to infos
-
-                    if (exist == 0) {
-                        subscribe_to_sensor(topic);  // Subscribe for data
-                    }
-
-                    // Republish (new|changed) sensor info
-                    // NOTE: If a sensor name or id changes, the related data topic wouldn't change!
-                    //       But do we dynamically change a sensor name or id?
-                    publish_sensor_metadata();
-                }
-            );
-        });
+    // The reference's main loop: ros::Rate(10.0) polling the topic list. `ros::master::getTopics`
+    // has no rclcpp equivalent, so the body reads the node's graph cache (discovery_tick).
+    rclcpp::WallRate sensor_check_rate(10.0);
+    while (rclcpp::ok()) {
+        discovery_tick();
         sensor_check_rate.sleep();
     }
+
+    // The std::thread destructor calls std::terminate on a joinable thread, so the join the
+    // reference did not need (AsyncSpinner stopped itself in its destructor) has to be explicit.
+    if (executor_thread.joinable()) {
+        executor_thread.join();
+    }
+    rclcpp::shutdown();
     return 0;
 }

@@ -2,45 +2,88 @@
 // Created by Clemens Elflein on 22.11.22.
 // Copyright (c) 2022 Clemens Elflein. All rights reserved.
 //
+// ROS 2 (rclcpp) port — task-281.
+//
+// ONE DECLARED PRODUCT CHANGE LIVES IN THIS FILE, and it is a data change rather than a code
+// change, so it is stated here as well as in the commit message and in the task report:
+//
+//   The heatmap archive format changes from a rosbag1 file to a rosbag2 one.
+//
+//   rosbag1 does not exist on Jazzy, and Jazzy's grid_map_ros implements the two calls this file
+//   already used — GridMapRosConverter::saveToBag / loadFromBag — over rosbag2_cpp. The path
+//   string is unchanged (`<map.name>_<sensor_id>.bag`, topic `gridmap`), but what lands on disk at
+//   that path is a rosbag2 storage directory (metadata.yaml + .db3), not a single-file rosbag1 bag.
+//   Consequences an operator has to be told, not shown:
+//     * a heatmap archive written by the ROS 1 mower is NOT readable by this node; the first load
+//       after the switch logs "Grid heatmap load error … sensor <id>" and continues with an empty
+//       heatmap, so accumulated intensity history restarts.
+//     * any off-mower tool that copied the .bag and opened it with rosbag1 tooling has to be
+//       updated to rosbag2 (rosbag2_convert, or just sqlite3/mcap inspection).
+//   This is plan §3.4's data-migration item, and it is the same shape as the mower_logic
+//   checkpoint-file decision: the port cannot keep the format, so the format change is declared.
+//
+// Everything else in this file is a substitution: the ROS topics, the grid_map layers
+// (intensity/elevation/count), the `heatmap/<sensor_id>` latched publisher (now
+// transient_local), the 0.2 m default resolution, the `id=resolution` suffix syntax, the 600 s
+// save cadence and the parameter name `sensor_ids` (still required: absent -> exit 1) are as
+// before. The two commented-out rosbag blocks are kept: they document the alternative that was
+// rejected, and their subject is now exactly the format that changed above.
+//
 #include <filesystem>
 
-#include "ros/ros.h"
-#include "rosbag/bag.h"
-#include "rosbag/view.h"
-#include "xbot_msgs/SensorInfo.h"
-#include "xbot_msgs/SensorDataDouble.h"
-#include "xbot_msgs/AbsolutePose.h"
+#include <rclcpp/rclcpp.hpp>
+#include "xbot_msgs/msg/sensor_info.hpp"
+#include "xbot_msgs/msg/sensor_data_double.hpp"
+#include "xbot_msgs/msg/absolute_pose.hpp"
+#include "xbot_msgs/msg/map.hpp"
+#include "sensor_msgs/msg/point_cloud2.hpp"
 #include "grid_map_core/GridMap.hpp"
 #include "grid_map_ros/GridMapRosConverter.hpp"
-#include "xbot_msgs/Map.h"
 #include <boost/algorithm/algorithm.hpp>
 #include <boost/algorithm/string/erase.hpp>
 #include <boost/algorithm/string/split.hpp>
 #include <boost/algorithm/string/classification.hpp>
 
-ros::NodeHandle *n;
+#include <chrono>
+#include <cmath>
+#include <memory>
+#include <string>
+#include <tuple>
+#include <unordered_map>
+#include <vector>
 
-xbot_msgs::AbsolutePose last_pose{};
+// `n` keeps the ROS 1 file's name for the node handle so the call sites stay recognisable.
+rclcpp::Node::SharedPtr n;
+
+xbot_msgs::msg::AbsolutePose last_pose{};
 // sensor_id -> (map, publisher, last_save_time, resolution)
-std::unordered_map<std::string, std::tuple<grid_map::GridMap, ros::Publisher, ros::Time, double>> pubsub_map{};
-xbot_msgs::Map lastMap{};
+std::unordered_map<std::string, std::tuple<grid_map::GridMap,
+                                           rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr,
+                                           rclcpp::Time,
+                                           double>> pubsub_map{};
+xbot_msgs::msg::Map lastMap{};
 bool has_map = false;
 
+// RCL_ROS_TIME because the comparison below uses the node clock; rclcpp refuses to compare times
+// taken from different clock types, and the default-constructed rclcpp::Time is not the same clock
+// as the one the node reports. (Not constexpr: rclcpp::Time has no constant constructor.)
+const rclcpp::Time kZeroSaveTime(0, 0, RCL_ROS_TIME);
+
 bool save(const std::string &mapName, const std::string &sensor_id, grid_map::GridMap &gridMap) {
-    ROS_INFO_STREAM("[heatmap_generator] Save heatmap "<<mapName<<" for sensor "<<sensor_id);
+    RCLCPP_INFO_STREAM(n->get_logger(), "[heatmap_generator] Save heatmap "<<mapName<<" for sensor "<<sensor_id);
     try {
-        bool res = grid_map::GridMapRosConverter::saveToBag(gridMap,mapName + "_" + sensor_id + ".bag","gridmap");    
+        bool res = grid_map::GridMapRosConverter::saveToBag(gridMap,mapName + "_" + sensor_id + ".bag","gridmap");
         if(!res) {
-            ROS_ERROR("[heatmap_generator] Grid heatmap save error");
+            RCLCPP_ERROR(n->get_logger(), "[heatmap_generator] Grid heatmap save error");
         }
         return res;
-    } catch (const rosbag::BagException &e) {
-        // saveToBag does not guard I/O itself and throws on write errors (disk full, invalid path...);
-        // BagIOException/BagFormatException/BagUnindexedException all derive from rosbag::BagException
-        ROS_ERROR_STREAM("[heatmap_generator] Grid heatmap save exception for "<<mapName<<" sensor "<<sensor_id<<": "<<e.what());
-        return false;
     } catch (const std::exception &e) {
-        ROS_ERROR_STREAM("[heatmap_generator] Grid heatmap save exception for "<<mapName<<" sensor "<<sensor_id<<": "<<e.what());
+        // saveToBag does not guard I/O itself and throws on write errors (disk full, invalid path...).
+        // On ROS 1 the specific type was rosbag::BagException and it had its own catch clause; rosbag1
+        // is not on Jazzy, and rosbag2's storage exceptions derive from std::runtime_error, so this one
+        // clause now covers both the storage errors and everything else. Same observable behaviour:
+        // log with what() and report failure to the caller — the caller does not treat it as fatal.
+        RCLCPP_ERROR_STREAM(n->get_logger(), "[heatmap_generator] Grid heatmap save exception for "<<mapName<<" sensor "<<sensor_id<<": "<<e.what());
         return false;
     }
     //rosbag::Bag bag;
@@ -51,25 +94,25 @@ bool save(const std::string &mapName, const std::string &sensor_id, grid_map::Gr
 }
 
 bool load(const std::string &mapName, const std::string &sensor_id,grid_map::GridMap &gridMap) {
-    ROS_INFO_STREAM("[heatmap_generator] Load heatmap "<<mapName<<" for sensor "<<sensor_id);
+    RCLCPP_INFO_STREAM(n->get_logger(), "[heatmap_generator] Load heatmap "<<mapName<<" for sensor "<<sensor_id);
     try {
         bool res = grid_map::GridMapRosConverter::loadFromBag(mapName + "_" + sensor_id + ".bag","gridmap",gridMap);
         if(!res) {
-            ROS_ERROR("[heatmap_generator] Grid heatmap load error");
+            RCLCPP_ERROR(n->get_logger(), "[heatmap_generator] Grid heatmap load error");
             return false;
         }
         if(gridMap.getLayers().empty()){
             // loadFromBag also returns true (with an empty map) if the bag exists but has no "gridmap" topic
-            ROS_ERROR_STREAM("[heatmap_generator] Grid heatmap load error: no gridmap data in bag for "<<mapName<<" sensor "<<sensor_id);
+            RCLCPP_ERROR_STREAM(n->get_logger(), "[heatmap_generator] Grid heatmap load error: no gridmap data in bag for "<<mapName<<" sensor "<<sensor_id);
             return false;
         }
         return true;
-    } catch(const rosbag::BagException &e) {
-        // Catch the base class: a corrupt/truncated bag throws BagFormatException/BagUnindexedException etc., not BagIOException
-        ROS_ERROR_STREAM("[heatmap_generator] Grid heatmap load exception for "<<mapName<<" sensor "<<sensor_id<<": "<<e.what());
-        return false;
     } catch(const std::exception &e) {
-        ROS_ERROR_STREAM("[heatmap_generator] Grid heatmap load exception for "<<mapName<<" sensor "<<sensor_id<<": "<<e.what());
+        // See save(): on ROS 1 a corrupt/truncated bag threw a rosbag::BagException subclass and had its
+        // own clause. rosbag2's errors land here instead, and the behaviour an operator sees is the same
+        // one the comment described — including for a rosbag1 archive written before this port, which
+        // rosbag2 refuses to open. That is the declared format change in the header of this file.
+        RCLCPP_ERROR_STREAM(n->get_logger(), "[heatmap_generator] Grid heatmap load exception for "<<mapName<<" sensor "<<sensor_id<<": "<<e.what());
         return false;
     }
 
@@ -86,39 +129,41 @@ bool load(const std::string &mapName, const std::string &sensor_id,grid_map::Gri
     // }
 }
 
-void onMap(const xbot_msgs::Map &mapInfo) {
-    if(!has_map || lastMap.mapCenterY != mapInfo.mapCenterY || lastMap.mapCenterX != mapInfo.mapCenterX || 
-                   lastMap.mapWidth != mapInfo.mapWidth || lastMap.mapHeight != mapInfo.mapHeight ||
+void onMap(const xbot_msgs::msg::Map &mapInfo) {
+    // The xbot_msgs fields were renamed when that package was ported (mapWidth -> map_width and
+    // friends). The comparison is the same one the ROS 1 file made.
+    if(!has_map || lastMap.map_center_y != mapInfo.map_center_y || lastMap.map_center_x != mapInfo.map_center_x ||
+                   lastMap.map_width != mapInfo.map_width || lastMap.map_height != mapInfo.map_height ||
                    lastMap.name != mapInfo.name) {
-        ROS_INFO("[heatmap_generator] Updated heatmap geometry.");
+        RCLCPP_INFO(n->get_logger(), "[heatmap_generator] Updated heatmap geometry.");
         for(auto & [key,value] : pubsub_map) {
             try {
                 grid_map::GridMap &sensorMap = std::get<0>(value);
                 double resolution = std::get<3>(value);
-                sensorMap.setGeometry(grid_map::Length(mapInfo.mapWidth, mapInfo.mapHeight), resolution,
-                                            grid_map::Position(mapInfo.mapCenterX, mapInfo.mapCenterY));
+                sensorMap.setGeometry(grid_map::Length(mapInfo.map_width, mapInfo.map_height), resolution,
+                                            grid_map::Position(mapInfo.map_center_x, mapInfo.map_center_y));
                 grid_map::GridMap loadMap;
                 if(load(mapInfo.name, key, loadMap)){
-                    ROS_INFO_STREAM("[heatmap_generator] Copying "<<(int)loadMap.getLayers().size()<<" layers from loaded heatmap "<<mapInfo.name<<" sensor "<<key);
+                    RCLCPP_INFO_STREAM(n->get_logger(), "[heatmap_generator] Copying "<<(int)loadMap.getLayers().size()<<" layers from loaded heatmap "<<mapInfo.name<<" sensor "<<key);
                     for (grid_map::GridMapIterator iterator(loadMap); !iterator.isPastEnd(); ++iterator) {
                         const grid_map::Index index(*iterator);
                         grid_map::Position indexPos;
                         loadMap.getPosition(index, indexPos);
                         for(auto &layerName : loadMap.getLayers()){
                             float val = loadMap.at(layerName, index);
-                            if(!isnan(val)){
+                            if(!std::isnan(val)){
                                 //ROS_INFO_STREAM("[heatmap_generator] Copy from loaded map "<<mapInfo.name<<" sensor "<<key<<" layer "<<layerName<<" at pos "<<indexPos.x()<<","<<indexPos.y()<<" value "<<val);
                                 sensorMap.atPosition(layerName, indexPos) = val;
                             }
                         }
                     }
                 } else {
-                    ROS_WARN_STREAM("[heatmap_generator] Unable to load heatmap "<<mapInfo.name<<" sensor "<<key);
+                    RCLCPP_WARN_STREAM(n->get_logger(), "[heatmap_generator] Unable to load heatmap "<<mapInfo.name<<" sensor "<<key);
                 }
             } catch(const std::exception &e) {
                 // atPosition/getPosition throw on out-of-range positions (shrunk/moved map) or missing layers;
                 // an exception escaping a ROS callback calls std::terminate, so catch and skip this sensor here
-                ROS_ERROR_STREAM("[heatmap_generator] Could not update heatmap geometry for "<<mapInfo.name<<" sensor "<<key<<": "<<e.what());
+                RCLCPP_ERROR_STREAM(n->get_logger(), "[heatmap_generator] Could not update heatmap geometry for "<<mapInfo.name<<" sensor "<<key<<": "<<e.what());
             }
         }
         has_map = true;
@@ -126,7 +171,7 @@ void onMap(const xbot_msgs::Map &mapInfo) {
     }
 }
 
-void onSensorData(const std::string& sensor_id, const xbot_msgs::SensorDataDouble::ConstPtr &msg) {
+void onSensorData(const std::string& sensor_id, const xbot_msgs::msg::SensorDataDouble::ConstSharedPtr &msg) {
     if(!has_map) {
         return;
     }
@@ -134,9 +179,9 @@ void onSensorData(const std::string& sensor_id, const xbot_msgs::SensorDataDoubl
     try {
         grid_map::Position pos(last_pose.pose.pose.position.x, last_pose.pose.pose.position.y);
         float oldValue = map.atPosition("intensity", pos);
-        if(isnan(oldValue)) oldValue = 0;
+        if(std::isnan(oldValue)) oldValue = 0;
         float oldCount = map.atPosition("count", pos);
-        if(isnan(oldCount)) oldCount = 0; 
+        if(std::isnan(oldCount)) oldCount = 0;
 
         float newValue = (oldValue * oldCount + msg->data) / (oldCount + 1);
         map.atPosition("intensity", pos) = newValue;
@@ -145,35 +190,38 @@ void onSensorData(const std::string& sensor_id, const xbot_msgs::SensorDataDoubl
         //ROS_INFO_STREAM("[heatmap_generator] "<<sensor_id << " count=" << map.atPosition("count", pos) << " intensity=" << map.atPosition("intensity", pos) << " elevation="<<map.atPosition("elevation", pos));
     } catch (std::exception &e) {
         // error inserting into map, skip it
-        ROS_WARN_STREAM("[heatmap_generator] Could not add point to heatmap: " << e.what());
+        RCLCPP_WARN_STREAM(n->get_logger(), "[heatmap_generator] Could not add point to heatmap: " << e.what());
         return;
     }
 
-    sensor_msgs::PointCloud2 mapmsg;
+    sensor_msgs::msg::PointCloud2 mapmsg;
     grid_map::GridMapRosConverter::toPointCloud(map, map.getLayers(), "elevation", mapmsg);
-    publisher.publish(mapmsg);
-    ros::Time now = ros::Time::now();
-    if(now > last_save + ros::Duration(600.0)) {
+    publisher->publish(mapmsg);
+    rclcpp::Time now = n->get_clock()->now();
+    if(now > last_save + rclcpp::Duration::from_seconds(600.0)) {
         save(lastMap.name, sensor_id, map);
-        last_save = now; 
+        last_save = now;
     }
 }
 
-void onRobotPos(const xbot_msgs::AbsolutePose ::ConstPtr &msg) {
+void onRobotPos(const xbot_msgs::msg::AbsolutePose::ConstSharedPtr &msg) {
     last_pose = *msg;
 }
 
 int main(int argc, char **argv) {
-    ros::init(argc, argv, "heatmap_generator");
-
-
-    n = new ros::NodeHandle();
-    ros::NodeHandle paramNh("~");
+    rclcpp::init(argc, argv);
+    n = rclcpp::Node::make_shared("heatmap_generator");
 
     std::vector<std::string> sensor_ids;
     std::string sensor_ids_string;
-    if(!paramNh.getParam("sensor_ids", sensor_ids_string)) {
-        ROS_ERROR("[heatmap_generator] Please specify sensor_ids for heatmap generation as comma separated list.");
+    // Required parameter, as on ROS 1: absent (or empty) -> say what to set and exit 1. It is
+    // declared with an empty default precisely so that "not provided" and "provided empty" get the
+    // same, single, actionable message instead of an rclcpp exception on get_parameter.
+    n->declare_parameter("sensor_ids", rclcpp::ParameterValue(std::string("")));
+    sensor_ids_string = n->get_parameter("sensor_ids").as_string();
+    if(sensor_ids_string.empty()) {
+        RCLCPP_ERROR(n->get_logger(), "[heatmap_generator] Please specify sensor_ids for heatmap generation as comma separated list.");
+        rclcpp::shutdown();
         return 1;
     }
 
@@ -181,12 +229,17 @@ int main(int argc, char **argv) {
     boost::split ( sensor_ids, sensor_ids_string, boost::is_any_of(","));
 
     // Subscribe to robot position
-    ros::Subscriber stateSubscriber = n->subscribe("xbot_positioning/xb_pose", 10, onRobotPos);
+    auto pose_sub = n->create_subscription<xbot_msgs::msg::AbsolutePose>(
+        "xbot_positioning/xb_pose", rclcpp::QoS(10), onRobotPos);
 
-    // Subscribe to map info
-    ros::Subscriber mapSubscriber = n->subscribe("xbot_monitoring/map", 1, onMap);
+    // Subscribe to map info. Transient_local: this input was latched in ROS 1 and mower_map_service
+    // now offers it that way, and a volatile subscriber would never receive the retained map —
+    // the node would sit with no geometry forever.
+    auto map_sub = n->create_subscription<xbot_msgs::msg::Map>(
+        "xbot_monitoring/map", rclcpp::QoS(1).transient_local(),
+        [](const xbot_msgs::msg::Map::ConstSharedPtr msg) { onMap(*msg); });
 
-    std::vector<ros::Subscriber> sensorSubscribers{};
+    std::vector<rclcpp::Subscription<xbot_msgs::msg::SensorDataDouble>::SharedPtr> sensorSubscribers{};
     for(const auto & entry : sensor_ids)
     {
         // Parse optional resolution suffix: "sensor_id" or "sensor_id=resolution"
@@ -198,13 +251,13 @@ int main(int argc, char **argv) {
             try {
                 resolution = std::stod(entry.substr(eq_pos + 1));
             } catch(const std::exception &e) {
-                ROS_ERROR_STREAM("[heatmap_generator] Invalid resolution in sensor_ids entry '"<<entry<<"', skipping: "<<e.what());
+                RCLCPP_ERROR_STREAM(n->get_logger(), "[heatmap_generator] Invalid resolution in sensor_ids entry '"<<entry<<"', skipping: "<<e.what());
                 continue;
             }
         }
 
-        ROS_INFO_STREAM("[heatmap_generator] Generating heatmap for sensor " << sensor_id
-                        << " resolution=" << resolution << "m");
+        RCLCPP_INFO_STREAM(n->get_logger(), "[heatmap_generator] Generating heatmap for sensor " << sensor_id
+                            << " resolution=" << resolution << "m");
 
         // Add layer to map
         grid_map::GridMap map{};
@@ -212,18 +265,23 @@ int main(int argc, char **argv) {
         map.add("elevation");
         map.add("count");
         map.setFrameId("map");
-        // Create a publisher for the heatmap
-        ros::Publisher p = n->advertise<sensor_msgs::PointCloud2>("heatmap/"+sensor_id, 10, true);
+        // Create a publisher for the heatmap — latched in ROS 1, so transient_local here
+        auto p = n->create_publisher<sensor_msgs::msg::PointCloud2>("heatmap/"+sensor_id,
+                                                                   rclcpp::QoS(10).transient_local());
         // Subscribe to sensor data
-        ros::Subscriber s = n->subscribe<xbot_msgs::SensorDataDouble>("xbot_monitoring/sensors/" + sensor_id + "/data", 10,
-                                                        [sensor_id](const xbot_msgs::SensorDataDouble::ConstPtr &msg) {
-                                                            onSensorData(sensor_id, msg);
-                                                        });
+        auto s = n->create_subscription<xbot_msgs::msg::SensorDataDouble>(
+            "xbot_monitoring/sensors/" + sensor_id + "/data", rclcpp::QoS(10),
+            [sensor_id](const xbot_msgs::msg::SensorDataDouble::ConstSharedPtr &msg) {
+                onSensorData(sensor_id, msg);
+            });
         // store in map, so that they don't get deconstructed
-        pubsub_map[sensor_id] = std::make_tuple(std::move(map), std::move(p), ros::Time::ZERO, resolution);
+        pubsub_map[sensor_id] = std::make_tuple(std::move(map), std::move(p), kZeroSaveTime, resolution);
         sensorSubscribers.push_back(std::move(s));
     }
 
-    ros::spin();
+    // rclcpp::spin returns when the context is invalidated (SIGINT), which is this node's shutdown
+    // path; there is no hand-rolled loop left to resume after the handler ran.
+    rclcpp::spin(n);
+    rclcpp::shutdown();
     return 0;
 }
