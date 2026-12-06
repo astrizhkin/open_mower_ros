@@ -245,8 +245,20 @@ ENV DEBIAN_FRONTEND=noninteractive
 #   The gap in the image being replaced, measured in that same container before this edit:
 #   `dpkg -l | grep -ci paho` = **0** (1091 debs installed), `ls /usr/include/mqtt/async_client.h` →
 #   `No such file or directory`, and `find /usr -iname '*paho*' -print` printed **nothing** — no header, no
-#   library, no CMake config, so the build cannot fail later at a link: it fails at the include. Transcript:
+#   library, no CMake config. Transcript:
 #   team/epic/epic-1-ros2/artifacts/task-284/raw/02-gap-probe-old-pin-9d7b0eeb20d8-devops-2026-12-06.log.
+#   Where that failure actually lands, measured by building the same tree in that image: at **CMake
+#   configure**, not at the include and not at the link — `find_package(PahoMqttCpp REQUIRED)`
+#   (`src/lib/xbot_monitoring/CMakeLists.txt:30`) dies before any compiler runs. Byte-exact from the
+#   transcript, `Failed   <<< xbot_monitoring [5.22s, exited with code 1]` after:
+#     CMake Error at CMakeLists.txt:30 (find_package):
+#          Could not find a package configuration file provided by "PahoMqttCpp" with
+#          any of the following names:
+
+#   and that one failure is what colcon's fail-fast then multiplies: `Summary: 7 packages finished
+#   [5min 9s] / 1 package failed: xbot_monitoring / 3 packages aborted / 6 packages not processed`,
+#   exit 1. Red control transcript (same tree, same cold command, the image being replaced):
+#   team/epic/epic-1-ros2/artifacts/task-284/raw/14-cold-build-red-control-old-pin-9d7b0eeb20d8-devops-2026-12-06.log.
 #   Why these two names and not the ROS 1 key: `src/lib/xbot_monitoring/package.xml` declares
 #   `<build_depend>libpaho-mqtt-dev</build_depend>` and `<build_depend>libpaho-mqttpp-dev</build_depend>`,
 #   and in this image's own rosdep database each resolves to `#apt` + the same name (exit 0). The key the
