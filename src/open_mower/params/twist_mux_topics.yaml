@@ -12,7 +12,7 @@ topics:
     timeout : 0.5
     priority: 10
   -
-    name    : logic
+    name    : antislip
     topic   : antislip_vel
     timeout : 0.1
     priority: 50
