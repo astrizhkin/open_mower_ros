@@ -422,18 +422,28 @@ line is `build-mower_logic-14.log`, whose mtime is **19:35:02**; `56b18b9` was c
 **19:43:12**, and no `build-mower_logic-15.log` exists. So the last *captured* compile of this package
 before that commit is of the tree at `cf2f89e`, not of the sources `56b18b9` changed.
 
-Stated plainly, because the alternative is letting a reader infer it: **the compile of `56b18b9` and of
-every commit after it on this branch is an inference, not a measurement on the record.** The inference
-is a reasonable one — the tip runner run shows `Finished <<< mower_logic [0.80s]`, a no-op, which means
-a build of those sources did happen — but a no-op line is not a compile log, and it was not stamped
-with the SHA it describes.
+Stated plainly, because the alternative is letting a reader infer it: **the compile of `56b18b9`
+and of each individual intermediate commit after it is a per-commit inference.** The compile of
+the **tip tree** is not inference any more — it is a capture, the second cold pass listed below.
+What once stood in for that evidence was a line attributed to the wrong run: `Finished <<<
+mower_logic [0.80s]` is not from a tip run at all — it is `runner-tip-8101b99.log`, an
+**incremental** run at the round-1 tip `8101b99` (`Summary: 15 packages finished [5.47s]`, no
+host stamp), a no-op in a different tree. A no-op line from another tree is not a compile log,
+and it was not stamped with the SHA it was made to describe.
 
 What is on the record, as captures:
 
 - a cold `./docker/branch-check.sh` run at the merge commit `9e03b05`, 11 steps, every step exit 0,
   `Summary: 15 packages finished` — `runner-cold-9e03b05-dev278c-2026-12-05.log`;
-- a cold run at this branch's tip, with the SHA stamped from the host **before** the build and kept in
-  the log's own header — `runner-cold-*.log` in the same artifact directory.
+- cold runs at `c4a0d4f` and at this branch's tip, each with the SHA stamped from the host
+  **before** the build and kept in the log's own header —
+  `runner-cold-c4a0d4f3a7302aa5e38fb88e8a9276c6a1d9995d-2026-12-05.log`
+  (`Finished <<< mower_logic [1min 16s]`) and
+  `runner-cold-0c6f8203ee977e8c5f650936f979977d26e6b161-2026-12-05.log`
+  (`Finished <<< mower_logic [1min 39s]`). Both compile trees that contain everything from
+  `56b18b9` forward, so those sources compile; what remains inference is narrower than the old
+  sentence said — no capture exists of an **individual** intermediate commit, alone, built by
+  itself.
 
 The correction is procedural and it is the contract's own rule (rule 18: the developer owns compile
 verification): stamp the SHA before the build, keep the log, and do not let a summary line from an
