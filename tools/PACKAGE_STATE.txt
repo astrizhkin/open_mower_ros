@@ -9,10 +9,10 @@
 # a gitlink — a path whose entry in the git index is mode 160000 — is a submodule
 #   commit pointer, not a package of this repository: nothing under one is listed,
 #   whether or not the submodule happens to be populated in this worktree.
-# total packages: 30  ament-no-targets=1, interfaces-only (18 unbuilt source files)=1, ros1-not-built (0 source files)=3, ros1-not-built (1 source files)=1, ros1-not-built (3 source files)=4, ros1-not-built (4 source files)=1, ros1-not-built (5 source files)=1, ros1-not-built (6 source files)=2, ros1-not-built (7 source files)=1, ros1-not-built (9 source files)=2, ros2-code=11, ros2-msgs=2
+# total packages: 30  ament-no-targets=1, interfaces-only (18 unbuilt source files)=1, interfaces-only (3 unbuilt source files)=1, ros1-not-built (0 source files)=3, ros1-not-built (1 source files)=1, ros1-not-built (3 source files)=2, ros1-not-built (4 source files)=1, ros1-not-built (5 source files)=1, ros1-not-built (6 source files)=2, ros1-not-built (7 source files)=1, ros1-not-built (9 source files)=2, ros2-code=12, ros2-msgs=2
 # name	build_type	state	path
 contact_sensor_layer	ament_cmake	ros2-code	src/lib/navigation_layers/contact_sensor_layer
-e3_lib	catkin	ros1-not-built (3 source files)	src/lib/e3_lib
+e3_lib	ament_cmake	interfaces-only (3 unbuilt source files)	src/lib/e3_lib
 ftc_local_planner	ament_cmake	ros2-code	src/lib/ftc_local_planner
 hoverboard_driver	catkin	ros1-not-built (7 source files)	src/lib/hoverboard-driver
 mower_comms	catkin	ros1-not-built (9 source files)	src/mower_comms
@@ -31,7 +31,7 @@ slic3r_wrapper	ament_cmake	ros2-code	src/lib/slic3r_wrapper
 social_navigation_layers	catkin	ros1-not-built (5 source files)	src/lib/navigation_layers/social_navigation_layers
 vesc_driver	catkin	ros1-not-built (9 source files)	src/lib/xesc_ros/vesc_driver
 xbot_driver_gps	ament_cmake	interfaces-only (18 unbuilt source files)	src/lib/xbot_driver_gps
-xbot_monitoring	catkin	ros1-not-built (3 source files)	src/lib/xbot_monitoring
+xbot_monitoring	ament_cmake	ros2-code	src/lib/xbot_monitoring
 xbot_msgs	ament_cmake	ros2-msgs	src/lib/xbot_msgs
 xbot_positioning	ament_cmake	ros2-code	src/lib/xbot_positioning
 xbot_remote	ament_cmake	ros2-code	src/lib/xbot_remote

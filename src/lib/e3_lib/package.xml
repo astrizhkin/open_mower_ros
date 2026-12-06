@@ -1,18 +1,36 @@
 <?xml version="1.0"?>
-<package format="2">
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
   <name>e3_lib</name>
   <version>0.0.0</version>
-  <description>E3 radio protocol parser/builder and bridge node</description>
+  <description>
+    E3 radio protocol parser/builder and bridge node. On the ROS 2 line this package is
+    INTERFACES ONLY: it generates msg/E3KVInput.msg and srv/ScheduleE3KV.srv and exports the
+    header-only codec in include/e3_lib/, and declares no executable target, so
+    src/radio_bridge_node.cpp is present in the tree but not built. See CMakeLists.txt for
+    why, and tools/PACKAGE_STATE.txt for the state the instrument records for this shape.
+  </description>
   <maintainer email="astrizhkin@example.com">astrizhkin</maintainer>
   <license>MIT</license>
 
-  <buildtool_depend>catkin</buildtool_depend>
-  <build_depend>message_generation</build_depend>
-  <build_depend>roscpp</build_depend>
-  <build_depend>std_msgs</build_depend>
-  <build_export_depend>roscpp</build_export_depend>
-  <build_export_depend>std_msgs</build_export_depend>
-  <exec_depend>roscpp</exec_depend>
-  <exec_depend>std_msgs</exec_depend>
-  <exec_depend>message_runtime</exec_depend>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>rosidl_default_generators</buildtool_depend>
+
+  <exec_depend>rosidl_default_runtime</exec_depend>
+  <member_of_group>rosidl_interface_packages</member_of_group>
+
+  <!--
+    The bridge node is not built on this branch, so its dependencies are deliberately NOT
+    declared: an interfaces-only package that declares roscpp would state a dependency on a
+    package that does not exist on this line at all, and the production recipe treats an
+    unresolvable rosdep key as fatal. Recorded here so whoever ports the node does not have to
+    rediscover the list from the catkin manifest's history:
+      roscpp, std_msgs, message_generation/message_runtime (all three replaced by rosidl),
+      plus the serial device and the ESPHome/radio side of the protocol.
+    Converting those is part of porting the node, not part of this carve-out.
+  -->
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
 </package>
