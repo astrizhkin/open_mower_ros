@@ -37,9 +37,18 @@ def generate_launch_description():
             package="mower_comms", executable="mower_comms", name="mower_comms",
             output="screen",
             parameters=[params_file, {
-                "wheel_radius_m": om_env.required("OM_WHEEL_RADIUS_M"),
-                "wheel_separation_m": om_env.required("OM_WHEEL_SEPARATION_M"),
-                "mower_esc_enabled": om_env.required("OM_ENABLE_MOWER"),
+                # The sim twin (`_comms_sim.launch.py`) has converted these since it was ported;
+                # this side handed the text through, so the same `mower_comms` parameter was a
+                # double on one variant and a string on the other. `mower_comms` is not an ament
+                # package at this tip, so there is no ROS 2 declaration to read — the declared
+                # type is its own ROS 1 read: `getParam("wheel_radius_m", double)`,
+                # `getParam("wheel_separation_m", double)`, `getParam("mower_esc_enabled", bool)`.
+                "wheel_radius_m": om_env.floating(
+                    "wheel_radius_m", om_env.required("OM_WHEEL_RADIUS_M")),
+                "wheel_separation_m": om_env.floating(
+                    "wheel_separation_m", om_env.required("OM_WHEEL_SEPARATION_M")),
+                "mower_esc_enabled": om_env.boolean(
+                    "mower_esc_enabled", om_env.required("OM_ENABLE_MOWER")),
             }],
         ))
 

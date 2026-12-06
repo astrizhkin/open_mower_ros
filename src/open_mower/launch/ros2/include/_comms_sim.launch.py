@@ -31,12 +31,16 @@ def generate_launch_description():
                 # Typed on purpose. roslaunch substituted text and the parameter server
                 # inferred the type; ROS 2 parameters are typed, so an env string handed
                 # straight to a double/bool parameter is rejected by the node at startup.
-                # The conversion happens here so the failure names the variable.
-                "wheel_radius_m": om_env.number("OM_WHEEL_RADIUS_M",
-                                                om_env.required("OM_WHEEL_RADIUS_M")),
-                "wheel_separation_m": om_env.number("OM_WHEEL_SEPARATION_M",
-                                                    om_env.required("OM_WHEEL_SEPARATION_M")),
-                "mower_esc_enabled": om_env.truthy(om_env.required("OM_ENABLE_MOWER")),
+                # The conversion happens here so the failure names the parameter and the value.
+                # `number` became `floating` and `truthy(...)` became `boolean(...)` at task-285:
+                # same answers for every spelling the deployment supplies, and a spelling it does
+                # not supply is now a refusal naming the value instead of a silent False.
+                "wheel_radius_m": om_env.floating(
+                    "wheel_radius_m", om_env.required("OM_WHEEL_RADIUS_M")),
+                "wheel_separation_m": om_env.floating(
+                    "wheel_separation_m", om_env.required("OM_WHEEL_SEPARATION_M")),
+                "mower_esc_enabled": om_env.boolean(
+                    "mower_esc_enabled", om_env.required("OM_ENABLE_MOWER")),
                 # Written as floats, not integers. The ROS 1 file wrote 0 / 3 / 30 / 0 and the
                 # parameter server inferred a double; rclcpp refuses an integer where a double
                 # was declared ("parameter {initial_pose_x} is of type {double}, setting it to
