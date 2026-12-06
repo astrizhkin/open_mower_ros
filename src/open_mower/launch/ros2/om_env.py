@@ -181,25 +181,6 @@ def truthy(value):
     return str(value).strip() in TRUE_WORDS
 
 
-def number(name, value):
-    """Convert an environment string to a numeric launch parameter.
-
-    roslaunch substituted text and let the parameter server infer the type. ROS 2
-    parameters are typed, so an env value handed straight to a `double` parameter arrives
-    as a string and the node rejects it far from here. Converting at the substitution
-    point keeps the failure in the launch, next to the name that caused it.
-    """
-    try:
-        return float(str(value).strip())
-    except ValueError:
-        AUDIT.append((name, "not-a-number", value))
-        raise MissingEnvironment(
-            "%s is set to %r, which is not a number. roslaunch would have coerced the text "
-            "when the parameter server inferred its type; ROS 2 parameters are typed, so "
-            "passing it through would make the node refuse to start somewhere much harder to "
-            "see. Fix the value, not the launch." % (name, value))
-
-
 def _typed(param, value, kind, convert, audit_kind):
     """Shared shape of the three typed readers: text in, typed value or refusal out.
 
