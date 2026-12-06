@@ -8,6 +8,78 @@ produces the workspace overlay by [../../../AGENTS.md](../../../AGENTS.md).
 **Evidence for the runs behind this page lives under the epic, not here:
 `team/epic/epic-1-ros2/artifacts/`.** This page is instruction, not a change log.
 
+## Which environment a ROS 2 run reads — and which one this branch refuses
+
+Two files sit side by side outside this repository, and this branch can read only one of them. **Three
+nouns, three different things, and this page never swaps them: "the owner's file" is
+`striga-container/striga.env`; "the corrected copy" is `striga-container/striga-ros2.env`; "the deployed
+machine" is the mower in the field — not either file.**
+
+| file | the page calls it | what it is | what a ROS 2 run on this branch does with it |
+|---|---|---|---|
+| `striga-container/striga.env` | **the owner's file** | what the deployed machine loads, and the record of what the values **are** | refuses it, by name, before any process starts |
+| `striga-container/striga-ros2.env` | **the corrected copy** | a **derived** copy of the owner's file: every value unchanged, three *spellings* fixed | the file every ROS 2 command on this page names |
+
+The copy changes spelling, not values: an inline comment is moved onto its own line, so
+`OM_BATTERY_EMPTY_VOLTAGE=40 #2.5*16` arrives as `40` with `#2.5*16` kept as a comment line above it
+(seven battery and charger voltages are written that way); surrounding double quotes are dropped;
+booleans are spelled lower case. Both files are **host files owned outside this tree, read and never
+edited**, so they are not versioned here — check the copy exists before a run:
+
+```bash
+# host shell; $WS is the docker-daemon view of the workspace (TEAM.md §1.1)
+export WS=/home/andy/Projects/dsh/dsh-workspace/striga
+test -f "$WS/striga-container/striga-ros2.env" && echo corrected-env-present
+# exit 0 and one line. A missing copy is a precondition failure, not a tree defect: stop and say so.
+```
+
+**The copy is derived, and it stays derived — that is a duty, not a footnote.** Nothing in this
+repository produces it: making it is a manual act on the host, done *from* the owner's file. So when a
+value changes for the deployed machine, the corrected copy has to be re-made from the owner's file
+before it is trustworthy again — a drifted copy is the last way for a derived file to become the
+authority on what a value is, with nobody having decided that. Two rules follow: **if a claim depends on
+what a value *is*, the owner's file is what you read**, and if a copy and its owner's file disagree on a
+value, that is a defect to report, not a choice of which to believe.
+
+**Why the owner's file cannot be used on this branch:** the launch converts the environment's text
+into the type each node declared — `om_env.floating`, `om_env.integer`, through `om_env.required` —
+**while the launch description is being built, before a single process starts.** A value with a
+comment glued into it is not a number, so it is refused by name rather than handed to a node. The
+refusal line is the marker of this failure — **truncated here, marked as truncated**:
+
+```
+om_env.UnparsableValue: parameter battery_empty_voltage = '40 #2.5*16' does not parse as DOUBLE. …
+```
+
+The instrument keeps writing **on that same line** (it goes on to say why it stops there and ends `Fix
+the value, not the launch.`). Quote the whole line from your own run when you report one.
+
+**Quoting is a separate hazard, and it splits in two — keep both halves.** The owner's file wraps several
+values in double quotes. **Most** of those names are read through `om_env.optional` /
+`om_env.defaulted`, where nothing refuses and the quotes arrive as part of the value:
+`external_mqtt_port` reaches the node as `"11883"`, exactly as `launch/ros2/open_mower.launch.py` says by
+its own comment. **Two are not read that way:** `OM_BODY` is recorded `required` and `OM_GAMEPAD`
+`defaulted|required` in the pinned name record, and both are reached through `om_env.required(...)` in
+the include files — and `required` refuses a quoted value. **That is why the start block re-declares
+those two with `-e`: the re-declarations are what make that line safe if it is ever pointed at the
+owner's file.** What was measured here is narrower: on a tree with no built overlay neither refusal was
+reached, because the start stops earlier, at package resolution — so the quoted-value refusal is a code
+path this page names and does **not** claim to have observed. What stops the start under the owner's file
+is the commented numbers, nothing else.
+
+**Two different reds, and the difference is the finding.** A start that carries a `package '<name>'
+not found` marker got through the parameters and stopped at resolution. A start that never prints
+that marker — and starts nothing — stopped at a parameter refusal. Name which one you are looking at;
+`exit 1` looks the same from the outside and describes two different trees.
+
+**The distinction, kept honest:** the owner's file is not wrong and nothing here asks for it to
+change. It is what the deployed machine loads, in that spelling, and the ROS 1 line reads it
+without complaint — the same seven commented values sit in the copy the OS image stages
+(`striga-os_rpi-gen`, `stage-striga/40-striga/files/home_ros/striga.env`), which is the deployed
+machine's own answer, not an accident of this host. The corrected copy exists because *this* branch's
+launch tree types what it reads. Re-shaping the file on a machine is the owner's decision about data on
+that machine; it is not something this branch can make and no command on this page does.
+
 ## The product-form start — red on this branch, and that is the point
 
 **Start the product through the package, never by file path.** `ros2 launch open_mower
@@ -29,17 +101,21 @@ this repository is a known twice-seen failure mode.
 # pinned dev image, passed as an argument — never hard-coded into the command.
 export WS=/home/andy/Projects/dsh/dsh-workspace/striga
 docker run --rm --platform linux/amd64 \
-    --env-file "$WS/striga-container/striga.env" \
+    --env-file "$WS/striga-container/striga-ros2.env" \
     -e OM_BODY=STRIGA -e OM_GAMEPAD=xbox_bt \
     -e OM_HW_SIMULATION=True -e OM_ENABLE_RECORDING=False \
     -e ROS_DOMAIN_ID=45 -e PARAMS_PATH=/data/mower_params \
+    -e OM_EXT_COMMS_PARAMS=comms_params-ros2.yaml -e OM_EXT_LOCALIZATION=localization-ros2.yaml \
     -e RECORDINGS_PATH=/tmp/recordings -e ROS_HOME=/tmp/ros \
     -v "$WS/wt-<id>":/ws \
-    -v "$WS/striga-container/mower_params:/data/mower_params:ro" \
+    -v "$WS/striga-container/mower_params-ros2:/data/mower_params:ro" \
     <image-ref> \
     bash -lc 'cd /ws && source install/setup.bash && ros2 launch open_mower open_mower.launch.py'
-# exit 1 on this branch — both variants. The marker is the line that carries the verdict:
+# exit 1 on this branch — both variants, once the parameters parse. The marker is the line that
+# carries the verdict, and it names a PACKAGE, not a parameter:
 # [ERROR] [launch]: Caught exception in launch (see debug for traceback): "package '<name>' not found, searching: ['/ws/install', '/opt/ros/jazzy']"
+# If the marker names a parameter instead — `parameter <name> = '<value>' does not parse as …` —
+# the file being read is the owner's file, not the corrected copy.
 ```
 
 **`ros2 launch`'s exit code is never the verdict** — both variants exit **1**, and the code carries no
@@ -50,10 +126,26 @@ some processes before it aborts; the hardware variant dies at resolution with ze
 packages spawn, and which name the marker carries, changes every time a package is ported: re-run the
 command and re-quote from your own run rather than repeating anyone's marker.
 
-- **`--env-file` does not strip quotes**, so `OM_BODY` and `OM_GAMEPAD` are re-declared with `-e`
-  after it — last value wins — or a quoted value arrives as a path component that does not exist.
-- **The owner's env file is read, never edited; `mower_params/` is mounted `:ro`**; `ROS_HOME` and
-  `RECORDINGS_PATH` stay inside the container (TEAM.md §4.5).
+- **The env copy and the parameter copies move together.** `PARAMS_PATH` is joined with
+  `OM_EXT_COMMS_PARAMS` / `OM_EXT_LOCALIZATION` and the result is handed to nodes as a
+  `--params-file`; the converted copies carry `-ros2` in their file names while the corrected copy's
+  *values* still name the originals, so a mount of one without the matching `-e` names asks each node
+  for a file that is not there. **The converted set is partial by design: it wraps the `OM_EXT_*` files
+  and covers neither `hoverboard.yaml` nor the gamepad files** — a variant that reads one of those needs
+  its own answer, and saying so is better than a mount that quietly omits it.
+- **The freshness gate reads the originals, not the copies** — see the `deployed_params_check.py`
+  block below. Do not "unify" the two mounts.
+- **`--env-file` does not strip quotes.** The corrected copy carries none, so the
+  `-e OM_BODY` / `-e OM_GAMEPAD` re-declarations on that line are a **guard, not the fix**: they stop
+  that line failing a *second* time if the file is ever swapped for the owner's file, whose values for
+  those two names are quoted and whose names are the two the pinned name record marks
+  `required` / `defaulted|required`, read through `om_env.required(...)` in
+  `include/_comms_sim.launch.py` and `include/_teleop.launch.py`. **They do not make the owner's file
+  usable** — the commented numbers stop it first — and the quoted-value refusal was **not observed
+  here**: on a tree with no built overlay the start stops earlier, at package resolution, so those
+  includes are never reached.
+- **The owner's env files — original and copy — are read, never edited; the parameter directories are
+  mounted `:ro`**; `ROS_HOME` and `RECORDINGS_PATH` stay inside the container (TEAM.md §4.5).
 - **`cd /ws` is not decoration.** The image's shell starts at `/`; `source install/setup.bash` from
   `/` fails, and a start that cannot resolve `open_mower` looks exactly like the red above while
   naming a different package.
@@ -117,6 +209,15 @@ python3 -B src/open_mower/launch/tools/deployed_params_check.py --deployed /data
 # tree should read the deployed directory at all. The ro-mount of the deployed directory is a
 # requirement of the runner invocation and is owned by the root runner block — see
 # [../../../AGENTS.md](../../../AGENTS.md).
+# **`--deployed` points at the ORIGINAL parameter directory (`mower_params/`), never at the converted
+# copies.** A wrap records the sha256 of the file it wraps *by name*; the copies are named
+# `*-ros2.yaml`, so the same command against `mower_params-ros2/` exits **1**. Its summary line ends
+# `… source-absent <n>, headerless 0.` and each failure line reads
+# `the wrap says its source is <path> (recorded <sha>…), but that file is not there. The claimed source
+# is gone …` — **fragments, not whole lines; the gate keeps writing on both.** Either way it is a false
+# failure over a gate that is fine.
+# The start block mounts the copies because its consumers are ROS 2 parameter readers; this gate
+# compares a claim about the originals. Two different questions, two different mounts.
 ```
 
 ## The graph instruments — they live in the harness, not in this repository
@@ -130,28 +231,51 @@ scaffolding, and test scaffolding does not ship in the product tree.
 
 ```bash
 cd /ws
+# The env file is mounted read-only AND under its own name. The header of every generated list prints
+# the basename it read, so mounting the corrected copy at /data/striga.env makes the artifact name a
+# file nobody read — the header is evidence, and it has to be true.
 python3 -B /team/tools/launch/expected_nodes.py --evaluate \
     src/open_mower/launch/ros2 open_mower.launch.py --variant simulation \
-    --env-file /data/striga.env
+    --env-file /data/striga-ros2.env
 # exit 0. proving line, printed on stderr — the count is the instrument's, not the page's:
 # # distinct node names: <N> ; rows: <N> ; duplicated names: none
 # Read <N> from the run. It moves with the tree and with the environment; the page that pins it
 # goes false the next time a guard or a port lands.
 
 python3 -B /team/tools/launch/expected_nodes.py --evaluate \
-    src/open_mower/launch/ros2 open_mower.launch.py --variant hardware
-# exit 2 — the bare hardware variant is REFUSED, not silently short:
-# MISSING INCLUDE: 1 — the evaluated graph is missing a whole branch, so this list must not be used as a gate input.
-#    variant hardware: _comms.launch.py includes '_False.launch.py', which does not exist (rendered: /ws/src/open_mower/launch/ros2/include/_False.launch.py)
-# The generator's synthetic stand-in for the hard-required `OM_DRIVE_ESC_TYPE` renders a file name
-# no include answers; a computed include whose file is missing is a named refusal, never a silent
-# skip. Pass the deployment's environment with `--env-file` (mounted read-only) and the variant
-# evaluates green.
+    src/open_mower/launch/ros2 open_mower.launch.py --variant hardware \
+    --env-file /data/striga-ros2.env
+# exit 0 — the hardware variant needs a real environment just as much as the simulation one, not the
+# generator's defaults: `include/_comms.launch.py` computes an include file name from
+# OM_DRIVE_ESC_TYPE, and the map service's datum trio is read as numbers. Same proving line; the count
+# is the variant's.
 ```
 
-**`--env-file` is not optional for a deployment-shaped list.** The lists are the graph the *mower*
-starts; generated against the generator's synthetic defaults they describe a graph the deployment
-does not start. Precedence, lowest to highest: the generator's synthetic defaults < the inherited
+**Pointed at the owner's file, this command produces no list at all** — the launch refuses
+`battery_empty_voltage = '40 #2.5*16'` (the same refusal line quoted above, same truncation) while its
+description is being built, the generator dies with that traceback and exits **1**, and zero rows are
+printed. A generator run that prints no rows is not a short list; it is a list that was never made. Do
+not redirect its stdout over a pinned list in that state.
+
+**The no-`--env-file` route is not a smaller version of the same question — it is a broken one.** Run
+the generator with no env file **in a container that carries no deployment names of its own** and it
+dies inside the launch build on the generator's *own* stand-in for
+a hard-required name: the stand-in behind `OM_DATUM_LAT` is a boolean spelling, and
+`om_env.floating` refuses it —
+`om_env.UnparsableValue: parameter datum_lat = 'False' does not parse as DOUBLE …`,
+again **truncated, the instrument continues on that line**, exit **1** by traceback, not through the
+generator's `MISSING INCLUDE` refusal path, and no rows. The
+`MISSING INCLUDE` behaviour is real for a computed include whose file is absent, but a run with no env
+file no longer reaches it. If you want an answer about a variant, pass the corrected copy.
+**Reproduce the condition, not just the flag:** start the container with `--env-file` and leave the
+generator's own flag off, and the same command exits **0** — the container's inherited environment fills
+the tier below `--env-file` (see the precedence list below), so the run answers a different question.
+
+**`--env-file` is not optional if the list is meant to describe the mower.** The lists are the graph the
+*mower* starts; generated against the generator's synthetic defaults they describe a graph no machine
+starts. The file that gives a list the mower's shape is the corrected copy — the owner's file holds the
+same values but this branch refuses to read it.
+Precedence, lowest to highest: the generator's synthetic defaults < the inherited
 process environment < `--env-file` < the variant switch < `--env`. The header of every generated list
 prints where each name's value came from — read it before trusting the list.
 
