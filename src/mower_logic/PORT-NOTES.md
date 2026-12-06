@@ -149,8 +149,16 @@ store before opening it.
 `writeCheckpoint()` and `readCheckpoint()` with no test double between them, compares all five
 fields, writes a second checkpoint to the same store and checks the read returns the **last** one.
 `--corrupt` changes one expected field on purpose and the run must report DIFFERENT and exit 1 — it
-does, so the pass is not vacuous. Transcript:
-`m6-roundtrip-0d857ec-2026-12-05.log` in the same directory; it also carries the on-disk shape
+does, so the pass is not vacuous. A third instrument sits beside them: the same harness, built
+against the header pinned at `0d857ec` with the include order proved from the generated
+`compile_commands.json`, **fails the second write** (`Bag directory already exists (checkpoint)`,
+harness exit 2) — `m6-defect-control-0d857ec-dev-278e-recreated-2026-12-06.log` in the same
+directory, which is what makes the pass mean something. Transcript of the pass:
+`m6-roundtrip-5df0f42-2026-12-05.log` in the same directory — that transcript was **re-stamped on
+the host from `0d857ec` to `5df0f42` on 2026-12-06** (its mtime predates the fix commit by fifteen
+seconds, but the pass it reports cannot come from `0d857ec`: the defect-control run just named is
+that tree's answer; see `m6-roundtrip-stamp-correction-2026-12-06.md`, same directory). It also
+carries the on-disk shape
 (`metadata.yaml` with `storage_identifier: mcap`, chunk `checkpoint_0.mcap`) and `ros2 bag info`
 against both the real store name and the name this page used to claim. What it does **not** prove is
 a round-trip across a real interrupted mowing session — see §5.
