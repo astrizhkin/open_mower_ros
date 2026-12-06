@@ -205,10 +205,10 @@ def _typed(param, value, kind, convert, audit_kind):
     if converted is None:
         AUDIT.append((param, "not-a-" + audit_kind, value))
         raise UnparsableValue(
-            "parameter %s = %r is not a %s. This launch converts the environment's text into the "
-            "type the node declared, and stops here rather than handing text to a typed parameter "
-            "and letting the node refuse far from the name that caused it. Fix the value, not the "
-            "launch." % (param, value, kind))
+            "parameter %s = %r does not parse as %s. This launch converts the environment's text "
+            "into the type the node declared, and stops here rather than handing text to a typed "
+            "parameter and letting the node refuse far from the name that caused it. Fix the value, "
+            "not the launch." % (param, value, kind))
     AUDIT.append((param, audit_kind, converted))
     return converted
 
