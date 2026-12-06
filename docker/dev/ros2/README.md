@@ -6,20 +6,48 @@ devops scope. Do not "improve" this file into that path or the reverse.
 
 ## Which machine the examples below describe
 
-**The build and run examples in this file are `--platform linux/arm64`, and they describe the Pi, not
-the team's working host.** The host most of this project is developed on is native **amd64**, and the
-image every agent page pins (`sha256:14ec69b28c4e…`) is the **amd64** build of this recipe. The
-floating tag `striga-ros2-dev:jazzy` has resolved to the **arm64** build on that host, so pass
-`--platform` on every single invocation and say which architecture your result describes. arm64 is
-verified by a dispatched Gitea Action run by devops, or on the Pi itself — **never by an emulated
+**The examples in this file that carry `--platform linux/arm64` describe the Pi, not the team's working
+host.** The host most of this project is developed on is native **amd64**, and the image every agent page
+pins is the **amd64** build of this recipe — **read its id from
+`team/epic/epic-1-ros2/artifacts/image-pins.md`; do not copy an id out of a page.** This section used to
+name the pinned id here, and that id is now **gone from this host**: `docker image inspect
+sha256:14ec69b28c4e…` exits **1** with `Error response from daemon: No such image` (measured 2026-12-06,
+`team/epic/epic-1-ros2/artifacts/task-290/raw/13-stale-pin-id-missing.txt`). An id quoted in prose rots
+faster than the recipe it describes; the pins page is where the pairing is kept.
+
+**How to refer to an image so you get the one you mean:** pass the image as an **argument holding an id
+read from the pins page**, and pass `--platform` anyway. To check what a *name* currently answers with:
+
+```bash
+docker image inspect --format '{{.Id}} arch={{.Architecture}} tags={{.RepoTags}}' striga-ros2-dev:jazzy
+# exit 0, measured 2026-12-06 on the amd64 host. The proving line names the architecture the NAME
+# currently resolves to — here, the wrong one for this host:
+# sha256:0ed07b4c83e5… arch=arm64 tags=[striga-ros2-dev:jazzy]
+```
+
+Two traps, both measured on this host in that same run:
+
+- **the floating tag is the other architecture here.** `striga-ros2-dev:jazzy` resolves to an **arm64**
+  image; the amd64 build of this recipe sits under the sibling tag `striga-ros2-dev:jazzy-amd64`. A tag is
+  a convenience that **moves** — the pins page records it being moved onto a new id on 2026-12-06 — so
+  **the id is the pin** and `--platform` is stated regardless.
+- **a name-filtered listing hides the image you are asking about.** The id that tag moved off
+  (`9d7b0eeb20d8…`) is still present on the host, **untagged**, and
+  `docker images --filter reference=striga-ros2-dev*` prints two rows without it:
+  `striga-ros2-dev:jazzy 0ed07b4c83e5` and `striga-ros2-dev:jazzy-amd64 a41bcaf095f5`.
+  `docker image inspect <id>` returns the untagged one. **A name is not an address.**
+
+So: pass `--platform` on every single invocation and say which architecture your result describes. arm64
+is verified by a dispatched Gitea Action run by devops, or on the Pi itself — **never by an emulated
 build on the amd64 host**, which is a different measurement wearing the same clothes.
 
-Two consequences for the run section further down: `run.sh` as written starts
-`--platform linux/arm64` and bind-mounts the shared checkout read-write, so on the guarded host it is
-not runnable as-is (board `task-205` carries the fix); and `docker exec` into a container you did not
-start through the guard is denied there — the agent pages drive this image with `docker run --rm` plus
-a bind mount instead. The agent page for this directory, [AGENTS.md](AGENTS.md), describes what the
-current host actually runs.
+Two consequences, each detailed where it belongs. `run.sh` as written starts
+`--platform linux/arm64`, bind-mounts the **shared** checkout read-write, and ends in a `docker exec`, so
+on the guarded host it is not runnable as-is (board `task-205` carries the script fix). And the
+`docker exec` channel is not something to build a workflow on here — both of its failure shapes are
+measured in the run section below, not repeated here. The agent pages drive this image with
+`docker run --rm` plus a bind mount, which has no such channel to fail through. The agent page for this
+directory, [AGENTS.md](AGENTS.md), describes what the current host actually runs.
 
 ## The distro is a build argument — and the current default is Jazzy
 
@@ -68,7 +96,16 @@ repo-root context would upload all of that for nothing.
 image build uses it: BuildKit wants to start a `buildx_buildkit_default`
 container, and the container guard refuses anything it did not create.
 
+**The build command for this host is owned by [AGENTS.md](AGENTS.md)** — amd64, `DOCKER_BUILDKIT=0`, with
+its exit code and proving line — and a rebuild is the coordinator's batched decision, not a step a task
+takes for itself. The pair below is the **Pi's arm64 build**, kept because the distro decision above was
+made there:
+
 ```bash
+# THE PI. Do not run these on the amd64 host: an emulated arm64 build is banned for day-to-day work
+# (TEAM.md §4.5), and `-t striga-ros2-dev:jazzy` writes the tag that an amd64 session then resolves to an
+# arm64 image — see "Which machine the examples below describe". If this pair is run anywhere, it is run
+# on the Pi and its output is arm64 evidence only.
 DOCKER_BUILDKIT=0 docker build --platform linux/arm64 \
   --build-arg ROS2_DISTRO=jazzy \
   -t striga-ros2-dev:jazzy docker/dev/ros2
@@ -83,35 +120,88 @@ What you get on top of `ros:<distro>-ros-base`: `colcon` +
 `rmw-cyclonedds-cpp`, `git`, and an updated `rosdep` index. Nothing is built into
 the image and nothing from the checkout is copied in.
 
-## Run — same conventions as the ROS 1 dev container
+## Run — the container form belongs to [`../../AGENTS.md`](../../AGENTS.md)
 
-The checkout is bind-mounted at `/opt/open_mower_ros`, exactly like `omdev`, so the
-ROS 1 and ROS 2 containers share one tree instead of duplicating it. Started with
-`--entrypoint sleep` and driven with `docker exec`, for the same reason: a fresh
-checkout has no build output to source.
+**That page owns the form — bind source, `--platform`, entrypoint, cleanup — and this page does not
+restate it.** What is owned here is the two discovery settings below, and the reason this container used
+to look different from every other container on the branch.
+
+The old shape was `-d --entrypoint sleep … infinity` plus a `docker exec` for every later command,
+because a fresh checkout has no install space to source and you were meant to build inside the long-lived
+container and come back to it. On this host each part of that shape fails in a different way, which is why
+it is gone rather than softened:
+
+- **The exec channel is not something to depend on here.** Measured 2026-12-06: the first
+  `docker exec` against a long-lived container this session had just started through the guard exits **1**
+  (`read unix @->/run/guard/guard.sock: read: connection reset by peer`) and the retry answered; a
+  container this session did not start through the guard is refused by name. The short-lived form below
+  has no such step to fail at.
+- **`docker rm -f` is not a cleanup, and `omdev2` is not a name.** The old block opened with
+  `docker rm -f omdev2`, which removes whichever container *another session* started under that shared
+  name, and a container started without `--rm` leaves its anonymous volumes behind when it is cleared by
+  hand (`TEAM.md` §4.5). Use `--rm` and a task-scoped container name — the cleanup pair is owned by
+  `docker/AGENTS.md`.
+- **`-v $WS/src/open_mower_ros:/opt/open_mower_ros` mounted the shared checkout read-write into a root
+  container.** That is exactly how root-owned build output lands in a tree another agent is building in
+  (`TEAM.md` §7.4). Mount the tree **you** are working in — your own worktree — and mount it `:ro` when
+  the command writes nothing.
 
 ```bash
-export WS=/home/andy/Projects/dsh/dsh-workspace/striga
-docker rm -f omdev2 2>/dev/null
-docker run -d --name omdev2 --platform linux/arm64 --entrypoint sleep \
-  -e ROS_DOMAIN_ID=42 \
-  -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
-  -v $WS/src/open_mower_ros:/opt/open_mower_ros \
-  striga-ros2-dev:jazzy infinity
+export WS=/home/andy/Projects/dsh/dsh-workspace/striga   # the docker-daemon view, TEAM.md §1.1
+export DEV_IMAGE="<the current dev pin id, read from team/epic/epic-1-ros2/artifacts/image-pins.md>"
+# the image is an ARGUMENT: no command line on this page freezes a build into itself. Forgetting the
+# argument fails rather than guessing — an empty image reference exits **125** with
+# `docker: invalid reference format` (measured 2026-12-06, `…/task-290/raw/20-empty-image-ref.txt`);
+# a wrong id from the same argument would not, which is why the id is read, not remembered.
 
-docker exec omdev2 bash -c "source /opt/ros/jazzy/setup.bash && ros2 doctor --report"
+# read-only probe — the command writes nothing, so the mount says so
+docker run --rm --name omdev2-<task>-probe --platform linux/amd64 \
+  -e ROS_DOMAIN_ID=42 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
+  -v "$WS/wt-<id>":/ws:ro \
+  "$DEV_IMAGE" bash -lc 'cd /ws && uname -m && \
+    echo "ROS_DOMAIN_ID=$ROS_DOMAIN_ID ROS_AUTOMATIC_DISCOVERY_RANGE=$ROS_AUTOMATIC_DISCOVERY_RANGE" && \
+    ros2 doctor --report'
+# exit 0 — run 2026-12-06 on this host against the amd64 pin, container omarch-290-probe.
+# Proving lines, copied from
+# team/epic/epic-1-ros2/artifacts/task-290/raw/06-probe-uname-domain-doctor.txt:
+# x86_64                                                     ← the architecture that answered
+# ROS_DOMAIN_ID=42 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+# processor        : x86_64                                 ← doctor's own PLATFORM INFORMATION
+# distribution name      : jazzy
 ```
 
-or just `docker/dev/ros2/run.sh`, which sets the same two variables and prints them
-so a transcript shows which graph produced a number.
+```bash
+# the writing form: ONE invocation, because there is no exec channel to come back through — the build and
+# the thing that needs its install space share a shell. Output lands in the tree you mounted: your own
+# worktree, where root-owned build output is yours and nobody else's.
+docker run --rm --name omdev2-<task>-build --platform linux/amd64 \
+  -e ROS_DOMAIN_ID=42 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
+  -v "$WS/wt-<id>":/ws \
+  "$DEV_IMAGE" bash -lc 'cd /ws && <the build> && source install/setup.bash && <what needs it>'
+```
 
-Never use a bare `docker exec omdev2 <cmd>` for ROS work — no `ROS_*`, no `PATH`,
-no `RMW_IMPLEMENTATION`. Source `/opt/ros/<distro>/setup.bash` first, then the
-workspace's `install/setup.bash` if one exists.
+**The second block is a shape, not a command this page has run** — builds and their gates belong to the
+repository-root page, [../../../AGENTS.md](../../../AGENTS.md); the probe above is what this page actually
+executed. `/ws` is where every command on this branch expects to stand; the old block used the ROS 1
+container's `/opt/open_mower_ros`, and a page that mounts one path while its commands assume another is
+how a `127` gets read as a code failure.
+
+**Environment, so nobody re-adds a `source` line that is already done for them:** the image's entrypoint
+is `source "/opt/ros/$ROS_DISTRO/setup.bash" --` then `exec "$@"` (measured by reading `/ros_entrypoint.sh`
+in the pinned image, `…/task-290/raw/14-image-entrypoint.txt`), so a short-lived run starts with the distro
+environment in place and needs only `install/setup.bash` on top, in the same invocation. Override the
+entrypoint and every later step has to source the environment itself — that rule and its exit-code shapes
+are owned by `docker/AGENTS.md`.
+
+`run.sh` still exists for one reason that survives all of this: it **sets and prints** the two discovery
+settings, and dropping them is silent. **It is not runnable on this host as it stands** — its
+`docker rm -f omdev2`, `--platform linux/arm64`, shared-checkout mount and final `docker exec` lines are
+the four failures above, and board `task-205` carries the fix. Until that lands, copy the `-e` settings,
+not the script.
 
 ## Discovery: domain, range, and what actually collides
 
-Two settings, both set by `run.sh`:
+Two settings, set by the `docker run` blocks above and printed by `run.sh`:
 
 | setting | value here | why |
 |---|---|---|
@@ -150,12 +240,18 @@ in. **`build/` is the same name and the two are not the same thing** — running
 colcon at the top of the ROS 1 tree will scribble over the catkin build tree and
 produce a failure that looks like a code problem.
 
-Build ROS 2 packages in their own workspace, or point colcon's outputs elsewhere:
+Build ROS 2 packages in their own workspace, or point colcon's outputs elsewhere — and note the shape: the
+checkout is mounted **read-only** and the outputs are written **inside the container**, so nothing lands
+in any tree:
 
 ```bash
-docker exec omdev2 bash -c "source /opt/ros/jazzy/setup.bash && \
-  mkdir -p /opt/ros2_ws && cd /opt/ros2_ws && \
-  colcon build --paths /opt/open_mower_ros/src/lib/<pkg>"
+# SHAPE, not a command this page has run: this is a build, so it is the coordinator's lock and the root
+# page's verified build line, not something to paste from here (TEAM.md §6.2,
+# ../../../AGENTS.md). What this block demonstrates is the mount discipline, which is this page's.
+docker run --rm --name omdev2-<task>-stage --platform linux/amd64 \
+  -v "$WS/wt-<id>":/ws:ro \
+  "$DEV_IMAGE" bash -lc 'mkdir -p /tmp/ros2_ws && cd /tmp/ros2_ws && \
+    colcon build --paths /ws/src/lib/<pkg>'
 ```
 
 A ROS 1 tree and a ROS 2 tree are not one build. The milestone ports package by
@@ -208,9 +304,13 @@ package.
 Workaround in use by the evidence scripts, and it is a workaround, not a fix:
 
 ```bash
-source /opt/ros/<distro>/setup.bash
+source /opt/ros/<distro>/setup.bash                              # the entrypoint already did this one
 source /opt/ros2_ws/install/<pkg>/share/<pkg>/local_setup.bash   # ament's own prefix setup
 ```
+
+The second path is **that overlay's install directory, wherever the invocation wrote it** — `/opt/ros2_ws`
+is the path the older evidence runs chose, not a location the image provides. In the short-lived form the
+build and the sourcing share one shell, so the path is the one that invocation made.
 
 Options, **not chosen** — this is a plan decision and it will hit every package in
 the milestone:
@@ -248,12 +348,38 @@ native arm64**, and only then the throughput comparison above.
 
 ## Probes this container is expected to pass
 
+Every line is its own short-lived container — same form as the run section, image by id as an argument.
+
 ```bash
-docker exec omdev2 bash -c "source /opt/ros/<distro>/setup.bash && ros2 doctor --report"   # 0 errors
-docker exec omdev2 bash -c "source /opt/ros/<distro>/setup.bash && \
-  mkdir -p /tmp/empty_ws/src && cd /tmp/empty_ws && colcon build"                          # exit 0
-docker exec omdev2 uname -m                                                                # aarch64
+docker run --rm --name omdev2-<task>-doctor --platform linux/amd64 "$DEV_IMAGE" bash -lc 'ros2 doctor'
+# exit 0 — run 2026-12-06 on this host against the amd64 pin (container omarch-290-doctor). proving line:
+# All 5 checks passed
+# Note the FORM: `ros2 doctor --report` — the command this page used to print — prints a REPORT and no
+# verdict line at all; the verdict comes from `ros2 doctor` without `--report`. That run's report ends at
+# `TOPIC LIST / topic : none`, which is a correct answer in an empty graph, not a pass.
+# Same run: 28 `has been updated to a new version` UserWarnings and nothing else — a count that moves with
+# the apt index, so never read the warning COUNT as the verdict, and never read a truncated tail as the
+# whole set (the first draft of this line said 3, because it was written from the last six lines).
+
+docker run --rm --name omdev2-<task>-rmw --platform linux/amd64 \
+  -e RMW_IMPLEMENTATION=rmw_cyclonedds_cpp "$DEV_IMAGE" bash -lc 'ros2 doctor --report'
+# exit 0 (container omarch-290-rmwimpl). proving line — this is what "the rmw this Dockerfile installs is
+# real and selectable" means, and it is the only form that proves it: `ros2 pkg executables
+# rmw_cyclonedds_cpp` prints nothing, because the package ships no executable to run.
+# middleware name    : rmw_cyclonedds_cpp
+# Unset, the same report says `middleware name    : rmw_fastrtps_cpp` — the base default. The image's own
+# Config.Env selects no rmw (measured by `docker image inspect`); only the entrypoint's `source` runs.
+
+docker run --rm --name omdev2-<task>-arch --platform linux/amd64 "$DEV_IMAGE" uname -m
+# exit 0. proving line on this host: x86_64
+# `aarch64` is the answer from arm64 hardware, or from an emulated container — a probe that EXPECTS
+# aarch64 on an amd64 host is testing the emulator and reporting it as the image.
 ```
+
+Transcripts: `team/epic/epic-1-ros2/artifacts/task-290/raw/` (`06-…`, `07-…`, `11-…`).
+**Not run by this page's rewrite:** the empty-workspace `colcon build` probe this section used to print.
+It is a build, so it belongs to the coordinator's lock and to the root page's build rules
+(`TEAM.md` §6.2, [../../../AGENTS.md](../../../AGENTS.md)) rather than to a paste-able probe here.
 
 ### One known failure that is the emulator, not the image
 
@@ -274,3 +400,8 @@ passed`; Lyrical's counts it as a failed check. **Closed on native arm64
 passed` there.** So the Lyrical failure was the emulator, exactly as suspected, and
 this section stays as the record of how to tell the two apart — not as an open
 defect. Do not "fix" it by disabling the check.
+
+**The other side of that record, measured natively:** on this amd64 host, in the amd64 build of this
+recipe, `ros2 doctor` exits **0** with `All 5 checks passed` and **no network-check warning in the whole
+log** (`…/task-290/raw/07-ros2-doctor-verdict.txt`, 2026-12-06). So the failed `network` check needs the
+emulator on both counts — the image and the distro are not the variable.

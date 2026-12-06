@@ -1,6 +1,8 @@
 # docker/dev/ros2/ — agent guide
 
-The ROS 2 dev image: its recipe (`Dockerfile`), and the long-lived dev container started by `run.sh`.
+The ROS 2 dev image: its recipe (`Dockerfile`), and the dev-container shape. `run.sh` starts a long-lived
+container that this host will not drive — the runnable shape and why the old one fails are in
+[README.md](README.md), "Run — the container form belongs to `docker/AGENTS.md`".
 What the image is for and why the distro is a build argument: [README.md](README.md).
 
 **Every command on this page is amd64 unless it says otherwise.** Day-to-day work on this host is
@@ -120,17 +122,31 @@ against g++ 13 (it uses `std::ifstream` without including `<fstream>`); the wrap
 `EXCLUDE_FROM_ALL`, so that target is configured and never compiled. Nothing inside `src/lib/Slic3r` is edited
 from this repository, and the fork's catkin wrapper is not used — this branch has one build system.
 
-## The dev container — named, and **not verified on this host**
+## The dev container — `run.sh`, named, and **not runnable on this host**
 
 ```bash
-bash docker/dev/ros2/run.sh jazzy         # starts omdev2 and prints the two discovery settings
+bash docker/dev/ros2/run.sh jazzy         # NOT runnable as it stands — the shape to run is in README.md
 ```
 
-**No exit code and no proving line, because running it as it stands breaks three rules on this host**
-(board `task-205` carries the fix): it starts `--platform linux/arm64`; it bind-mounts the **shared**
-checkout read-write into a container running as root, which leaves root-owned artefacts in a tree
-someone else is building in; and its last line is a `docker exec`, which the guard denies for a
-container you did not start through it. **Do not run it expecting the green the README describes.**
+**No exit code and no proving line, because running it as it stands breaks rules on this host** (board
+`task-205` carries the fix). Four of its lines are the reason: a `docker rm -f omdev2` that clears a
+container by a **shared** name another session may own; `--platform linux/arm64` on an amd64 host; a
+bind-mount of the **shared** checkout read-write into a container running as root, which leaves root-owned
+artefacts in a tree someone else is building in; and a final `docker exec`.
+
+**The exec half, measured 2026-12-06, because whoever fixes the script needs the wording right:** a
+container this session did **not** start through the guard is refused by name —
+`docker-guard: container omdebug was not created through this guard`, exit **1** — while for a long-lived
+container this session **had** started through the guard, the first `docker exec` exited **1** with
+`read unix @->/run/guard/guard.sock: read: connection reset by peer` and the retry on the same container
+answered `x86_64` (`team/epic/epic-1-ros2/artifacts/task-290/raw/02-…`, `03-…`, `05-exec-attempt-1.txt`,
+`05-exec-attempt-2.txt`). So "the guard denies `docker exec`" is exact for someone else's container and
+only intermittently true for your own. Either way, a script whose last step is an exec ends on a step that
+can fail for a reason outside the script; the shape with no such step is in
+[README.md](README.md), and that shape — `docker run --rm --platform linux/amd64`, own worktree mounted,
+image by id as an argument — is what this session's probes were run with (`…/task-290/raw/06-…`, `07-…`,
+`11-…`, all exit 0). **The README no longer prints the long-lived shape at all**, so do not go looking for
+a green to compare against; run the probe block and take your own exit code.
 What the script is *for* is still true and still worth copying: it sets `ROS_DOMAIN_ID` and
 `ROS_AUTOMATIC_DISCOVERY_RANGE` and **prints them**, because a graph that shares a DDS domain with
 someone else's looks exactly like one that does not.
@@ -206,7 +222,7 @@ by the recipe's content hash; a commit id pairs them only when the transcript sa
 commit.** Every pin field, the superseded pin (`9d7b0eeb20d8…`, kept and untagged), the developer's
 hand-derived image, and every block this page has retired live in
 `team/epic/epic-1-ros2/artifacts/image-pins.md`. **What this page still does not verify:** `run.sh` (see the
-dev-container section — it breaks three rules as it stands); and the image build, the cold build and the
+dev-container section — the four lines named there are why it cannot run here); and the image build, the cold build and the
 recipe check above have **no witness other than their author's transcripts** — the recipe check is the one
 part a reader can re-run in minutes, and should. **Standing rule, not a note to one reviewer:** whoever quotes
 a measured block from this page re-runs the instrument in their own tree and names their own tree and image —
