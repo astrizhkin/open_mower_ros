@@ -57,12 +57,26 @@ def generate_launch_description():
     # XML tested that text with if=/unless=. `truthy(required(...))` is the tree's one way to
     # read such a name — see the table in om_env.py.
     relative = om_env.truthy(om_env.required("OM_USE_RELATIVE_POSITION"))
+    # `mower_map` is built on this branch, and the map service names the type each of these has to
+    # arrive as, in its own readers: `map_filename` and `mode` go through `readParamString`, so the
+    # environment's text IS the declared type there and no conversion is needed; the datum trio goes
+    # through `readParamNumber` (`mower_map_service.cpp`), which warns `parameter 'datum_lat' is set
+    # but is not a number` and falls back to its default — and with all three defaulted the node
+    # prints `You need to provide datum_lat and datum_long and datum_height in order to use the
+    # absolute mode` and exits 2. That is the measured production-image death, and the values behind
+    # these names in the shipped env files are clean numbers, so the only thing wrong was the type
+    # this launch handed. `floating` converts to a double, or stops the launch naming parameter,
+    # value and declared type — including for `OM_DATUM_LAT=`, which the merged typed readers refuse
+    # as an empty supplied value rather than dropping the name.
     map_params = [{"map_filename": om_env.required("OM_MAP_FILENAME"),
                    "mode": "relative" if relative else "absolute"}]
     if not relative:
-        map_params[0]["datum_lat"] = om_env.required("OM_DATUM_LAT")
-        map_params[0]["datum_long"] = om_env.required("OM_DATUM_LONG")
-        map_params[0]["datum_height"] = om_env.required("OM_DATUM_HEIGHT")
+        map_params[0]["datum_lat"] = om_env.floating(
+            "datum_lat", om_env.required("OM_DATUM_LAT"))
+        map_params[0]["datum_long"] = om_env.floating(
+            "datum_long", om_env.required("OM_DATUM_LONG"))
+        map_params[0]["datum_height"] = om_env.floating(
+            "datum_height", om_env.required("OM_DATUM_HEIGHT"))
     ld.add_action(Node(package="mower_map", executable="mower_map_service",
                        name="map_service", output="screen", parameters=map_params))
 
@@ -205,11 +219,14 @@ def generate_launch_description():
             "external_mqtt_enable": om_env.boolean(
                 "external_mqtt_enable", om_env.defaulted("OM_MQTT_ENABLE", "False")),
             "external_mqtt_hostname": om_env.optional("OM_MQTT_HOSTNAME"),
-            # Left as text on purpose, and reported rather than fixed: `xbot_monitoring` is not an
-            # ament package at this tip, so no declaration here says INTEGER, and the shipped
-            # striga.env supplies the quoted `OM_MQTT_PORT="11883"` — `--env-file` keeps the
-            # quotes, so converting it here would turn a wrong type into a start failure on a
-            # machine that boots today. The fix is the quoting, not this line.
+            # Left as text on purpose, and the reason is the node's own declaration, not its absence:
+            # `xbot_monitoring.cpp` declares `external_mqtt_port` with a `std::string` default
+            # ("1883") and reads it as a string, so text is the declared type here and converting it
+            # would introduce a type error the node does not have. What is wrong is the shipped
+            # `striga.env` value: `OM_MQTT_PORT="11883"`, and `docker run --env-file` keeps the
+            # quotes, so the node is handed `"11883"` including the quote characters. The fix is the
+            # quoting in the env file, not this line — and it belongs to the owner's file, which this
+            # task does not edit.
             "external_mqtt_port": om_env.optional("OM_MQTT_PORT"),
             "external_mqtt_username": om_env.optional("OM_MQTT_USER"),
             "external_mqtt_password": om_env.optional("OM_MQTT_PASSWORD"),

@@ -20,9 +20,13 @@ def generate_launch_description():
     params = [{"mode": "relative" if relative else "absolute",
                "map_filename": "my-apr2025-edit1.geojson"}]
     if not relative:
-        params[0]["datum_lat"] = om_env.required("OM_DATUM_LAT")
-        params[0]["datum_long"] = om_env.required("OM_DATUM_LONG")
-        params[0]["datum_height"] = om_env.required("OM_DATUM_HEIGHT")
+        # Same consumer and same declared types as the product entry: the map service reads these
+        # three through `readParamNumber`, so a text value warns and defaults, and the node then
+        # refuses to start in absolute mode. Converted with the tree's typed readers here too —
+        # leaving this entry as text would be the same defect on the second path into the node.
+        params[0]["datum_lat"] = om_env.floating("datum_lat", om_env.required("OM_DATUM_LAT"))
+        params[0]["datum_long"] = om_env.floating("datum_long", om_env.required("OM_DATUM_LONG"))
+        params[0]["datum_height"] = om_env.floating("datum_height", om_env.required("OM_DATUM_HEIGHT"))
     return LaunchDescription([
         IncludeLaunchDescription(PythonLaunchDescriptionSource(
             os.path.join(LAUNCH_DIR, "include", "_move_base.launch.py"))),
