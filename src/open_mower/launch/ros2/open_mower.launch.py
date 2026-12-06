@@ -89,9 +89,15 @@ def generate_launch_description():
         "undock_distance": om_env.floating(
             "undock_distance", om_env.required("OM_UNDOCK_DISTANCE")),
         # `optional` on a name the deployment does not set answers "", which is the spelling of
-        # "not supplied" — see `drop_unset` below, and `isUnsetSpelling` in the node.
+        # "not supplied" — see `drop_unset` below, and `isUnsetSpelling` in the node. This is the
+        # only read in the tree that opts in, and it may because this dictionary IS passed through
+        # `drop_unset`. Note what opting in costs: `optional` cannot tell an unset name from
+        # `OM_PERIMETER_SIGNAL=`, so both are answered with the NOTE that names the parameter and
+        # the node's declared default standing — which is also what the node's own
+        # `isUnsetSpelling` decides for an empty string, so the two spellings mean the same thing
+        # at both ends. A name that must have a value is `required`, and refuses.
         "perimeter_signal": om_env.integer(
-            "perimeter_signal", om_env.optional("OM_PERIMETER_SIGNAL")),
+            "perimeter_signal", om_env.optional("OM_PERIMETER_SIGNAL"), allow_unset=True),
         "tool_width": om_env.floating(
             "tool_width", om_env.required("OM_TOOL_WIDTH")),
         "enable_mower": om_env.boolean(
