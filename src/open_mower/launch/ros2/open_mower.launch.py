@@ -67,60 +67,121 @@ def generate_launch_description():
                        name="map_service", output="screen", parameters=map_params))
 
     sim = om_env.flag("OM_HW_SIMULATION")
+    # The behaviour server declares these typed — `MowerLogicConfig.h`'s own tables say INTEGER,
+    # DOUBLE, BOOLEAN or STRING for every one — and a ROS 2 parameter is typed on the way in.
+    # Each read keeps the roslaunch form it had (`required` / `defaulted` / `optional`, which is
+    # what `env_parity.py` counts) and the typed wrapper converts the text into that declared
+    # type, or stops the launch naming the parameter and the value. Handing the text through is
+    # what made every one of these arrive as a string, and an integer impossible to produce.
     logic = {
-        "automatic_mode": om_env.defaulted("OM_AUTOMATIC_MODE", "0"),
-        "docking_distance": om_env.required("OM_DOCKING_DISTANCE"),
-        "docking_approach_distance": om_env.defaulted("OM_DOCKING_APPROACH_DISTANCE", "1.5"),
-        "docking_extra_time": om_env.defaulted("OM_DOCKING_EXTRA_TIME", "0"),
-        "docking_retry_count": om_env.defaulted("OM_DOCKING_RETRY_COUNT", "4"),
-        "docking_redock": om_env.defaulted("OM_DOCKING_REDOCK", "False"),
-        "undock_distance": om_env.required("OM_UNDOCK_DISTANCE"),
-        "perimeter_signal": om_env.optional("OM_PERIMETER_SIGNAL"),
-        "tool_width": om_env.required("OM_TOOL_WIDTH"),
-        "enable_mower": om_env.required("OM_ENABLE_MOWER"),
-        "battery_empty_voltage": om_env.required("OM_BATTERY_EMPTY_VOLTAGE"),
-        "battery_full_voltage": om_env.required("OM_BATTERY_FULL_VOLTAGE"),
-        "battery_low_voltage": om_env.required("OM_BATTERY_LOW_VOLTAGE"),
-        "battery_low_soc": om_env.required("OM_BATTERY_LOW_SOC"),
-        "battery_shutdown_voltage": om_env.required("OM_BATTERY_SHUTDOWN_VOLTAGE"),
-        "battery_shutdown_soc": om_env.required("OM_BATTERY_SHUTDOWN_SOC"),
-        "charge_start_voltage": om_env.required("OM_CHARGE_START_VOLTAGE"),
-        "charge_start_soc": om_env.required("OM_CHARGE_START_SOC"),
-        "charge_max_current": om_env.required("OM_CHARGE_MAX_CURRENT"),
-        "charge_stop_voltage": om_env.required("OM_CHARGE_STOP_VOLTAGE"),
-        "charge_stop_soc": om_env.required("OM_CHARGE_STOP_SOC"),
-        "charge_stop_current": om_env.required("OM_CHARGE_STOP_CURRENT"),
-        "charger_min_voltage": om_env.required("OM_CHARGER_MIN_VOLTAGE"),
-        "charger_max_voltage": om_env.required("OM_CHARGER_MAX_VOLTAGE"),
-        "charge_min_battery_temperature": om_env.required("OM_CHARGE_MIN_BATTERY_TEMPERATURE"),
-        "charge_max_battery_temperature": om_env.required("OM_CHARGE_MAX_BATTERY_TEMPERATURE"),
-        "charge_stop_balancer_temperature": om_env.required("OM_CHARGE_STOP_BALANCER_TEMPERATURE"),
-        "outline_count": om_env.required("OM_OUTLINE_COUNT"),
-        "outline_overlap_count": om_env.defaulted("OM_OUTLINE_OVERLAP_COUNT", "0"),
-        "outline_offset": om_env.required("OM_OUTLINE_OFFSET"),
-        "mow_angle_offset": om_env.defaulted("OM_MOWING_ANGLE_OFFSET", "0"),
-        "mow_angle_offset_is_absolute": om_env.defaulted("OM_MOWING_ANGLE_OFFSET_IS_ABSOLUTE", "False"),
-        "mow_angle_increment": om_env.defaulted("OM_MOWING_ANGLE_INCREMENT", "0"),
-        "motor_hot_temperature": om_env.required("OM_MOWING_MOTOR_TEMP_HIGH"),
-        "motor_cold_temperature": om_env.required("OM_MOWING_MOTOR_TEMP_LOW"),
-        "mower_power_max": om_env.defaulted("OM_MOWER_POWER_MAX", "0.5"),
-        "gps_timeout": om_env.defaulted("OM_GPS_TIMEOUT_SEC", "10.0"),
-        "rain_mode": om_env.defaulted("OM_RAIN_MODE", "0"),
-        "rain_delay_minutes": om_env.defaulted("OM_RAIN_DELAY_MINUTES", "30"),
-        "rain_check_seconds": om_env.defaulted("OM_RAIN_CHECK_SECONDS", "20"),
-        "undock_angled_distance": om_env.defaulted("OM_UNDOCK_ANGLED_DISTANCE", "0.0"),
-        "undock_angle": om_env.defaulted("OM_UNDOCK_ANGLE", "0.0"),
-        "undock_fixed_angle": om_env.defaulted("OM_UNDOCK_FIXED_ANGLE", "True"),
-        "undock_use_curve": om_env.defaulted("OM_UNDOCK_USE_CURVE", "True"),
+        "automatic_mode": om_env.integer(
+            "automatic_mode", om_env.defaulted("OM_AUTOMATIC_MODE", "0")),
+        "docking_distance": om_env.floating(
+            "docking_distance", om_env.required("OM_DOCKING_DISTANCE")),
+        "docking_approach_distance": om_env.floating(
+            "docking_approach_distance", om_env.defaulted("OM_DOCKING_APPROACH_DISTANCE", "1.5")),
+        "docking_extra_time": om_env.floating(
+            "docking_extra_time", om_env.defaulted("OM_DOCKING_EXTRA_TIME", "0")),
+        "docking_retry_count": om_env.integer(
+            "docking_retry_count", om_env.defaulted("OM_DOCKING_RETRY_COUNT", "4")),
+        "docking_redock": om_env.boolean(
+            "docking_redock", om_env.defaulted("OM_DOCKING_REDOCK", "False")),
+        "undock_distance": om_env.floating(
+            "undock_distance", om_env.required("OM_UNDOCK_DISTANCE")),
+        # `optional` on a name the deployment does not set answers "", which is the spelling of
+        # "not supplied" — see `drop_unset` below, and `isUnsetSpelling` in the node.
+        "perimeter_signal": om_env.integer(
+            "perimeter_signal", om_env.optional("OM_PERIMETER_SIGNAL")),
+        "tool_width": om_env.floating(
+            "tool_width", om_env.required("OM_TOOL_WIDTH")),
+        "enable_mower": om_env.boolean(
+            "enable_mower", om_env.required("OM_ENABLE_MOWER")),
+        "battery_empty_voltage": om_env.floating(
+            "battery_empty_voltage", om_env.required("OM_BATTERY_EMPTY_VOLTAGE")),
+        "battery_full_voltage": om_env.floating(
+            "battery_full_voltage", om_env.required("OM_BATTERY_FULL_VOLTAGE")),
+        "battery_low_voltage": om_env.floating(
+            "battery_low_voltage", om_env.required("OM_BATTERY_LOW_VOLTAGE")),
+        "battery_low_soc": om_env.integer(
+            "battery_low_soc", om_env.required("OM_BATTERY_LOW_SOC")),
+        "battery_shutdown_voltage": om_env.floating(
+            "battery_shutdown_voltage", om_env.required("OM_BATTERY_SHUTDOWN_VOLTAGE")),
+        "battery_shutdown_soc": om_env.integer(
+            "battery_shutdown_soc", om_env.required("OM_BATTERY_SHUTDOWN_SOC")),
+        "charge_start_voltage": om_env.floating(
+            "charge_start_voltage", om_env.required("OM_CHARGE_START_VOLTAGE")),
+        "charge_start_soc": om_env.integer(
+            "charge_start_soc", om_env.required("OM_CHARGE_START_SOC")),
+        "charge_max_current": om_env.floating(
+            "charge_max_current", om_env.required("OM_CHARGE_MAX_CURRENT")),
+        "charge_stop_voltage": om_env.floating(
+            "charge_stop_voltage", om_env.required("OM_CHARGE_STOP_VOLTAGE")),
+        "charge_stop_soc": om_env.integer(
+            "charge_stop_soc", om_env.required("OM_CHARGE_STOP_SOC")),
+        "charge_stop_current": om_env.floating(
+            "charge_stop_current", om_env.required("OM_CHARGE_STOP_CURRENT")),
+        "charger_min_voltage": om_env.floating(
+            "charger_min_voltage", om_env.required("OM_CHARGER_MIN_VOLTAGE")),
+        "charger_max_voltage": om_env.floating(
+            "charger_max_voltage", om_env.required("OM_CHARGER_MAX_VOLTAGE")),
+        "charge_min_battery_temperature": om_env.floating(
+            "charge_min_battery_temperature", om_env.required("OM_CHARGE_MIN_BATTERY_TEMPERATURE")),
+        "charge_max_battery_temperature": om_env.floating(
+            "charge_max_battery_temperature", om_env.required("OM_CHARGE_MAX_BATTERY_TEMPERATURE")),
+        "charge_stop_balancer_temperature": om_env.floating(
+            "charge_stop_balancer_temperature", om_env.required("OM_CHARGE_STOP_BALANCER_TEMPERATURE")),
+        "outline_count": om_env.integer(
+            "outline_count", om_env.required("OM_OUTLINE_COUNT")),
+        "outline_overlap_count": om_env.integer(
+            "outline_overlap_count", om_env.defaulted("OM_OUTLINE_OVERLAP_COUNT", "0")),
+        "outline_offset": om_env.floating(
+            "outline_offset", om_env.required("OM_OUTLINE_OFFSET")),
+        "mow_angle_offset": om_env.floating(
+            "mow_angle_offset", om_env.defaulted("OM_MOWING_ANGLE_OFFSET", "0")),
+        "mow_angle_offset_is_absolute": om_env.boolean(
+            "mow_angle_offset_is_absolute", om_env.defaulted("OM_MOWING_ANGLE_OFFSET_IS_ABSOLUTE", "False")),
+        "mow_angle_increment": om_env.floating(
+            "mow_angle_increment", om_env.defaulted("OM_MOWING_ANGLE_INCREMENT", "0")),
+        "motor_hot_temperature": om_env.floating(
+            "motor_hot_temperature", om_env.required("OM_MOWING_MOTOR_TEMP_HIGH")),
+        "motor_cold_temperature": om_env.floating(
+            "motor_cold_temperature", om_env.required("OM_MOWING_MOTOR_TEMP_LOW")),
+        "mower_power_max": om_env.floating(
+            "mower_power_max", om_env.defaulted("OM_MOWER_POWER_MAX", "0.5")),
+        "gps_timeout": om_env.floating(
+            "gps_timeout", om_env.defaulted("OM_GPS_TIMEOUT_SEC", "10.0")),
+        "rain_mode": om_env.integer(
+            "rain_mode", om_env.defaulted("OM_RAIN_MODE", "0")),
+        "rain_delay_minutes": om_env.integer(
+            "rain_delay_minutes", om_env.defaulted("OM_RAIN_DELAY_MINUTES", "30")),
+        "rain_check_seconds": om_env.integer(
+            "rain_check_seconds", om_env.defaulted("OM_RAIN_CHECK_SECONDS", "20")),
+        "undock_angled_distance": om_env.floating(
+            "undock_angled_distance", om_env.defaulted("OM_UNDOCK_ANGLED_DISTANCE", "0.0")),
+        "undock_angle": om_env.floating(
+            "undock_angle", om_env.defaulted("OM_UNDOCK_ANGLE", "0.0")),
+        "undock_fixed_angle": om_env.boolean(
+            "undock_fixed_angle", om_env.defaulted("OM_UNDOCK_FIXED_ANGLE", "True")),
+        "undock_use_curve": om_env.boolean(
+            "undock_use_curve", om_env.defaulted("OM_UNDOCK_USE_CURVE", "True")),
+        # Declared STRING: the text *is* the declared type, so no conversion — and no refusal.
         "emergency_input_config": om_env.optional("OM_EMERGENCY_INPUT_CONFIG"),
         "uss_input_config": om_env.optional("OM_USS_INPUT_CONFIG"),
-        "ignore_charging_current": om_env.defaulted("OM_IGNORE_CHARGING_CURRENT", "False"),
+        # Supplied to this node but not declared by it: `monitoring.cpp` reads it across nodes.
+        # Kept as supplied, BOOLEAN per that reader, and reported as a finding — the launch tree
+        # is not the place to decide which node owns the name.
+        "ignore_charging_current": om_env.boolean(
+            "ignore_charging_current", om_env.defaulted("OM_IGNORE_CHARGING_CURRENT", "False")),
     }
     if sim:
         logic["ignore_gps_errors"] = True
-        logic["gps_wait_time"] = 0
+        # DOUBLE in the node's table. A bare `0` here was an INTEGER handed to a DOUBLE, which is
+        # the same defect pointing the other way: `rclcpp` refuses it on the way in.
+        logic["gps_wait_time"] = 0.0
     else:
-        logic["gps_wait_time"] = om_env.defaulted("OM_GPS_WAIT_TIME_SEC", "10.0")
+        logic["gps_wait_time"] = om_env.floating(
+            "gps_wait_time", om_env.defaulted("OM_GPS_WAIT_TIME_SEC", "10.0"))
+    logic = om_env.drop_unset(logic)
     ld.add_action(Node(package="mower_logic", executable="mower_logic", name="mower_logic",
                        output="screen", parameters=[logic]))
 
@@ -135,13 +196,20 @@ def generate_launch_description():
         package="xbot_monitoring", executable="xbot_monitoring", name="xbot_monitoring",
         output="screen", respawn=True, respawn_delay=10.0,
         parameters=[{
-            "external_mqtt_enable": om_env.defaulted("OM_MQTT_ENABLE", "False"),
+            "external_mqtt_enable": om_env.boolean(
+                "external_mqtt_enable", om_env.defaulted("OM_MQTT_ENABLE", "False")),
             "external_mqtt_hostname": om_env.optional("OM_MQTT_HOSTNAME"),
+            # Left as text on purpose, and reported rather than fixed: `xbot_monitoring` is not an
+            # ament package at this tip, so no declaration here says INTEGER, and the shipped
+            # striga.env supplies the quoted `OM_MQTT_PORT="11883"` — `--env-file` keeps the
+            # quotes, so converting it here would turn a wrong type into a start failure on a
+            # machine that boots today. The fix is the quoting, not this line.
             "external_mqtt_port": om_env.optional("OM_MQTT_PORT"),
             "external_mqtt_username": om_env.optional("OM_MQTT_USER"),
             "external_mqtt_password": om_env.optional("OM_MQTT_PASSWORD"),
             "external_mqtt_topic_prefix": om_env.optional("OM_MQTT_TOPIC_PREFIX"),
-            "publish_json": om_env.defaulted("OM_MQTT_PUBLISH_JSON", "False"),
+            "publish_json": om_env.boolean(
+                "publish_json", om_env.defaulted("OM_MQTT_PUBLISH_JSON", "False")),
             "software_version": om_env.optional("OM_SOFTWARE_VERSION"),
         }],
         remappings=[("xbot_monitoring/remote_cmd_vel", "/joy_vel")],
