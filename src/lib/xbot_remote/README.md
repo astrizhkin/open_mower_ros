@@ -52,9 +52,15 @@ and `tcpNoDelay` ([`mower_logic.cpp:1022`](../../mower_logic/src/mower_logic/mow
 teleop ([`_teleop.launch:9`](../../open_mower/launch/include/_teleop.launch#L9), whose configs set
 `topic_name: joy_vel`).
 
-**And this is where the remote-control path leaves the mux.** `twist_mux`'s inputs are `nav_vel`,
-`antislip_vel`, `uss_vel`, `logic_vel` ([`twist_mux_topics.yaml:8-28`](../../open_mower/params/twist_mux_topics.yaml#L8))
-and its output is remapped to `/cmd_vel` ([`open_mower.launch:86`](../../open_mower/launch/open_mower.launch#L86)).
+**And this is where the remote-control path leaves the mux.** `twist_mux`'s inputs are the four entries under
+`topics:` in [`twist_mux_topics.yaml`](../../open_mower/params/twist_mux_topics.yaml) — `navigation`,
+`antislip`, `uss`, `logic`, on `nav_vel`, `antislip_vel`, `uss_vel`, `logic_vel` — and its output is remapped
+to `/cmd_vel` ([`open_mower.launch:86`](../../open_mower/launch/open_mower.launch#L86)). What the mux passes
+on is a plain `geometry_msgs/msg/Twist` at every input and on that output — and that is a property of the
+file's `use_stamped` line together with `controller_server.ros__parameters.enable_stamped_cmd_vel` in
+[`nav2_controller_server.yaml`](../../open_mower/params/nav2_controller_server.yaml), which this tree does
+not set, not of the nodes at either end: the coupling is written on
+[the parameter-surface page](../../open_mower/params/README.md).
 `/joy_vel` is **not** a mux input. Instead the supervisor re-injects it downstream:
 
 ```cpp
@@ -91,8 +97,9 @@ worth stating:
   app's stick feels.
 - **The watchdog is a 10-second age check, not a mux timeout**: while a behaviour is redirecting the joystick,
   `(now - joy_vel_time) > 10` calls `stopMoving("joystick timeout")`
-  ([`:699-702`](../../mower_logic/src/mower_logic/mower_logic.cpp#L699)). Compare the mux inputs, whose timeouts are
-  0.1–0.5 s ([`twist_mux_topics.yaml:12,17,22,27`](../../open_mower/params/twist_mux_topics.yaml#L12)). **The
+  ([`:699-702`](../../mower_logic/src/mower_logic/mower_logic.cpp#L699)). Compare the mux inputs, whose
+  `timeout` keys — one on each entry under `topics:`, `topics.navigation` / `topics.antislip` / `topics.uss` /
+  `topics.logic` — are 0.1–0.5 s ([`twist_mux_topics.yaml`](../../open_mower/params/twist_mux_topics.yaml)). **The
   app-driven path therefore holds a command for up to ten seconds after the app stops sending**, which is twenty
   times longer than the most permissive mux input.
 

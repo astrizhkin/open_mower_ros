@@ -106,6 +106,54 @@ variables — **not because anything checks that they agree.**
 behaviour of a launch-time parameter — but it means the value a reader sees when they open the source is not the
 value the machine runs, and the only way to know which is which is to know which launch file started the node.
 
+## The one velocity path: its message type is set in two files, and nothing here binds them
+
+**A standing coupling, not a defect to fix here.** The graph's only drive path — `controller_server` →
+`/nav_vel` → `twist_mux` → `/cmd_vel` → `mower_comms` → `/cmd_vel_safe` → the wheel controllers — carries
+**plain `geometry_msgs/msg/Twist` end to end**. The ends of that chain are launch symbols, not guesses: the
+`controller_server` node carries the remap `("cmd_vel", "/nav_vel")` in
+`launch/ros2/include/_move_base.launch.py`, and the muxer node carries `("cmd_vel_out", "/cmd_vel")` in
+`launch/ros2/open_mower.launch.py`. What crosses the chain is not a property of any code on it. It is the
+product of two switches, one per file, in two files of this directory, on two released nodes whose defaults
+run in opposite directions:
+
+| switch | file | node selector | in this tree | the released default |
+|---|---|---|---|---|
+| `use_stamped` | [`twist_mux_topics.yaml`](twist_mux_topics.yaml) | `twist_mux.ros__parameters` | **set to `false`** | `true` — stamped |
+| `enable_stamped_cmd_vel` | [`nav2_controller_server.yaml`](nav2_controller_server.yaml) | `controller_server.ros__parameters` | **not set** | `false` — plain |
+
+**Change one of the two and not the other, and the drive path dies without an error.** The muxer then
+subscribes with the type its producers do not publish, so one topic carries two types at once and nothing
+ever crosses the seam. The instruments: `ros2 topic info /nav_vel --verbose` prints **two** types and names
+which endpoint has which; `ros2 topic echo /cmd_vel` returns nothing while `ros2 node list` still names
+every node; and the node named `/mower_comms` keeps publishing its own `/cmd_vel_safe` output, zeroed, so a
+run that scores "the node is up and publishing" passes over a robot that cannot move. The transcripts behind
+that before/after are in the epic: `team/epic/epic-1-ros2/reviews/task-muxer-unstamped.md`, with the raw logs
+in `team/epic/epic-1-ros2/artifacts/task-muxer-unstamped/`.
+
+Three properties anyone changing either half has to carry:
+
+- **The muxer's mode and its whole input table travel together, and both are scoped to the node name.** The
+  file's outer key is `twist_mux:`, and the product start passes it to the node declared
+  `name="twist_mux"` in `launch/ros2/open_mower.launch.py`. Started under any other node name against the
+  same file, the node reads none of it — its own log prints no `Topic handler` line at all, which is the
+  witness that neither the table nor the mode arrived. A node rename therefore drops the mode and all four
+  inputs at once, silently.
+- **The file's own header comment is true only because of the mode line.** It advertises each input as
+  "input topic of `geometry_msgs::Twist` type", while the released node's default is stamped — so that
+  sentence describes a consequence of `use_stamped: false`, not a property of the release. The comment is
+  deliberately left alone, because the file's committed bytes are byte-identical to the copy the
+  feasibility measurement probed and that tie is held on purpose; the caveat lives here instead.
+- **If the controller half is ever set to stamped, it has to travel in a parameter file.** Measured on both
+  sides of the seam: `--params-file` carrying `controller_server: ros__parameters: enable_stamped_cmd_vel`
+  is honoured, the `--ros-args --param enable_stamped_cmd_vel:=true` form is not. A parameter that silently
+  never arrives is indistinguishable from a change that was made.
+
+**Nothing in this repository checks that the two settings agree** — no gate, no launch-time assertion, no
+test. `dep_crosscheck` cross-checks launch trees against manifests against pinned node lists; a message type
+is not one of its axes. That is why this section is the binding: it is the only place either change can be
+read from.
+
 ## Files no launch file loads
 
 Checked by searching every `.launch`, `.cpp`, `.py` and `.yaml` in `src/` for each basename. Three are genuinely
