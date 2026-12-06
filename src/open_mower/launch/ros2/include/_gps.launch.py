@@ -61,6 +61,14 @@ def generate_launch_description():
         params[1]["tcp_host"] = om_env.defaulted("OM_GPS_TCP_HOSTNAME", "127.0.0.1")
         params[1]["tcp_port"] = om_env.defaulted("OM_GPS_TCP_PORT", "2102")
     if not relative:
+        # Deliberately NOT converted, and the reason is the consumer, not the value: `xbot_driver_gps`
+        # is `ament_cmake` on this branch but interfaces-only — its `CMakeLists.txt` generates
+        # `srv/SetDatumSrv.srv` and declares no executable, so `driver_gps_node` is neither built nor
+        # installed and its sources still read parameters with the ROS 1 `paramNh.param`/`getParam`
+        # API. There is no ROS 2 declaration in the tree to name in a refusal or to convert towards,
+        # which is exactly what the typed readers require. Convert these three when the node is
+        # ported, against the type it then declares. The map service's copy of the same three names IS
+        # converted — that node is built and reads them as numbers.
         params[1]["datum_lat"] = om_env.required("OM_DATUM_LAT")
         params[1]["datum_long"] = om_env.required("OM_DATUM_LONG")
         params[1]["datum_height"] = om_env.required("OM_DATUM_HEIGHT")
