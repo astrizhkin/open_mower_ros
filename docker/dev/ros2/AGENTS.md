@@ -17,9 +17,13 @@ DOCKER_BUILDKIT=0 docker build --platform linux/amd64 --build-arg ROS2_DISTRO=ja
 # the context is this directory, named from the repository root. Standing in this directory the same
 # build is `docker build … .` — but the command above is written the way every other command on this
 # branch is written, from the root, so the two do not disagree about where you are standing.
-# exit 0. proving line, copied from the transcript (measured 2026-12-05, image 9d7b0eeb20d8…):
-# Successfully built 9d7b0eeb20d8
-# transcript: team/epic/epic-1-ros2/artifacts/task-271/raw/image-build-task-271-devops-2026-12-05.log
+# exit 0. proving line, copied from the transcript (measured 2026-12-06, image a41bcaf095f5…):
+# Successfully built a41bcaf095f5
+# transcript: team/epic/epic-1-ros2/artifacts/task-284/raw/10-image-build-284-devops-2026-12-06.log
+# the tag `striga-ros2-dev:jazzy-amd64` moved onto that id on 2026-12-06; the id it pointed at
+# (9d7b0eeb20d8…) is still present, untagged, and is the image several earlier claims were made
+# in. Every pin field — id, recipe blob and content hash, size, deb count, fingerprint — is in
+# team/epic/epic-1-ros2/artifacts/image-pins.md. **Pin by id.**
 ```
 
 **`DOCKER_BUILDKIT=0` is not a preference:** the guard denies BuildKit's container driver.
@@ -51,9 +55,14 @@ git submodule update --init src/lib/Slic3r    # on the HOST, before the containe
 cd /ws
 touch src/lib/Slic3r/COLCON_IGNORE
 colcon build --merge-install
-# exit 0. proving line, copied from the transcript (measured 2026-12-05, COLD build, image 9d7b0eeb20d8…):
-# Summary: 12 packages finished [4min 35s]
-# transcript: team/epic/epic-1-ros2/artifacts/task-271/raw/08-cold-build-clean-tree-new-image-271-devops-2026-12-05.log
+# exit 0. proving line, copied from the transcript (measured 2026-12-06, COLD build, image a41bcaf095f5…):
+# Summary: 17 packages finished [6min 50s]
+#   3 packages had stderr output: mower_logic slic3r_wrapper xbot_monitoring
+# transcript: team/epic/epic-1-ros2/artifacts/task-284/raw/16-cold-build-green-page-command-new-pin-284-devops-2026-12-06.log
+# the same command, cold, in the image this one replaced (9d7b0eeb20d8…) is RED on the same tree — see the
+# next section — and the branch-verification runner over the same tree and image passes end to end:
+# `BRANCH CHECK PASSED: 11 steps, every one exit 0.`
+# (team/epic/epic-1-ros2/artifacts/task-284/raw/13-branch-check-cold-new-pin-a41bcaf095f5-284-devops-2026-12-06.log)
 ```
 
 **Why the marker exists, and why it is not in the tree.** The vendored fork carries its own ROS 1 wrapper at
@@ -132,22 +141,26 @@ The recipe in this directory and the image it produced are checked against each 
 owned by [../../../tools/AGENTS.md](../../../tools/AGENTS.md), in the container's own mode — the form the
 branch-verification runner uses, which prints an architecture and a fingerprint of the installed set
 because a container cannot read its own image id. **One current result, and it is the one that matches
-this page's tree.** Measured 2026-12-05 at the SHA in the footer, in image
-`sha256:9d7b0eeb20d803078356dfb14d4236a1cd78b8905aec776ec35415d75956e06f`, exit 0, copied from the run:
+this page's tree.** Measured 2026-12-06 at the SHA in the footer, in image
+`sha256:a41bcaf095f5ebf4c576500c37d2a44a4c77a59c331db1c4c66a4a4a70cfa5fd`, exit 0, copied from the run:
 
 ```
-   installed-set fingerprint: sha256:9822a7956b99320d43c50c880496abe619e325703add3146bc7741cb984e89a0
-   ASSERTED  every declared package is installed in the image: 28 of 28 found, 0 missing
-   counts — recipe: 28 declared | image: 1091 installed | missing: 0 | undeclared: 1063
+   installed-set fingerprint: sha256:cfeb4d93b13b211d2a23e22a4e3114cafd017731b4924f69d56bd931306524fa
+   ASSERTED  every declared package is installed in the image: 30 of 30 found, 0 missing
+   counts — recipe: 30 declared | image: 1095 installed | missing: 0 | undeclared: 1065
 ```
 
-transcript: `team/epic/epic-1-ros2/artifacts/task-271/raw/05-recipe-check-self-mode-new-vs-previous-271-devops-2026-12-05.log`.
-**The same recipe, run in self mode inside the image the previous recipe commit produced, exits 1.** The line
-that makes the green above a gate, byte-exact from section B of that same transcript, five leading spaces
-included:
+transcript: `team/epic/epic-1-ros2/artifacts/task-284/raw/12-recipe-check-self-mode-new-pin-a41bcaf095f5-284-devops-2026-12-06.log`,
+re-run to the same verdict against the comment-corrected tip in
+`…/task-284/raw/15-recipe-comment-correction-284-devops-2026-12-06.log`.
+**The same recipe, run in self mode inside the image this one replaced (`9d7b0eeb20d8…`), exits 1** — the two
+lines that make the green above a gate, byte-exact from
+`…/task-284/raw/11-recipe-check-self-mode-old-pin-9d7b0eeb20d8-284-devops-2026-12-06.log`, five leading spaces
+included (the instrument's own family line below them reads `family libpaho-: declared 2, installed 0, undeclared 0`):
 
 ```
-     MISSING FROM THE IMAGE: libboost-filesystem-dev
+     MISSING FROM THE IMAGE: libpaho-mqtt-dev
+     MISSING FROM THE IMAGE: libpaho-mqttpp-dev
 ```
 
 A green here is a gate because the check still goes red on the image it should go red on; a negative control
@@ -177,20 +190,26 @@ the image.
 - **The container form, the entrypoint rule and the cleanup pair are not here** — they are owned by
   [../../AGENTS.md](../../AGENTS.md).
 
-Verified at `5864b47a7d3fd77ec1d5f3691be75fafaafa5d0f` on 2026-12-05 · linux/amd64 · image
-`sha256:9d7b0eeb20d803078356dfb14d4236a1cd78b8905aec776ec35415d75956e06f`. **That SHA is the commit the
-recipe-vs-image block and the cold-build block above were run against — and it is not the commit the image
-build ran at.** The build ran in a worktree at `72671dad1c32e13ae92610713094fd93b4c5343a` with the recipe edit
-**uncommitted**, so no commit id ever saw the file that was built: its transcript stamps that HEAD, prints
-`porcelain lines: 1`, and records the recipe's **content hash**
-`75143bb0a9bbf2b81df2f177f7829d85b4b66bdfb39b86e0f69cee7763787e67`, which is byte-identical to blob
-`c08310e3cb606486afbf8dba576128ed28f19c56` as later committed at `5864b47`. **Pair a recipe with an image by the
-recipe's content hash. A commit id pairs them only when the transcript says the build ran at that commit** — and
-the hashes, per pin, are in `team/epic/epic-1-ros2/artifacts/image-pins.md`, which also holds every dated
-verification statement and measurement this page retired. **What this page still does not verify:** `run.sh`
-(see the dev-container section — it breaks three rules as it stands); and the image build and the cold build
-have **no witness other than their author's transcripts**. **Standing rule, not a note to one reviewer:**
-whoever quotes a measured block from this page re-runs the instrument in their own tree and names their own tree
-and image — a line here is evidence of one run, never permission to carry a number to another tree. **Nothing on
-this page says anything about arm64**, including the Boost name the recipe now declares.
+Verified at `461b447f9319790e0b05438e91c561a331a4c3d6` on 2026-12-06 · linux/amd64 · image
+`sha256:a41bcaf095f5ebf4c576500c37d2a44a4c77a59c331db1c4c66a4a4a70cfa5fd`. **That SHA is the commit the
+recipe-vs-image and cold-build blocks above were run against — it is not the commit that carries this page, and
+a page cannot stamp its own commit. The commit that carries this page changes markdown only: the recipe blob at
+it is `70e8cbfe04d61e097caa88a34ffa0520b42a23c1`, byte-identical to the one at the measured SHA.** The image
+build ran earlier still, at **`5589678b318823ac54081c96430046002867d33e`**, in a clean worktree
+(`porcelain_lines=0`), so on this pin the commit id *does* witness the file that was built: recipe blob
+`8761e6d4e934476d08d2b11a3677bc4f2f790487`, content sha256
+`49974ee7711b94d68a68dc6340bd0b20e0ebfc0269b8c6ee9e684c587ea89da4`. `461b447` differs from `5589678` in
+comment and blank lines only — **the recipe's non-comment, non-blank lines are byte-identical at both, sha256
+`76271e38a201e89bf9cdb2b40f227bd555cc0ac50f61792db25f2ef4b23f2de1`, `diff` empty** — which is why the image was
+not rebuilt for a comment, and why the check was re-run against the tip instead. **Pair a recipe with an image
+by the recipe's content hash; a commit id pairs them only when the transcript says the build ran at that
+commit.** Every pin field, the superseded pin (`9d7b0eeb20d8…`, kept and untagged), the developer's
+hand-derived image, and every block this page has retired live in
+`team/epic/epic-1-ros2/artifacts/image-pins.md`. **What this page still does not verify:** `run.sh` (see the
+dev-container section — it breaks three rules as it stands); and the image build, the cold build and the
+recipe check above have **no witness other than their author's transcripts** — the recipe check is the one
+part a reader can re-run in minutes, and should. **Standing rule, not a note to one reviewer:** whoever quotes
+a measured block from this page re-runs the instrument in their own tree and names their own tree and image —
+a line here is evidence of one run, never permission to carry a number to another tree. **Nothing on this page
+says anything about arm64**, including the two Paho names this recipe now declares.
 
