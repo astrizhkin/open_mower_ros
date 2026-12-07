@@ -56,6 +56,16 @@ namespace {
 // constant, so zero nanoseconds is the sentinel here and every test is explicit.
 constexpr int64_t kNoExpiry = 0;
 
+// Simulated blade shaft speed — a constant the simulator fabricates, not a reading from
+// anything. A real STRIGA blade driven at this config's mower_power_max * mower_power
+// (defaults 0.5 * 0.75 = 0.375) sits well above the 1000 rpm that mower_logic counts as
+// "the blade is turning" while it is commanded on; 3000 at full power is the value chosen
+// here for that envelope, and the only part the safety check can see is above-or-below its
+// threshold. The ramp constant is sized for this node's 20 ms status tick (~0.6 s to full),
+// so the shaft spins up over seconds rather than snapping.
+constexpr double kBladeRpmAtFullPower = 3000.0;
+constexpr double kBladeRpmRampPerTick = 60.0;
+
 int64_t duration_to_ns(const builtin_interfaces::msg::Duration &d) {
   // ROS 1's Duration accepted fractional seconds; the message does not normalise, so a
   // caller may send nanosec >= 1e9. Sum rather than assume.
@@ -207,6 +217,23 @@ class MowerCommsSim : public rclcpp::Node {
     status.current = 0;
   }
 
+  void updateBladeRpm() {
+    // The simulator's own blade state: speed_mow is set only by mower_service/mow_enabled
+    // and is zeroed by emergency and by the cmd_vel timeout (publishActuators). A blade that
+    // is not powered, and a blade ESC the launch declared disabled (mower_esc_enabled —
+    // fed from the same OM_ENABLE_MOWER as the logic-side enable_mower), report zero.
+    // The sign follows speed_mow (mow_direction), as a real shaft's rpm sign does.
+    double target_rpm = 0.0;
+    if (mower_esc_enabled && mower_enabled != 0) {
+      target_rpm = kBladeRpmAtFullPower * static_cast<double>(speed_mow);
+    }
+    if (sim_blade_rpm < target_rpm) {
+      sim_blade_rpm = std::min(target_rpm, sim_blade_rpm + kBladeRpmRampPerTick);
+    } else if (sim_blade_rpm > target_rpm) {
+      sim_blade_rpm = std::max(target_rpm, sim_blade_rpm - kBladeRpmRampPerTick);
+    }
+  }
+
   void publishStatus() {
     mower_msgs::msg::Status status_msg;
     status_msg.stamp = this->get_clock()->now();
@@ -223,7 +250,11 @@ class MowerCommsSim : public rclcpp::Node {
     status_msg.battery_empty = false;
     status_msg.bms_timeout = false;
     status_msg.ll_timeout = false;
-    status_msg.mow_enabled = true;
+    // task-12: was a constant true. The real mower_comms reports the last state the logic
+    // asked the board for (mower_comms.cpp: status_msg.mow_enabled = mower_enabled), and the
+    // constant was half of the lie this task removes: a static blade reported as enabled.
+    // Same field, same type — the value is now honest.
+    status_msg.mow_enabled = mower_enabled != 0;
 
     for (int i = 0; i < 5; i++) {
       sensor_msgs::msg::Range range_msg;
@@ -272,6 +303,11 @@ class MowerCommsSim : public rclcpp::Node {
     fillEscStatus(status_msg.front_right_esc_status);
     fillEscStatus(status_msg.rear_right_esc_status);
     fillEscStatus(status_msg.mow_esc_status);
+    // The blade shaft is the one ESC this simulator models; the wheels' rotation is not
+    // (their motion feeds odometry through the measured_vel path), so their rpm stays 0.
+    // int16 rpm truncates toward zero — at a 60 rpm/tick ramp the truncation is below one
+    // tick of the ramp and nothing in this tree reads sub-rpm precision.
+    status_msg.mow_esc_status.rpm = static_cast<int16_t>(sim_blade_rpm);
 
     status_pub->publish(status_msg);
 
@@ -291,6 +327,7 @@ class MowerCommsSim : public rclcpp::Node {
   void publishActuatorsTimerTask() {
     updateEmergencyBits();
     publishActuators();
+    updateBladeRpm();
     publishStatus();
   }
 
@@ -424,6 +461,9 @@ class MowerCommsSim : public rclcpp::Node {
   float speed_mow = 0;
   uint8_t mower_enabled = 0;
   uint8_t mower_direction = 0;
+  // Simulated blade shaft speed, ramped once per status tick by updateBladeRpm(); see the
+  // kBladeRpm* constants — the value is a simulator constant by construction, never a reading.
+  double sim_blade_rpm = 0.0;
 
   double wheel_radius_m = 0.0;
   double wheel_separation_m = 0.0;
