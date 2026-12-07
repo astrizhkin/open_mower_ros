@@ -408,7 +408,7 @@ the files need a real conversion, which is the deployed-parameters task, not thi
 
 **The third death in that block is a different mechanism, and the paragraph above was wrong to include it.**
 The multiplexer's table is an in-tree file, not a deployed one, and when that log was written it was ROS 1
-shaped in two ways at once: **no** `twist_mux: ros__parameters:` selector envelope, and its four inputs
+shaped in two ways at once: **no** `twist_mux: ros__parameters:` selector envelope, and its inputs
 written as a **sequence** of `-` entries under `topics:`. The parser's own pointer — `Error at line 9` — is
 the first `-` under `topics:`, which is why that message names sequences rather than the missing header; the
 other half has its own words, `Cannot have a value before ros__parameters`, and the conversion had to fix

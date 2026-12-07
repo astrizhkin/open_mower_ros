@@ -166,15 +166,14 @@ The two velocity controllers get their input on **`/cmd_vel_safe`**:
 `/front/velocity_controller/cmd_vel` and `/rear/velocity_controller/cmd_vel` to it — **the same remap appears in
 `_hoverboard4x4.launch:8,14`**. **No node in this repository publishes `/cmd_vel_safe`.** `twist_mux` is launched
 with `cmd_vel_out` remapped to **`/cmd_vel`**
-([`open_mower.launch:85-88`](../../../open_mower/launch/open_mower.launch#L85), the four inputs being the
-entries under `topics:` in [`twist_mux_topics.yaml`](../../../open_mower/params/twist_mux_topics.yaml)), and
+([`open_mower.launch:85-88`](../../../open_mower/launch/open_mower.launch#L85), the entries under `topics:` in [`twist_mux_topics.yaml`](../../../open_mower/params/twist_mux_topics.yaml)), and
 `/cmd_vel` is consumed by `mower_comms` ([`mower_comms.cpp:1237`](../../../mower_comms/src/mower_comms.cpp#L1237)).
 **What arrives on that path is a plain `geometry_msgs/msg/Twist`, and that is not a fact about this package
 or about `twist_mux`'s code**: it is set by `use_stamped` in the mux file together with
 `controller_server.ros__parameters.enable_stamped_cmd_vel` in
 [`nav2_controller_server.yaml`](../../../open_mower/params/nav2_controller_server.yaml), which this tree does
-not set. The coupling — and the silently dead command path that follows from changing one side and not the
-other — is written on [the parameter-surface page](../../../open_mower/params/README.md).
+not set. The coupling — and the input that goes silent, without an error, when one side changes and the other
+does not — is written on [the parameter-surface page](../../../open_mower/params/README.md).
 
 And `mower_comms` **does not command the wheels through its ODrive integration at all**: every use of
 `wheel_drive` is status or feedback — `getESCStatus`

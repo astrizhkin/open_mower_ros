@@ -52,7 +52,7 @@ and `tcpNoDelay` ([`mower_logic.cpp:1022`](../../mower_logic/src/mower_logic/mow
 teleop ([`_teleop.launch:9`](../../open_mower/launch/include/_teleop.launch#L9), whose configs set
 `topic_name: joy_vel`).
 
-**And this is where the remote-control path leaves the mux.** `twist_mux`'s inputs are the four entries under
+**And this is where the remote-control path leaves the mux.** `twist_mux`'s inputs are the entries under
 `topics:` in [`twist_mux_topics.yaml`](../../open_mower/params/twist_mux_topics.yaml) — `navigation`,
 `antislip`, `uss`, `logic`, on `nav_vel`, `antislip_vel`, `uss_vel`, `logic_vel` — and its output is remapped
 to `/cmd_vel` ([`open_mower.launch:86`](../../open_mower/launch/open_mower.launch#L86)). What the mux passes

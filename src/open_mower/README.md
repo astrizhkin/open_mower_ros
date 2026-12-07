@@ -123,7 +123,7 @@ gamepad → joy_node → /teleop_joy (_teleop.launch:21; the xbox360 branch has 
         → /cmd_vel (launch/open_mower.launch:86)
 ```
 
-`joy_vel` is **not** a twist_mux input (the four entries under `topics:` in
+`joy_vel` is **not** a twist_mux input (the entries under `topics:` in
 `params/twist_mux_topics.yaml` — `navigation` on `nav_vel` priority 10, `antislip` 50, `uss` 70,
 `logic` 100): a gamepad moves the robot only because `mower_logic` forwards it.
 

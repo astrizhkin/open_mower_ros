@@ -122,32 +122,54 @@ run in opposite directions:
 | `use_stamped` | [`twist_mux_topics.yaml`](twist_mux_topics.yaml) | `twist_mux.ros__parameters` | **set to `false`** | `true` — stamped |
 | `enable_stamped_cmd_vel` | [`nav2_controller_server.yaml`](nav2_controller_server.yaml) | `controller_server.ros__parameters` | **not set** | `false` — plain |
 
-**Change one of the two and not the other, and the drive path dies without an error.** The muxer then
-subscribes with the type its producers do not publish, so one topic carries two types at once and nothing
-ever crosses the seam. The instruments: `ros2 topic info /nav_vel --verbose` prints **two** types and names
-which endpoint has which; `ros2 topic echo /cmd_vel` returns nothing while `ros2 node list` still names
-every node; and the node named `/mower_comms` keeps publishing its own `/cmd_vel_safe` output, zeroed, so a
-run that scores "the node is up and publishing" passes over a robot that cannot move. The transcripts behind
-that before/after are in the epic: `team/epic/epic-1-ros2/reviews/task-muxer-unstamped.md`, with the raw logs
-in `team/epic/epic-1-ros2/artifacts/task-muxer-unstamped/`.
+**Change one of the two and not the other, and an input goes silent — with no error, and one input at a
+time, which is harder to notice than a dead path.** The multiplexer subscribes each entry under `topics:` on
+its own, so a type mismatch is **per input**, not global:
 
-Three properties anyone changing either half has to carry:
+- **Move the muxer half** (its mode set to stamped, which is also what leaving it out does, producers plain)
+  and *every* input mismatches at once: `ros2 topic info /nav_vel --verbose` prints **two** types and names
+  which endpoint has
+  which, `ros2 topic echo /cmd_vel` returns nothing while `ros2 node list` still names every node, and the
+  node named `/mower_comms` keeps publishing its own `/cmd_vel_safe` output, zeroed, so a run that scores "the
+  node is up and publishing" passes over a robot that cannot move. That direction, with transcripts:
+  `team/epic/epic-1-ros2/reviews/task-muxer-unstamped.md` (raw logs in
+  `team/epic/epic-1-ros2/artifacts/task-muxer-unstamped/`), reproduced independently in
+  `team/epic/epic-1-ros2/reviews/task-293-muxer-mode-docs.md`.
+- **Move the controller half** (`enable_stamped_cmd_vel` set, the muxer left `false`) and only that
+  producer's input mismatches: `nav_vel` goes silent while the entries on `logic_vel`, `uss_vel` and
+  `antislip_vel` keep crossing, so the machine still drives under the supervisor and the joystick while
+  navigation cannot command it. Measured in `team/epic/epic-1-ros2/reviews/task-293-muxer-mode-docs.md`
+  against this file's own bytes: with the mode `false` and a stamped publisher on `/nav_vel`, the
+  priority-100 `logic` entry kept arriving on `/cmd_vel` and the navigation publisher's messages never did.
+
+**So the disagreement reads as a half-working drive path, not a broken one** — and only `ros2 topic info
+<topic> --verbose`, run on each entry's topic, says which entry has stopped being heard. Reading the node
+list, or watching whether the robot moves, does not.
+
+Four properties anyone changing either half has to carry:
 
 - **The muxer's mode and its whole input table travel together, and both are scoped to the node name.** The
   file's outer key is `twist_mux:`, and the product start passes it to the node declared
   `name="twist_mux"` in `launch/ros2/open_mower.launch.py`. Started under any other node name against the
-  same file, the node reads none of it — its own log prints no `Topic handler` line at all, which is the
-  witness that neither the table nor the mode arrived. A node rename therefore drops the mode and all four
-  inputs at once, silently.
+  same file, the node reads none of it — its own log prints no `Topic handler` line, and prints that
+  `use_stamped` is not declared as a parameter and is defaulting to `true` (measured with the node renamed
+  through the launch-level `__node` remap, in
+  `team/epic/epic-1-ros2/reviews/task-293-muxer-mode-docs.md`). A node rename therefore drops the mode and
+  every entry of the table at once, silently.
+- **The entry keys are the citation; how many entries the file holds is the file's business.** Name them —
+  `topics.navigation`, `topics.antislip`, `topics.uss`, `topics.logic` — because that is the form the node's
+  own log prints, and because the set has moved before: one entry on this line of work duplicated another's
+  name. A count of them ages exactly like the line numbers it replaces.
 - **The file's own header comment is true only because of the mode line.** It advertises each input as
   "input topic of `geometry_msgs::Twist` type", while the released node's default is stamped — so that
   sentence describes a consequence of `use_stamped: false`, not a property of the release. The comment is
   deliberately left alone, because the file's committed bytes are byte-identical to the copy the
   feasibility measurement probed and that tie is held on purpose; the caveat lives here instead.
-- **If the controller half is ever set to stamped, it has to travel in a parameter file.** Measured on both
-  sides of the seam: `--params-file` carrying `controller_server: ros__parameters: enable_stamped_cmd_vel`
-  is honoured, the `--ros-args --param enable_stamped_cmd_vel:=true` form is not. A parameter that silently
-  never arrives is indistinguishable from a change that was made.
+- **If the controller half is ever set to stamped, it has to travel in a parameter file.** `--params-file`
+  carrying `controller_server: ros__parameters: enable_stamped_cmd_vel` is honoured, the
+  `--ros-args --param enable_stamped_cmd_vel:=true` form is not (measured on both sides of the seam in
+  `team/epic/epic-1-ros2/reviews/task-muxer-unstamped.md`). A parameter that silently never arrives is
+  indistinguishable from a change that was made.
 
 **Nothing in this repository checks that the two settings agree** — no gate, no launch-time assertion, no
 test. `dep_crosscheck` cross-checks launch trees against manifests against pinned node lists; a message type
