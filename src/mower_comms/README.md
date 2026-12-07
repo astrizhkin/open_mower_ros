@@ -48,10 +48,23 @@ logic_vel (100)   ┘                              ↓
                           /rear/velocity_controller/cmd_vel
 ```
 
-Priorities and timeouts are in
-[`twist_mux_topics.yaml:8-28`](../open_mower/params/twist_mux_topics.yaml#L8) (`nav_vel` 10,
+Priorities and timeouts are in the entries under `topics:` — `navigation`, `antislip`, `uss`, `logic` —
+in [`twist_mux_topics.yaml`](../open_mower/params/twist_mux_topics.yaml) (`nav_vel` 10,
 `antislip_vel` 50, `uss_vel` 70, `logic_vel` 100); the mux output is remapped to `/cmd_vel` at
 `../open_mower/launch/open_mower.launch:81`.
+
+**The message type on this path is a setting, not a property of `mower_comms`.** From `nav_vel` through
+`/cmd_vel` to `cmd_vel_safe` the graph carries plain `geometry_msgs/msg/Twist`, because the muxer is
+parameterised with `twist_mux.ros__parameters.use_stamped: false` and nav2's controller sits at its default
+`controller_server.ros__parameters.enable_stamped_cmd_vel`, which is not set anywhere in this tree. The muxer
+subscribes each entry under `topics:` on its own, so a disagreement between those two settings is **per
+input**, and how it looks from this node depends on which input went silent. Move the muxer half and every
+input mismatches: nothing arrives on `/cmd_vel`, `cmd_vel_timout` expires, and this node does exactly what it
+is designed to do — publish a zeroed `cmd_vel_safe` — so the node list and the topic both look alive over a
+dead drive path. Move only the controller half and `/cmd_vel` goes on carrying the entries that still match —
+measured: the supervisor's `logic` entry, the highest-priority one, kept arriving — so this node never sees a
+timeout and cannot tell that the planner has stopped being heard. The coupling, with its evidence, is on
+[the parameter-surface page](../open_mower/params/README.md).
 
 `mower_comms` re-publishes the winning twist as `cmd_vel_safe` **unless** one of these holds
 ([`mower_comms.cpp:238-254`](src/mower_comms.cpp#L238)):

@@ -119,13 +119,19 @@ gamepad → joy_node → /teleop_joy (_teleop.launch:21; the xbox360 branch has 
         → publishes joy_vel (params/gamepads/xbox_bt.yaml:26,43)
         → mower_logic subscribes /joy_vel (src/mower_logic/src/mower_logic/mower_logic.cpp:1022)
         → republishes on /logic_vel (same file :986)
-        → twist_mux priority 100 (params/twist_mux_topics.yaml:24-28)
+        → twist_mux priority 100 (params/twist_mux_topics.yaml, the `logic` entry under `topics:`)
         → /cmd_vel (launch/open_mower.launch:86)
 ```
 
-`joy_vel` is **not** a twist_mux input (`params/twist_mux_topics.yaml:8-28` lists `nav_vel` 10,
-`antislip_vel` 50, `uss_vel` 70, `logic_vel` 100): a gamepad moves the robot only because `mower_logic`
-forwards it.
+`joy_vel` is **not** a twist_mux input (the entries under `topics:` in
+`params/twist_mux_topics.yaml` — `navigation` on `nav_vel` priority 10, `antislip` 50, `uss` 70,
+`logic` 100): a gamepad moves the robot only because `mower_logic` forwards it.
+
+**Everything on that path carries plain `geometry_msgs/msg/Twist`, and that is a setting, not a property of
+the code on the path**: `twist_mux.ros__parameters.use_stamped` in the mux file, together with
+`controller_server.ros__parameters.enable_stamped_cmd_vel` in `params/nav2_controller_server.yaml` — which
+this tree does not set. The coupling, and what the graph looks like when the two disagree, is written on
+[the parameter-surface page](params/README.md).
 
 **For every gamepad except `xbox360`, the graph name of the joystick node is `/teleop_joy`, not
 `/joy`.** The `<remap from="/joy" to="/teleop_joy"/>` at `_teleop.launch:21` is a *global* rule (no `~`),

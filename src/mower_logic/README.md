@@ -208,7 +208,7 @@ handler [`:810-862`](src/mower_logic/mower_logic.cpp#L810)) with `COMMAND_HOME` 
 
 | Topic | Type | Rate / notes |
 |---|---|---|
-| `/logic_vel` | `geometry_msgs/Twist` | **the only motion output.** queue depth 1 (`:986`). Zero twist from `stopMoving()` (`:382-388`), joystick passthrough (`:928-942`). It is one of four twist-mux inputs and the highest-priority one: `nav_vel` priority 10 / timeout 0.5 s, `antislip_vel` 50, `uss_vel` 70, `logic_vel` **100 / timeout 0.5 s** (`src/open_mower/params/twist_mux_topics.yaml:8-28`, loaded at `open_mower.launch:83`). The planner's own output arrives as `nav_vel`, so it never passes through this node — `mower_logic` overrides it by priority, not by being upstream |
+| `/logic_vel` | `geometry_msgs/Twist` | **the only motion output.** queue depth 1 (`:986`). Zero twist from `stopMoving()` (`:382-388`), joystick passthrough (`:928-942`). It is one of the twist-mux entries under `topics:` and the highest-priority one: `nav_vel` priority 10 / timeout 0.5 s, `antislip_vel` 50, `uss_vel` 70, `logic_vel` **100 / timeout 0.5 s** (`src/open_mower/params/twist_mux_topics.yaml`, the entries `topics.navigation` / `topics.antislip` / `topics.uss` / `topics.logic`, handed to the `name="twist_mux"` node by `launch/ros2/open_mower.launch.py`). The planner's own output arrives as `nav_vel`, so it never passes through this node — `mower_logic` overrides it by priority, not by being upstream. What the mux forwards on every entry and on its output is plain `Twist`, and that is two settings rather than a property of this node: `use_stamped` in that file plus `enable_stamped_cmd_vel` in [`params/nav2_controller_server.yaml`](../open_mower/params/nav2_controller_server.yaml) — see [the parameter-surface page](../open_mower/params/README.md) |
 | `mower_logic/current_state` | `mower_msgs/HighLevelStatus` | latched, 1 Hz from `updateUI` (`:991`, `:424-459`, timer `:1199`). `state` packs the state in the low 5 bits and the sub-state at `SUBSTATE_SHIFT = 6` (`src/mower_msgs/msg/HighLevelStatus.msg:10`, `:450-451`) |
 | `mower_logic/mowing_path` | `nav_msgs/Path` | advertised at `:990` and **never published** by this package; only `src/mower_utils/src/planner_test.cpp:23` publishes it |
 
@@ -406,7 +406,8 @@ Two consequences worth knowing before you automate a mowing run in sim:
 - **`stopMoving()` is not a brake.** It publishes one zero twist on `/logic_vel`
   ([`mower_logic.cpp:382-388`](src/mower_logic/mower_logic.cpp#L382)); the comment at `:381`
   says it only temporarily overrides the autonomous commands, and the duration is the twist-mux timeout of
-  that input — **0.5 s** (`src/open_mower/params/twist_mux_topics.yaml:27`). A still-live `nav_vel` from the
+  that input — the `timeout` of the `logic` entry under `topics:` in
+  `src/open_mower/params/twist_mux_topics.yaml`, **0.5 s**. A still-live `nav_vel` from the
   planner (priority 10) takes over again as soon as `logic_vel` goes stale, which is why `IDLE` re-publishes
   the stop at 25 Hz (`IdleBehavior.cpp:65-68`) and the supervisor re-sends it on each 0.5 s tick while GPS is
   timed out (`mower_logic.cpp:692-694`). A behaviour that simply stops calling `stopMoving()` does not hold

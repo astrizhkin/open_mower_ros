@@ -401,11 +401,25 @@ service and both navigation action servers alive. In the product simulation grap
 [ERROR] [slic3r_coverage_planner-9]: process has died [pid 74, exit code -6, ...]
 ```
 
-The first three are mechanism B from task-275: the deployed parameter files are ROS 1 YAML without a
+The first two are mechanism B from task-275: the deployed parameter files are ROS 1 YAML without a
 `ros__parameters:` header, so `rcl_init` throws `RCLInvalidROSArgsError` and the node aborts. Wrapping
 those files in `/**: ros__parameters:` for a measurement attempt moved the error but not the outcome —
-the files need a real conversion, which is the deployed-parameters task, not this one. `mower_comms`
-and `xbot_monitoring` are still catkin and not built at all.
+the files need a real conversion, which is the deployed-parameters task, not this one.
+
+**The third death in that block is a different mechanism, and the paragraph above was wrong to include it.**
+The multiplexer's table is an in-tree file, not a deployed one, and when that log was written it was ROS 1
+shaped in two ways at once: **no** `twist_mux: ros__parameters:` selector envelope, and its inputs
+written as a **sequence** of `-` entries under `topics:`. The parser's own pointer — `Error at line 9` — is
+the first `-` under `topics:`, which is why that message names sequences rather than the missing header; the
+other half has its own words, `Cannot have a value before ros__parameters`, and the conversion had to fix
+both. The file now carries the envelope, one map entry per input under `topics:` (`navigation`, `antislip`,
+`uss`, `logic`) and `use_stamped: false` — the switch that decides the message type on the graph's only
+velocity path, coupled to nav2's `enable_stamped_cmd_vel`; both are written on
+[the parameter-surface page](../open_mower/params/README.md). The quoted log above is kept byte-for-byte as
+the run that produced it, `Error at line 9` included: those are the parser's words about a file that no
+longer has that shape, not a citation this page stands on.
+
+`mower_comms` and `xbot_monitoring` are still catkin and not built at all.
 
 So the interrupt-after-startup timing stays unmeasured rather than simulated. What would unblock it, in
 order: the deployed parameter files converted for ROS 2; `mower_map_service` and
