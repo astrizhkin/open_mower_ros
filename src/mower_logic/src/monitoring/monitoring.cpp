@@ -109,6 +109,13 @@ std::map<std::string, rclcpp::Parameter> commsValues;
 std::map<std::string, rclcpp::Parameter> logicValues;
 std::shared_future<std::vector<rclcpp::Parameter>> commsPending;
 std::shared_future<std::vector<rclcpp::Parameter>> logicPending;
+// The target's own declared parameter names, and the request that fetches them. Re-fetched every
+// tick: it is what makes the value batch safe to send (see requestParameters) and it follows a
+// target that restarts and re-declares.
+std::shared_future<rcl_interfaces::msg::ListParametersResult> commsNamesPending;
+std::shared_future<rcl_interfaces::msg::ListParametersResult> logicNamesPending;
+std::set<std::string> commsDeclared;
+std::set<std::string> logicDeclared;
 mower_logic::MowerLogicConfig mower_logic_config;
 
 // Node names are parameters so a rename is a launch edit, not a code edit.
@@ -242,25 +249,72 @@ static bool harvest(std::shared_future<std::vector<rclcpp::Parameter>>& pending,
 // request this tick, which is the same answer the defaults already gave. A request left in flight
 // by a target that went away is dropped, so the poll cannot stop for good when /mower_logic is
 // restarted.
+//
+// The batch has to be restricted to names the TARGET declares, and that is a measured property of
+// rcl, not a style choice: a get_parameters request that contains even one name the node has not
+// declared is answered with an EMPTY value list. Measured on /mower_logic (task-295 evidence,
+// 30-/32-param-service-probe): 15 declared names -> 15 values; ['battery_full_voltage',
+// 'no_such_name_at_all'] -> 0 values, in either order; a single undeclared name -> 0 values, not one
+// PARAMETER_NOT_SET entry. So the declared set is fetched with list_parameters each tick and the
+// value batch is the intersection. A name the target does not declare keeps its default, which is
+// the answer the pre-fix per-name read returned for it: the launch hands /mower_logic
+// `ignore_charging_current` without that node declaring it (src/mower_logic/PORT-NOTES.md), and the
+// xesc leaf names are commented out in the deployed comms_params.yaml.
+static bool harvestNames(std::shared_future<rcl_interfaces::msg::ListParametersResult>& pending,
+                         std::set<std::string>& declared) {
+  if (!pending.valid() || pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+    return false;
+  }
+  declared.clear();
+  for (const auto& name : pending.get().names) {
+    declared.insert(name);
+  }
+  pending = std::shared_future<rcl_interfaces::msg::ListParametersResult>();
+  return true;
+}
+
+static std::vector<std::string> batchFor(const std::set<std::string>& wanted,
+                                         const std::set<std::string>& declared) {
+  std::vector<std::string> names;
+  for (const auto& name : wanted) {
+    if (declared.count(name) != 0) {
+      names.push_back(name);
+    }
+  }
+  return names;
+}
+
 static void requestParameters() {
   if (commsParams) {
     const bool commsReady = commsParams->service_is_ready();
-    if (commsPending.valid() && !commsReady) {
+    if (!commsReady) {
       commsPending = std::shared_future<std::vector<rclcpp::Parameter>>();
-    }
-    if (commsReady && !commsWanted.empty() && !commsPending.valid()) {
-      commsPending = commsParams->get_parameters(
-          std::vector<std::string>(commsWanted.begin(), commsWanted.end()));
+      commsNamesPending = std::shared_future<rcl_interfaces::msg::ListParametersResult>();
+      commsDeclared.clear();
+    } else {
+      if (!commsNamesPending.valid()) {
+        commsNamesPending = commsParams->list_parameters(std::vector<std::string>(), 0);
+      }
+      const std::vector<std::string> batch = batchFor(commsWanted, commsDeclared);
+      if (!batch.empty() && !commsPending.valid()) {
+        commsPending = commsParams->get_parameters(batch);
+      }
     }
   }
   if (logicParams) {
     const bool logicReady = logicParams->service_is_ready();
-    if (logicPending.valid() && !logicReady) {
+    if (!logicReady) {
       logicPending = std::shared_future<std::vector<rclcpp::Parameter>>();
-    }
-    if (logicReady && !logicWanted.empty() && !logicPending.valid()) {
-      logicPending = logicParams->get_parameters(
-          std::vector<std::string>(logicWanted.begin(), logicWanted.end()));
+      logicNamesPending = std::shared_future<rcl_interfaces::msg::ListParametersResult>();
+      logicDeclared.clear();
+    } else {
+      if (!logicNamesPending.valid()) {
+        logicNamesPending = logicParams->list_parameters(std::vector<std::string>(), 0);
+      }
+      const std::vector<std::string> batch = batchFor(logicWanted, logicDeclared);
+      if (!batch.empty() && !logicPending.valid()) {
+        logicPending = logicParams->get_parameters(batch);
+      }
     }
   }
 }
@@ -573,6 +627,8 @@ void pollParameters() {
   if (!nodeContext->is_valid()) {
     return;
   }
+  harvestNames(logicNamesPending, logicDeclared);
+  harvestNames(commsNamesPending, commsDeclared);
   const bool commsMoved = harvest(commsPending, commsValues);
   harvest(logicPending, logicValues);
   refreshLogicConfig(commsMoved);
@@ -610,9 +666,19 @@ int main(int argc, char** argv) {
 
   // The startup fetch. Waiting on this node is legal only here — before it belongs to any executor —
   // and that is precisely where the pre-fix blocking reads were; rclcpp's own helper says as much
-  // (executors.hpp:92-93). service_is_ready() guards the request, so a target that is not in the
-  // graph receives nothing and the defaults stand, which is the same answer the pre-fix blocking
-  // read returned in that case.
+  // (executors.hpp:92-93). It runs in two rounds because the value batch has to be restricted to the
+  // names the target declares: ask for the names, take them, then ask for the values and take them.
+  // service_is_ready() guards every request, so a target that is not in the graph receives nothing
+  // and the defaults stand, which is the same answer the pre-fix blocking read returned in that case.
+  requestParameters();
+  if (logicNamesPending.valid()) {
+    rclcpp::spin_until_future_complete(n, logicNamesPending);
+    harvestNames(logicNamesPending, logicDeclared);
+  }
+  if (commsNamesPending.valid()) {
+    rclcpp::spin_until_future_complete(n, commsNamesPending);
+    harvestNames(commsNamesPending, commsDeclared);
+  }
   requestParameters();
   bool commsFetched = false;
   if (logicPending.valid()) {
