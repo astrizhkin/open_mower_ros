@@ -411,14 +411,20 @@ Two consequences worth knowing before you automate a mowing run in sim:
   `mower_power_max * mower_power > 0`), `mow_esc_status.rpm < 1000` sustained for 10 s raises `EMERGENCY_ESC`
   with reason *"mower blade low RPM"*. **The shipped configuration arms it:** on a product start `enable_mower`
   is not the `False` spelled in `cfg/MowerLogic.cfg` but comes from the required `OM_ENABLE_MOWER`
-  (`launch/ros2/open_mower.launch.py`), which the corrected deployed env copy sets `true`. **It has never been
-  observed to fire on this branch, and on this branch it cannot be:** that timer sits on the executor
-  **task-299** reports as unserviced, so the check does not run in simulation at any state; the reviewer
-  measured `/mower_logic/current_state` with `Publisher count: 1` and `samples=0` over a 15 s window on the
-  shipped artifact. What this page used to claim — the sim always reports `rpm = 0`, so a sim run that enters
-  `MOWING` trips it ten seconds later — is now wrong in both halves: the sim no longer reports a dead shaft
-  while commanding the blade, and no simulation on this branch has been observed past `IDLE`. **Neither state
-  is evidence that this emergency works**; the field states are on
+  (`launch/ros2/open_mower.launch.py`), which the corrected deployed env copy sets `true`. **The check runs in
+  simulation:** every rclcpp service client of this node takes its reply in `serviceClientGroup` — a callback
+  group separate from the default group that carries `safety_timer` — so a blocking service call from a
+  callback no longer holds the group the timer is in, and the 0.5 s check ticks. Measured on a cold dev-image
+  build of this tree (2026-12-07; commands and outputs in
+  `team/epic/epic-1-ros2/reviews/task-299-logic-executor.md`): the check's own throttled `GPS quality:` log
+  line appears within a second of `Entered state: IDLE`, `/mower_logic/current_state` publishes at 1 Hz, and
+  an `echo --once` sample carries `battery_percent` and `gps_quality_percent` — the fields only
+  `checkSafety()` writes — where the shipped artifact's publisher produced nothing. **The emergency itself is
+  still neither demonstrated nor excluded:** `EMERGENCY: mower blade RPM` appears in no sim run on this
+  branch, and no sim run has yet held `MOWING` long enough for the 10 s `mowerShouldBeOn` window to elapse —
+  the run that drove the machine to `MOWING` through the `actionJson` seam was in `DOCKING` again inside a
+  second, by the simulator's own state. A future claim that this emergency works needs a sim run holding
+  `MOWING` for ≥ 10 s while `mowerShouldBeOn` holds; the field states are on
   [mower_simulation's page](../mower_simulation/README.md).
 
 ---
