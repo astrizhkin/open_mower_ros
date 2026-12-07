@@ -18,6 +18,7 @@
 #define FOLLOW_STATE_TURN_IN 1
 #define FOLLOW_STATE_TURN_OUT 2
 
+extern rclcpp::CallbackGroup::SharedPtr serviceClientGroup;  // task-299, see mower_logic.cpp
 extern rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_pub;
 extern mower_msgs::msg::Status getStatus();
 extern void setGPS(bool enabled, std::string reason);
@@ -353,7 +354,8 @@ int PerimeterBase::setupConnections() {
   // ROS 1 queue 0 + tcpNoDelay -> reliable with depth 50 (rclcpp has no unbounded depth).
   perimeterSubscriber = n->create_subscription<mower_msgs::msg::Perimeter>(
       "/mower/perimeter", rclcpp::QoS(50), perimeterReceived);
-  perimeterClient = n->create_client<mower_msgs::srv::PerimeterControlSrv>("/mower_service/perimeter_listen");
+  perimeterClient = n->create_client<mower_msgs::srv::PerimeterControlSrv>(
+      "/mower_service/perimeter_listen", rclcpp::ServicesQoS(), serviceClientGroup);
   mower_logic::ServiceCall<mower_msgs::srv::PerimeterControlSrv> p;
   direction = config.perimeter_signal > 0 ? 1 : -1;
   p.request.listen_on = direction * config.perimeter_signal;

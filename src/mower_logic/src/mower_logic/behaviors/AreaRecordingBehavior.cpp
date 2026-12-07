@@ -26,6 +26,7 @@ static std::ostream& operator<<(std::ostream& os, const geometry_msgs::msg::Pose
           << p.orientation.z << ", " << p.orientation.w << ")";
 }
 
+extern rclcpp::CallbackGroup::SharedPtr serviceClientGroup;  // task-299, see mower_logic.cpp
 extern rclcpp::Client<mower_map::srv::GetDockingPointSrv>::SharedPtr dockingPointClient;
 extern rclcpp::Client<mower_msgs::srv::EmergencyModeSrv>::SharedPtr emergencyClient;
 extern mower_logic::DriveToPoseClient* mbfClient;
@@ -140,8 +141,10 @@ void AreaRecordingBehavior::enter() {
 
   update_actions();
 
-  add_mowing_area_client = n->create_client<mower_map::srv::AddMowingAreaSrv>("mower_map_service/add_mowing_area");
-  set_docking_point_client = n->create_client<mower_map::srv::SetDockingPointSrv>("mower_map_service/set_docking_point");
+  add_mowing_area_client = n->create_client<mower_map::srv::AddMowingAreaSrv>(
+      "mower_map_service/add_mowing_area", rclcpp::ServicesQoS(), serviceClientGroup);
+  set_docking_point_client = n->create_client<mower_map::srv::SetDockingPointSrv>(
+      "mower_map_service/set_docking_point", rclcpp::ServicesQoS(), serviceClientGroup);
 
   marker_pub = n->create_publisher<visualization_msgs::msg::Marker>("area_recorder/progress_visualization", 10);
   map_overlay_pub = n->create_publisher<xbot_msgs::msg::MapOverlay>("xbot_monitoring/map_overlay", 10);

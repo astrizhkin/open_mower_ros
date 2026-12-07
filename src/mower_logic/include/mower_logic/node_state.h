@@ -20,6 +20,11 @@
 extern rclcpp::Node::SharedPtr n;
 extern rclcpp::Clock::SharedPtr nodeClock;
 extern rclcpp::Context::SharedPtr nodeContext;
+// The callback group that carries the REPLY side of every service call this package makes, so a
+// callback that blocks waiting for a reply cannot hold the group that has to deliver it. Created
+// in mower_logic.cpp as soon as the node exists, before the first client; the reason for it, with
+// the release behaviour it works around, is written there (task-299).
+extern rclcpp::CallbackGroup::SharedPtr serviceClientGroup;
 
 // Valid only after the node exists. Every call site in this package is reached from main() after
 // rclcpp::init and the node construction, or from a callback the executor runs.
