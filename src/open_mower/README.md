@@ -16,7 +16,7 @@ Read this page before changing **what starts, in what combination, or with which
 | `launch/include/` | the pieces it composes: comms, sim comms, move_base, localization, teleop, GPS, recording, ESC drivers |
 | `launch/*.launch` | developer and diagnostic entry points, not the product path — table near the bottom |
 | `launch/debug/` | single-subsystem bag replays (`mbf`, `positioning`, `slip`) |
-| [`params/`](params/README.md) | costmap, planner, twist_mux, gamepad and per-body hardware parameters — **the page owns which file is loaded by which include, which are dead, and which are set twice** |
+| [`params/`](params/README.md) | costmap, planner, twist_mux, gamepad and per-body hardware parameters — **the page owns which file is loaded by which include, which are dead, and which are set twice**, and the two rules a cross-node parameter read has to obey |
 | `rviz/` | display configs. No launch file in the product path starts rviz |
 | `config/mower_config.sh.example` | a dead pointer — one commented line saying the config moved elsewhere, no variables in it. The live env file lives on the machine, not in the repo |
 
