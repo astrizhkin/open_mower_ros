@@ -336,7 +336,11 @@ and cannot be paused. In order, it:
 - it reads its 61 parameters first, and **a value it cannot parse stops it there with exit 6** —
   see "A parameter this node cannot parse stops the node" below;
 - it waits **indefinitely** for the first `/mower/status`, `/xbot_positioning/xb_pose` and
-  `/xbot_positioning/odom_3d_out` (`:1037-1067`);
+  `/xbot_positioning/odom_3d_out` (`:1037-1067`). **The odom half of that wait is a wire-name question, not a
+  node question:** on this branch `/xbot_positioning/odom_3d_out` exists only because
+  `launch/ros2/include/_localization.launch.py` remaps it back — before that remap this is where the node
+  stopped, in an unbounded wait, with no marker ever printed. The mechanism, the names still unprefixed and
+  why the pinned lists cannot see it: [the launch tree page](../open_mower/launch/README.md).
 - then it waits **60 s each** for `mower_service/emergency`, `slic3r_coverage_planner/plan_path`,
   `mower_service/mow_enabled`, `xbot_positioning/set_gps_state`, `xbot_positioning/set_robot_pose`
   (exit **1**, `:1069-1117`), then `mower_map_service/get_mowing_area`, `get_mowing_areas`,
@@ -370,26 +374,44 @@ base-station RTCM 1005 fix (`:870-873`).
 (`src/mower_simulation/src/mower_comms_sim.cpp:400`) and serves both `mower_service/mow_enabled` and
 `mower_service/emergency` (`:410-411`), so every startup gate above passes.
 
-What the sim **stubs** (`mower_comms_sim.cpp:147-172,205-213`):
+What the sim **stubs** (`mower_comms_sim.cpp`: `publishStatus()` and `fillEscStatus()`):
 
 - battery is a constant: `v_battery = 39.0`, `v_charge = 0.0`, `battery_soc = 95`, temperatures 20 °C —
   so no battery, charging or temperature docking trigger can ever fire;
-- every ESC reports `ESC_STATUS_OK`, `rpm = 0`, currents and tacho 0;
-- `mow_enabled` in the status message is hard-coded `true` (`:172`) regardless of what the service was
-  called with;
+- every **wheel** ESC reports `ESC_STATUS_OK`, `rpm = 0`, currents and tacho 0. The blade is the one shaft
+  the simulator now models: `updateBladeRpm()` ramps the constructed member `sim_blade_rpm`
+  (`kBladeRpmAtFullPower`, `kBladeRpmRampPerTick`) from the duty `mower_service/mow_enabled` was given;
+- `mow_enabled` in the status message now reports that same blade-enable state
+  (`status_msg.mow_enabled = mower_enabled != 0`) — it used to be hard-coded `true` regardless of what the
+  service was called with;
 - rain, IMU and low-level timeouts are hard-coded `false`.
+
+**Both blade bullets changed on this branch, and neither produces a measurement.** The reported shaft speed is
+a simulator constant scaled by the commanded duty — never a reading — and the field-by-field states with their
+measurements belong to [mower_simulation's page](../mower_simulation/README.md).
 
 What is **not** stubbed: planning, the map service, `move_base_flex`/`FTCPlanner`, positioning, and the
 whole behaviour machine — the behaviour logic under test is the real thing.
 
 Two consequences worth knowing before you automate a mowing run in sim:
 
-- because `v_charge = 0.0`, `IDLE` never takes the undock branch (`IdleBehavior.cpp:93`): a sim run goes
-  `IDLE → MOWING` directly, and `UNDOCKING` is never exercised;
-- the blade-RPM emergency (`mower_logic.cpp:606-621`) is armed by `enable_mower` **and** the behaviour
-  asking for the blade, and the sim always reports `rpm = 0`. With `OM_ENABLE_MOWER=True` a sim run that
-  enters `MOWING` trips `EMERGENCY_ESC` ten seconds later. `enable_mower` defaults to `False`
-  (`cfg:28`), which is why this does not fire in a default sim bring-up.
+- because `v_charge = 0.0`, `IDLE` never takes the undock branch (the `last_status.v_charge > charger_min_voltage`
+  test in `IdleBehavior::execute()`): whenever the behaviour machine is running at all, a sim run goes
+  `IDLE → MOWING` directly and `UNDOCKING` is never exercised;
+- the blade-RPM emergency lives in `checkSafety()` — the callback on the 0.5 s `safety_timer`. While
+  `mowerShouldBeOn` (`enable_mower` **and** the current behaviour's `mower_enabled()` **and**
+  `mower_power_max * mower_power > 0`), `mow_esc_status.rpm < 1000` sustained for 10 s raises `EMERGENCY_ESC`
+  with reason *"mower blade low RPM"*. **The shipped configuration arms it:** on a product start `enable_mower`
+  is not the `False` spelled in `cfg/MowerLogic.cfg` but comes from the required `OM_ENABLE_MOWER`
+  (`launch/ros2/open_mower.launch.py`), which the corrected deployed env copy sets `true`. **It has never been
+  observed to fire on this branch, and on this branch it cannot be:** that timer sits on the executor
+  **task-299** reports as unserviced, so the check does not run in simulation at any state; the reviewer
+  measured `/mower_logic/current_state` with `Publisher count: 1` and `samples=0` over a 15 s window on the
+  shipped artifact. What this page used to claim — the sim always reports `rpm = 0`, so a sim run that enters
+  `MOWING` trips it ten seconds later — is now wrong in both halves: the sim no longer reports a dead shaft
+  while commanding the blade, and no simulation on this branch has been observed past `IDLE`. **Neither state
+  is evidence that this emergency works**; the field states are on
+  [mower_simulation's page](../mower_simulation/README.md).
 
 ---
 
