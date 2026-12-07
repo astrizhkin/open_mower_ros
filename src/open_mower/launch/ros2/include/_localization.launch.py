@@ -34,6 +34,15 @@ def generate_launch_description():
                 ("twist_in", "/mower/measured_vel"),
                 ("xb_pose_in", "xbot_driver_gps/xb_pose"),
                 ("xb_pose_out", "xbot_positioning/xb_pose"),
+                # task-12: ROS 1's `ros::NodeHandle nh("xbot_positioning")` put every relative
+                # publisher under the xbot_positioning/ prefix; the port creates the node with no
+                # namespace, so the wire name was lost. xb_pose_out was repaired by the line
+                # above; odom_3d_out was not — and mower_logic subscribes the prefixed name
+                # absolutely (mower_logic.cpp:1243), so its init waits for a pose feed that no
+                # shipped graph produces. One name, the one a consumer in this tree subscribes
+                # to: the other relative names of this node (odom_2d_out, gps_vel, debug topics)
+                # have no consumer on this branch and are reported, not renamed, per task-12.
+                ("odom_3d_out", "xbot_positioning/odom_3d_out"),
             ],
         ),
         # <param name="accel_bias_x" value="$(env OM_ACCEL_BIAS_X)"/>

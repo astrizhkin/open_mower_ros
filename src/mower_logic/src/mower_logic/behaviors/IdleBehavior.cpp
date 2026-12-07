@@ -21,7 +21,7 @@
 #include "PerimeterDocking.h"
 
 extern void stopMoving(std::string reason);
-extern void setEmergencyMode(bool emergency);
+extern void setEmergencyMode(bool set_reset, uint8_t emergency_bit, std::string reason, double duration_sec);
 extern void setGPS(bool enabled, std::string reason);
 extern void setRobotPose(geometry_msgs::msg::Pose &pose, std::string reason);
 extern void registerActions(std::string prefix, const std::vector<xbot_msgs::msg::ActionInfo> &actions);

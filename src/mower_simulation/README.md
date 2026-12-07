@@ -7,7 +7,7 @@ executables and not the other**, and the shipped launch graphs run different one
 
 ## The package has two nodes, and they are not the same simulation
 
-| | `mower_comms_sim` (441 lines) | `mower_simulation` (271 lines) |
+| | `mower_comms_sim` | `mower_simulation` |
 |---|---|---|
 | stands in for | **`mower_comms`** — same node name, same parameter block | the **low-level board + positioning**, plus a `mobile_robot_simulator` partner |
 | started by | [`open_mower.launch:7`](../open_mower/launch/open_mower.launch#L7) →
@@ -34,27 +34,30 @@ needs the qualifier above. The node-name contract is already covered on
 ## The core hazard: `mower_comms_sim`'s `Status` is a wall of constants
 
 `publishStatus()` in the `mower_comms` stand-in fills the message like this
-([`mower_comms_sim.cpp:156`](src/mower_comms_sim.cpp#L156), body quoted in order):
+([`publishStatus()`](src/mower_comms_sim.cpp), fields in order). **The `mow_enabled` row is no longer a
+constant on this branch**; every other row is as written:
 
 | field | sim value | kind |
 |---|---|---|
 | `mower_status` | `MOWER_STATUS_OK` | **constant** |
 | `raspberry_pi_power` | `true` | **constant** |
 | `charging` | `false` | **constant** |
-| `esc_power` | `last_high_level_status.state != HIGH_LEVEL_STATE_IDLE` | **derived** — the only one, and the comment says *"simulate low level board reaction to high level status IDLE"* |
+| `esc_power` | `last_high_level_status.state != HIGH_LEVEL_STATE_IDLE` | **derived** — the only derived row until this branch, and the comment says *"simulate low level board reaction to high level status IDLE"* |
 | `rain_detected` | `false` | **constant** |
 | `uss_timeout` | `false` | **constant** |
 | `imu_timeout` | `false` | **constant** |
 | `battery_empty` | `false` | **constant** |
 | `bms_timeout` | `false` | **constant** |
 | `ll_timeout` | `false` | **constant** |
-| `mow_enabled` | `true` | **constant** |
+| `mow_enabled` | `mower_enabled != 0` — the blade enable the `mower_service/mow_enabled` handler was last given | **derived on this branch.** It was a **constant `true`** before it; the real node makes the same assignment (`mower_comms.cpp`, `status_msg.mow_enabled = mower_enabled`) |
 
 **Every timeout and fault flag in the message is hard-coded to the healthy value.** This is worse than the "a zero
 that means *not measured*" problem [the `mower_msgs` page](../mower_msgs/README.md) records: here the field does
 not read zero, it reads **healthy**. A test built on this node cannot observe a USS timeout, an IMU timeout, a BMS
-timeout, a low-level timeout, a flat battery, rain, or a mower that is not enabled — because the node has no way
-to report any of them.
+timeout, a low-level timeout, a flat battery or rain — because the node has no way to report any of them.
+**The blade enable is the one flag that left that set on this branch:** `mow_enabled` now answers with the state
+the board was asked for, so a sim run *can* report a blade that is not enabled. The section
+"The blade shaft" below says what the node reports, and what it still cannot.
 
 The sensor streams are constants too, in the same way:
 
@@ -85,31 +88,29 @@ The sensor streams are constants too, in the same way:
 The table above covers `Status`, USS and Contact. This closes the three I left open. **Nothing here was run**:
 every row is read from source, and where a value is derived I say what it is derived from.
 
-### `ESCStatus` — five identical copies, and two of them are non-zero constants
+### `ESCStatus` — one fill for all five ESCs, and the blade's `rpm` is now written after it
 
-The simulator has **one** fill and applies it to **all five** ESC fields — four wheels **and the blade**
-([`mower_comms_sim.cpp:215-219`](src/mower_comms_sim.cpp#L215)):
+The simulator has **one** fill — `fillEscStatus()` — and applies it to **all five** ESC fields, four wheels
+**and the blade** ([`fillEscStatus()`](src/mower_comms_sim.cpp)). On this branch `publishStatus()` then
+overwrites **one** field the fill had zeroed: `status_msg.mow_esc_status.rpm`, from the ramped member
+`sim_blade_rpm`. That is the only difference between the blade's ESC block and the wheels', and it is why
+the blade gets its own section below.
 
-| field | real producer ([`mower_comms.cpp`](../mower_comms/src/mower_comms.cpp)) | sim ([`:147-154`](src/mower_comms_sim.cpp#L147)) | observable in sim? |
+| field | real producer ([`mower_comms.cpp`](../mower_comms/src/mower_comms.cpp)) | sim ([`fillEscStatus()`](src/mower_comms_sim.cpp)) | observable in sim? |
 |---|---|---|---|
 | `status` | derived from the xESC fault code: `OFF` when `esc_power` is false (`:305`), `DISCONNECTED` (`:310`), `ERROR` (`:314`), `OK` (`:317`), `OVERHEATED` on either over-temp bit (`:320-324`) | **`ESC_STATUS_OK`, always** | **No.** `DISCONNECTED`, `ERROR`, `OVERHEATED`, `STALLED`, `SLIP` can never appear. |
 | `temperature_motor` | `vesc_status.state.temperature_motor` (`:331`) | **`40`, always** | **No — and this is the trap.** It is not zero, it is a plausible reading. |
 | `temperature_pcb` | `vesc_status.state.temperature_pcb` (`:332`) | **`45`, always** | **No.** Same shape. |
-| `rpm` | `vesc_status.state.rpm` (`:329`) | **`0`, always** | **No.** See the consequence below. |
+| `rpm` | `vesc_status.state.rpm` | wheels: **`0`, always** — that fill. blade: the fill's `0` is then overwritten by `status_msg.mow_esc_status.rpm = static_cast<int16_t>(sim_blade_rpm)` — see "The blade shaft" below | wheels: **No.** blade: **the shape only** — a constructed number, never a reading |
 | `tacho` | `vesc_status.state.tacho` (`:328`) | `0`, always | No. |
 | `current` | `vesc_status.state.current_input` (`:330`) | `0`, always | No. |
 | `xesc_status` | the raw fault bits, OR-ed across an axle (`:482-483`) | **never assigned** — default-initialised | No. |
 
-Two consequences that are not stylistic:
+Three consequences that are not stylistic:
 
-- **`rpm = 0` while `mow_enabled = true`.** `mower_logic` implements a genuine safety check: with
-  `enable_mower` set and commanded blade power above zero, `mow_esc_status.rpm < 1000` sustained for 10 s raises
-  `EMERGENCY_ESC` with reason *"mower blade low RPM"*
-  ([`mower_logic.cpp:606-621`](../mower_logic/src/mower_logic/mower_logic.cpp#L606)). The simulator reports
-  `mow_enabled = true` ([`mower_comms_sim.cpp:172`](src/mower_comms_sim.cpp#L172)) and `rpm = 0`
-  ([`:151`](src/mower_comms_sim.cpp#L151)) at the same time. **I did not run this, so I am not reporting an
-  observed trip** — the statement is that the two fields the check reads are hard-coded to values on opposite
-  sides of it, and one mowing sim run settles it either way.
+- **The two fields the blade check reads used to be hard-coded on opposite sides of it.** That sentence was true
+  and stopped being true on this branch; what replaced it, and what it still does not prove, is the whole subject
+  of the next section rather than a bullet.
 - **`fillEscStatus` ignores `esc_power`.** The real node's first branch is `esc_power == false → ESC_STATUS_OFF`
   ([`mower_comms.cpp:305`](../mower_comms/src/mower_comms.cpp#L305)), and `esc_power` is the one `Status` field
   the simulator *does* derive ([`mower_comms_sim.cpp:165`](src/mower_comms_sim.cpp#L165)). So in the simulator the
@@ -125,6 +126,79 @@ Two consequences that are not stylistic:
   never satisfies it. **A disconnected wheel is the most ordinary real fault there is, and the simulator has no
   state in which it can be seen.** A sim run that never raises an ESC emergency is therefore not evidence that
   any of these emergencies works.
+
+### The blade shaft: a constructed speed, and a safety check nobody has seen fire
+
+**This section is about this branch.** Before it, the simulator reported the blade enabled **and** its shaft at
+rest in the same message; that combination is gone, and what replaced it needs its own reading.
+
+`updateBladeRpm()` — called from `publishActuatorsTimerTask()`, between `publishActuators()` and
+`publishStatus()` — ramps the member `sim_blade_rpm` toward a target built from the simulator's **own blade
+state**, and `publishStatus()` assigns it: `status_msg.mow_esc_status.rpm = static_cast<int16_t>(sim_blade_rpm)`,
+after `fillEscStatus()` has zeroed all five ESC fields. The same change moved the enable flag:
+`status_msg.mow_enabled = mower_enabled != 0`, the same assignment the real node makes
+(`mower_comms.cpp`: `status_msg.mow_enabled = mower_enabled`).
+
+**The reported speed is a simulator constant by construction, never a reading.** The constants are
+`kBladeRpmAtFullPower` (3000.0) and `kBladeRpmRampPerTick` (60.0), and the comment beside them says *"a constant
+the simulator fabricates, not a reading from anything"*; the member's own comment repeats *"never a reading"*.
+What is real is the **shape**: the target is `kBladeRpmAtFullPower * speed_mow`, `speed_mow` is the duty the
+`mower_service/mow_enabled` handler was given and is signed by `mow_direction`
+(`speed_mow = mow_direction ? mow_power : -mow_power`), so the sign is the sign a real shaft's rpm would have,
+and the magnitude follows the commanded duty. The target is zero unless **both** the blade is enabled and the
+blade ESC is declared enabled (`mower_esc_enabled`, the required parameter the sim launch feeds from
+`OM_ENABLE_MOWER` — the same name that feeds the logic-side `enable_mower`, so the two cannot drift), and
+`publishActuators()` zeroes `speed_mow` on `isEmergency()`. The ramp is sized against this node's 20 ms status
+tick, so a shaft reaches its target over a fraction of a second instead of in one step.
+
+**There is no single figure to quote, because the value scales with the duty.** The measurements below commanded
+duty `0.375`, which is the product of the `MowerLogic.cfg` defaults `mower_power_max` (0.5) and `mower_power`
+(0.75) — the duty `mower_logic` sends when it asks for the blade (`power = config_copy.mower_power_max * power`
+before `mow_srv.request.mow_power`) — and `3000 × 0.375 = 1125`. The corrected deployed env copy
+(`striga-container/striga-ros2.env`) sets `OM_MOWER_POWER_MAX=0.55`, so that deployment would put a different
+number on the wire; nobody has measured that one, and none of these numbers is a shaft speed.
+
+Measured states, from two authors. The branch author captured blade OFF, ON, and emergency
+(`team/epic/epic-1-ros2/artifacts/task-12/`, `30-A` … `30-E`); the reviewer measured two states the author did
+not — **boot with nothing commanded**, and **the blade ESC declared disabled** — in the `omrev-297-*` runs
+(`team/epic/epic-1-ros2/reviews/task-12-probes/`, runs A/C/D). The author's capture is the narrower set; read
+the table, not just the author's record:
+
+| state | `mow_enabled` | the five ESC fields' `rpm` | who measured it |
+|---|---|---|---|
+| boot, nothing commanded — the production image, before this branch | `true` | five `0` | reviewer, run A |
+| boot, nothing commanded — this branch | **`false`** | five `0` | reviewer, run D |
+| blade ON at duty 0.375 | `true` | **blade `1125`; the four wheel ESCs stay `0`** | author `30-C`, reviewer run D |
+| blade ESC disabled (`OM_ENABLE_MOWER=False` → `mower_esc_enabled` false), blade commanded ON at 1.0 | `true` — what the board was asked for | five `0` | **reviewer run C only** |
+| blade commanded back OFF | `false` | five `0` | author `30-E`, reviewer run D |
+| simulator in emergency, blade ON | `true` | five `0` (`publishActuators()` zeroes `speed_mow`) | author `30-D` |
+
+So this is not a simulator that always looks healthy, and not one that always looks busy: the enable flag
+reports what was asked of the board, and the shaft reports what is actually powered. The wheels' `rpm` stays 0 —
+their motion leaves the simulator through the `measured_vel` odometry path, not through an ESC field — and
+`fillEscStatus()` still pins the wheel status, temperatures, currents and tacho exactly as the table above says.
+
+**One case is recorded as unresolved, because it decides whether the check below gets to run at all.**
+`publishActuators()` also zeroes `speed_mow` when no `cmd_vel` has arrived for 25 s, so "blade ON, navigation
+quiet" *should* decay the field to zero. The reviewer could not confirm that: with the blade ON and no `cmd_vel`
+traffic at all the field still read `1125` at +3 s. The code path exists; the measurement does not show it
+acting. That question belongs to a re-run after the executor defect is fixed (task-299) — see the reviewer's
+note **N2** in `team/epic/epic-1-ros2/reviews/task-12-sim-blade-rpm.md`.
+
+**The consequence, restated: the check is real, it is armed, and it has never been observed to fire on this
+branch.** `mower_logic`'s `checkSafety()` — the callback on the 0.5 s `safety_timer` — raises `EMERGENCY_ESC`
+with reason *"mower blade low RPM"* while `mowerShouldBeOn` (the `enable_mower` parameter, **and** the current
+behaviour's `mower_enabled()`, **and** `mower_power_max * mower_power > 0`) holds with
+`mow_esc_status.rpm < 1000` for 10 s or more. The shipped configuration arms it: on a product start `enable_mower`
+is not the `False` spelled in `cfg/MowerLogic.cfg` but comes from the required `OM_ENABLE_MOWER`
+(`launch/ros2/open_mower.launch.py`), which the corrected env copy sets `true`. **No simulation on this branch
+has been seen to trip it, and on this branch it cannot be:** that timer runs on the executor
+**task-299** reports as unserviced — the behaviour server initialises and then publishes nothing, so the safety
+check never runs at any state. The reviewer measured the same silence independently: `/mower_logic/current_state`
+with `Publisher count: 1` and `samples=0` over a 15 s echo window on the shipped artifact. **Read the state table
+above as what the simulator now reports, not as evidence that the blade safety check works.** Before this branch
+the check had contradictory inputs and no observer; now its inputs agree and it is still, on this branch,
+unscheduled.
 
 ### `HighLevelStatus` — not produced by either comms node, but several of its fields are downstream of the constants
 
@@ -150,7 +224,7 @@ as a whole that sentence over-reaches. `publishStatus()` continues past where I 
 drive, with durations and auto-reset on expiry ([`:110-115`](src/mower_comms_sim.cpp#L110)). **Those two fields
 are genuinely modelled, and the emergency semantics are the most faithful part of the simulator.** The constants
 are the *timeout and fault* flags (`uss_timeout`, `imu_timeout`, `bms_timeout`, `ll_timeout`, `battery_empty`,
-`rain_detected`, `mower_status`, `mow_enabled`) and the battery numbers
+`rain_detected`, `mower_status`) and the battery numbers
 (`v_battery = 39.0`, `v_charge = 0.0`, `battery_soc = 95`, [`:208-211`](src/mower_comms_sim.cpp#L208)).
 
 ### `Imu` — the gyro is a copy of the command, so it cannot disagree with it
@@ -190,7 +264,10 @@ Pulling the three tables together: a sim run is evidence about **behaviour trans
 planner, the emergency-bit model, and the `HighLevelStatus` fields derived from the behaviour**. It is **not**
 evidence about any ESC telemetry, any battery state, any timeout flag, any IMU axis except commanded yaw, or the
 `is_charging` and `battery_percent` numbers an operator sees in the app. Acceptance pages that quote those
-numbers from a sim run are quoting constants, and should say so.
+numbers from a sim run are quoting constants, and should say so. **The one carve-out on this branch is the blade
+shaft:** `mow_esc_status.rpm` now tracks the simulator's own blade state and duty, which makes it evidence about
+*whether the blade was asked for and powered* — and still nothing at all about a real shaft's speed, since the
+number is `kBladeRpmAtFullPower` scaled by the duty. Say which of the two a quoted figure is.
 
 ## The 8 `dynamic_reconfigure` parameters — and which node owns them
 
@@ -270,7 +347,9 @@ take, in order of cost:
 2. **The `Status`-of-constants problem should be fixed during the port, not after.** A simulator that reports
    every fault flag healthy cannot be the harness for testing fault handling; making those fields settable is what
    turns this package into a test rig. The eight `MowerSimulation.cfg` knobs are the precedent for how to do it —
-   and they are on the wrong node today.
+   and they are on the wrong node today. **Partly overtaken on this branch, for the blade alone:** `mow_enabled`
+   and `mow_esc_status.rpm` now follow the simulator's own blade state rather than a constant — see "The blade
+   shaft". Every other fault and timeout flag in the message is still hard-coded healthy.
 3. **`/cmd_vel_safe` needs a decision**: either the sim stops publishing a topic the real graph has no producer
    for, or the real graph gains one. Either way the two must match before sim-derived tests are trusted for the
    drive path.

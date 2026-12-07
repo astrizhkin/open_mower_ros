@@ -216,6 +216,58 @@ no longer a plan, so it gets a factual description rather than a wish:
 - **What is still not true.** The product start does not come up on this branch: the transcription names
   packages the branch does not build. A green gate against stubs is not a bring-up.
 
+### The `xbot_positioning/` prefix — one private handle, one name restored, five still bare
+
+**Mechanism first, because the wrong version of it is sitting in the launch tree as a comment.** ROS 1's
+`xbot_positioning.cpp` declares `ros::NodeHandle n; ros::NodeHandle paramNh("~");` and puts **every** publisher
+on `paramNh`. A private handle resolves against the **node name**, so the wire names carried the
+`xbot_positioning/` prefix because that is what the launch called the node — no namespaced handle
+(`ros::NodeHandle nh("xbot_positioning")`) was ever involved, which is what the comment above the new remap in
+`launch/ros2/include/_localization.launch.py` claims. The remap is right; that sentence is a one-line comment
+correction for a code task, and this page states the mechanism instead of editing the launch file.
+
+**What the port did.** `include/_localization.launch.py` sets the **node name**
+(`Node(package="xbot_positioning", executable="xbot_positioning", name="xbot_positioning", …)`) and no
+namespace, and the node hands **seven** publisher names to `create_publisher(...)` relative to the node handle —
+so each one of them goes out **unprefixed**. The launch tree's answer is a remap per name, and two of the seven
+have one: `xb_pose_out` (repaired earlier) and `odom_3d_out` (this branch).
+
+**The five still unrepaired, and the switch that would show them:** `odom_2d_out` behind `publish_2d_odom`;
+`kalman_state`, `gps_vel`, `gps_baselink` and `debug_expected_motion_vector` behind `debug`. Both switches
+default to `false` in `xbot_positioning.cpp`, `_localization.launch.py` passes `debug: False` inline, and
+neither switch is set by the converted parameter copy
+(`striga-container/mower_params-ros2/localization-ros2.yaml`). So they are latent: at this tip
+`ros2 node info /xbot_positioning` lists `/xbot_positioning/odom_3d_out` and `/xbot_positioning/xb_pose` as the
+node's only data publishers besides `/tf`
+(`team/epic/epic-1-ros2/reviews/task-12-probes/rev297-E-xbot-positioning-node-info.txt`). Enable either switch
+and the five go out unprefixed
+while the entry points that use them spell the prefixed form — `launch/ros2/debug/positioning.launch.py` and
+`launch/ros2/test_playback.launch.py` remap `/xbot_positioning/kalman_state`,
+`/xbot_positioning/odom_2d_out` and `/xbot_positioning/debug_expected_motion_vector`, and
+`rviz/playback.rviz` displays `/xbot_positioning/odom_3d_out`. **A remap whose "from" name is not a name the
+node publishes binds to nothing**, which is how a name lost in a port survives every check and still ships.
+
+**Why the lost `odom_3d_out` was not cosmetic.** `mower_logic` subscribes it **absolutely**
+(`create_subscription<nav_msgs::msg::Odometry>("/xbot_positioning/odom_3d_out", …)` in `mower_logic.cpp`) and
+then waits indefinitely for the first message in `run()`'s startup waits — the loop has no timeout, and the
+readiness marker prints only after it, so "never ready" is the whole symptom. The state reporter
+(`monitoring.cpp`, the part of `mower_logic` that feeds the app's state) subscribes the same name **relative**, so
+a second consumer wanted it too. Measured on the production image before the remap: the bare `/odom_3d_out` had a
+publisher, `/xbot_positioning/odom_3d_out` was not a known topic, the node printed its odom wait and the
+readiness marker never printed. On the branch that adds
+the remap, the prefixed name carries ~10 Hz odometry and that marker appears at 27 s. Transcripts:
+`team/epic/epic-1-ros2/reviews/task-12-probes/` (`rev297-A-*`, `rev297-E-*`).
+
+**The pinned lists cannot see this class of fault.** Their `publishes=` column pins **one designated topic per
+node**, transcribed from the ROS 1 sources — the generator's own header says the column is read from source and
+not observed. `xbot_positioning`'s row names `/xbot_positioning/xb_pose`, a name the port had already repaired,
+so a **second** lost name is structurally invisible to the gate: the lists regenerated at the base and at the
+remap commit are byte-identical, which is correct — a topic remap cannot change a node list — and blind. The
+regeneration was done and re-run by a second role; the review records it as finding **M5** in
+`team/epic/epic-1-ros2/reviews/task-12-sim-blade-rpm.md`. What would catch this is a per-name producer/consumer
+cross-check that reads the remappings — nobody has such an instrument, and anything living under `team/tools/`
+is not a gate (TEAM.md §5 rule 19), so say so when a green list is quoted as a green wire.
+
 ### What the package installs, and what it stopped installing
 
 `../CMakeLists.txt` installs `launch params rviz config` into `share/open_mower`. Until task-223 the only
