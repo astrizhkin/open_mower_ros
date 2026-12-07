@@ -185,20 +185,26 @@ traffic at all the field still read `1125` at +3 s. The code path exists; the me
 acting. That question belongs to a re-run after the executor defect is fixed (task-299) — see the reviewer's
 note **N2** in `team/epic/epic-1-ros2/reviews/task-12-sim-blade-rpm.md`.
 
-**The consequence, restated: the check is real, it is armed, and it has never been observed to fire on this
-branch.** `mower_logic`'s `checkSafety()` — the callback on the 0.5 s `safety_timer` — raises `EMERGENCY_ESC`
-with reason *"mower blade low RPM"* while `mowerShouldBeOn` (the `enable_mower` parameter, **and** the current
-behaviour's `mower_enabled()`, **and** `mower_power_max * mower_power > 0`) holds with
-`mow_esc_status.rpm < 1000` for 10 s or more. The shipped configuration arms it: on a product start `enable_mower`
-is not the `False` spelled in `cfg/MowerLogic.cfg` but comes from the required `OM_ENABLE_MOWER`
-(`launch/ros2/open_mower.launch.py`), which the corrected env copy sets `true`. **No simulation on this branch
-has been seen to trip it, and on this branch it cannot be:** that timer runs on the executor
-**task-299** reports as unserviced — the behaviour server initialises and then publishes nothing, so the safety
-check never runs at any state. The reviewer measured the same silence independently: `/mower_logic/current_state`
-with `Publisher count: 1` and `samples=0` over a 15 s echo window on the shipped artifact. **Read the state table
-above as what the simulator now reports, not as evidence that the blade safety check works.** Before this branch
-the check had contradictory inputs and no observer; now its inputs agree and it is still, on this branch,
-unscheduled.
+**The consequence, restated: the check is real, it is armed, and it runs — the emergency itself is still
+neither demonstrated nor excluded.** `mower_logic`'s `checkSafety()` — the callback on the 0.5 s
+`safety_timer` — raises `EMERGENCY_ESC` with reason *"mower blade low RPM"* while `mowerShouldBeOn` (the
+`enable_mower` parameter, **and** the current behaviour's `mower_enabled()`, **and**
+`mower_power_max * mower_power > 0`) holds with `mow_esc_status.rpm < 1000` for 10 s or more. The shipped
+configuration arms it: on a product start `enable_mower` is not the `False` spelled in `cfg/MowerLogic.cfg`
+but comes from the required `OM_ENABLE_MOWER` (`launch/ros2/open_mower.launch.py`), which the corrected env
+copy sets `true`. **The timer is serviced:** every rclcpp service client of that node takes its reply in
+`serviceClientGroup` — a callback group separate from the default group that carries `safety_timer` — so a
+blocking service call made from a callback no longer holds the group the timer is in. Measured on a cold
+dev-image build of `mower_logic` (2026-12-07; commands and outputs in
+`team/epic/epic-1-ros2/reviews/task-299-logic-executor.md`): the check's own `GPS quality:` log line appears
+after `Entered state: IDLE`, `/mower_logic/current_state` publishes at 1 Hz, and a `ros2 topic echo --once`
+sample carries `battery_percent` and `gps_quality_percent` — the fields only `checkSafety()` writes. **No
+simulation on this branch has been seen to trip the emergency, and none has yet been able to:**
+`Entered state: MOWING` has never been held long enough for the 10 s `mowerShouldBeOn` window to elapse —
+the run that reached `MOWING` through the `actionJson` seam was back in `DOCKING` inside a second, driven
+by the simulator's own state. **Read the state table above as what the simulator now reports, not as
+evidence that the blade safety check works** — a sentence claiming that needs a sim run holding `MOWING`
+for ≥ 10 s while `mowerShouldBeOn` holds.
 
 ### `HighLevelStatus` — not produced by either comms node, but several of its fields are downstream of the constants
 

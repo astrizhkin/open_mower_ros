@@ -94,6 +94,10 @@
 rclcpp::Node::SharedPtr n;
 rclcpp::Clock::SharedPtr nodeClock;
 rclcpp::Context::SharedPtr nodeContext;
+// The group that carries the REPLY side of every service call this package makes.
+// Declared for the behaviour classes in mower_logic/node_state.h; defined here next to the
+// node it belongs to, and created below as soon as that node exists.
+rclcpp::CallbackGroup::SharedPtr serviceClientGroup;
 
 rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_pub;
 rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr path_pub;
@@ -1168,6 +1172,23 @@ static int run(int argc, char** argv) {
   n = std::make_shared<rclcpp::Node>("mower_logic");
   nodeClock = n->get_clock();
   nodeContext = n->get_node_base_interface()->get_context();
+  // task-299. Every entity created without an explicit callback group lands in the node's ONE
+  // default group, and this release creates that group as MutuallyExclusive
+  // (rclcpp/src/rclcpp/node_interfaces/node_base.cpp, branch jazzy: "Default callback group is
+  // mutually exclusive …" -> create_callback_group(CallbackGroupType::MutuallyExclusive, true)).
+  // While one callback of such a group is running the executor skips every other entity of it
+  // (rclcpp/src/rclcpp/executor.cpp: `if (!callback_group || !callback_group->can_be_taken_from())
+  // continue;`, and `can_be_taken_from().store(false)` before the execute, restored after).
+  // Every service call in this package waits for its reply on the calling thread, because ROS 1's
+  // `client.call()` blocked and service_call.h keeps that contract (unbounded, sliced) — so a
+  // blocking call made from a timer or subscription callback holds the very group that has to
+  // take its own reply, and nothing in the node runs again: no timer, no subscription, no service
+  // server. ROS 1 could not fail this way: its `call()` read the reply on the calling thread,
+  // outside the callback queue, so AsyncSpinner(1) blocked in a call and still got the answer.
+  // Giving the reply waitables their own group is what rclcpp's create_client parameter is for
+  // ("group: Callback group to handle the reply to service calls", rclcpp/node.hpp of this
+  // release). The caller's group and the reply's group are then separate, as they were in ROS 1.
+  serviceClientGroup = n->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
 
   RCLCPP_INFO(lg(), "[mower_logic] Main");
   buildRootActions();
@@ -1207,24 +1228,38 @@ static int run(int argc, char** argv) {
       n->create_publisher<mower_msgs::msg::HighLevelStatus>("mower_logic/current_state",
                                                             rclcpp::QoS(100).transient_local());
 
-  pathClient = n->create_client<slic3r_coverage_planner::srv::PlanPath>(endpoints.plan_path);
-  getAreaClient = n->create_client<mower_map::srv::GetMowingAreaSrv>(endpoints.get_mowing_area);
-  getAreasClient = n->create_client<mower_map::srv::GetMowingAreasSrv>(endpoints.get_mowing_areas);
-  clearMapClient = n->create_client<mower_map::srv::ClearMapSrv>(endpoints.clear_map);
-  newMapClient = n->create_client<mower_map::srv::NewMapSrv>(endpoints.new_map);
+  pathClient = n->create_client<slic3r_coverage_planner::srv::PlanPath>(
+      endpoints.plan_path, rclcpp::ServicesQoS(), serviceClientGroup);
+  getAreaClient = n->create_client<mower_map::srv::GetMowingAreaSrv>(
+      endpoints.get_mowing_area, rclcpp::ServicesQoS(), serviceClientGroup);
+  getAreasClient = n->create_client<mower_map::srv::GetMowingAreasSrv>(
+      endpoints.get_mowing_areas, rclcpp::ServicesQoS(), serviceClientGroup);
+  clearMapClient = n->create_client<mower_map::srv::ClearMapSrv>(
+      endpoints.clear_map, rclcpp::ServicesQoS(), serviceClientGroup);
+  newMapClient = n->create_client<mower_map::srv::NewMapSrv>(
+      endpoints.new_map, rclcpp::ServicesQoS(), serviceClientGroup);
 
-  gpsClient = n->create_client<xbot_positioning::srv::GPSControlSrv>(endpoints.set_gps_state);
-  positioningClient = n->create_client<xbot_positioning::srv::SetPoseSrv>(endpoints.set_robot_pose);
-  actionRegistrationClient = n->create_client<xbot_msgs::srv::RegisterActionsSrv>(endpoints.register_actions);
+  gpsClient = n->create_client<xbot_positioning::srv::GPSControlSrv>(
+      endpoints.set_gps_state, rclcpp::ServicesQoS(), serviceClientGroup);
+  positioningClient = n->create_client<xbot_positioning::srv::SetPoseSrv>(
+      endpoints.set_robot_pose, rclcpp::ServicesQoS(), serviceClientGroup);
+  actionRegistrationClient = n->create_client<xbot_msgs::srv::RegisterActionsSrv>(
+      endpoints.register_actions, rclcpp::ServicesQoS(), serviceClientGroup);
 
-  mowClient = n->create_client<mower_msgs::srv::MowerControlSrv>(endpoints.mow_enabled);
-  emergencyClient = n->create_client<mower_msgs::srv::EmergencyModeSrv>(endpoints.emergency);
+  mowClient = n->create_client<mower_msgs::srv::MowerControlSrv>(
+      endpoints.mow_enabled, rclcpp::ServicesQoS(), serviceClientGroup);
+  emergencyClient = n->create_client<mower_msgs::srv::EmergencyModeSrv>(
+      endpoints.emergency, rclcpp::ServicesQoS(), serviceClientGroup);
 
-  dockingPointClient = n->create_client<mower_map::srv::GetDockingPointSrv>(endpoints.get_docking_point);
-  pathProgressClient = n->create_client<ftc_local_planner::srv::PlannerGetProgress>(endpoints.planner_get_progress);
+  dockingPointClient = n->create_client<mower_map::srv::GetDockingPointSrv>(
+      endpoints.get_docking_point, rclcpp::ServicesQoS(), serviceClientGroup);
+  pathProgressClient = n->create_client<ftc_local_planner::srv::PlannerGetProgress>(
+      endpoints.planner_get_progress, rclcpp::ServicesQoS(), serviceClientGroup);
 
-  setNavPointClient = n->create_client<mower_map::srv::SetNavPointSrv>(endpoints.set_nav_point);
-  clearNavPointClient = n->create_client<mower_map::srv::ClearNavPointSrv>(endpoints.clear_nav_point);
+  setNavPointClient = n->create_client<mower_map::srv::SetNavPointSrv>(
+      endpoints.set_nav_point, rclcpp::ServicesQoS(), serviceClientGroup);
+  clearNavPointClient = n->create_client<mower_map::srv::ClearNavPointSrv>(
+      endpoints.clear_nav_point, rclcpp::ServicesQoS(), serviceClientGroup);
   RCLCPP_INFO(lg(), "[mower_logic] Got all services");
 
   followPathOwner = std::make_unique<mower_logic::FollowPathClient>(n, endpoints.follow_path);
