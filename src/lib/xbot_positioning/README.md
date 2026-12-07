@@ -120,11 +120,22 @@ block above. Per §4.1, everything in this table is *"as this repo ships it"*; o
 | in | `twist_in` | remapped to `/mower/measured_vel` ([`_localization.launch:4`](../../open_mower/launch/include/_localization.launch#L4)) |
 | in | `xb_pose_in` | remapped to `xbot_driver_gps/xb_pose` ([`_localization.launch:5`](../../open_mower/launch/include/_localization.launch#L5)) |
 | in | `/initialpose` | RViz initial-pose tool, absolute topic ([`:579`](src/xbot_positioning.cpp#L579)) → `setPose` |
-| out | `odom_3d_out` | [`:561`](src/xbot_positioning.cpp#L561); consumers `mower_logic` ([`mower_logic.cpp:1021`](../../mower_logic/src/mower_logic/mower_logic.cpp#L1021), **queue 0**), `monitoring` ([`:314`](../../mower_logic/src/monitoring/monitoring.cpp#L314)), `mower_utils` ([`ftc_planner_test.cpp:96`](../../mower_utils/src/ftc_planner_test.cpp#L96)), `debug/slip.launch` |
+| out | `odom_3d_out` → **wire `/odom_3d_out`** | `odometry_3d_pub` in [`xbot_positioning.cpp`](src/xbot_positioning.cpp) publishes the bare literal on a node built as `std::make_shared<rclcpp::Node>("xbot_positioning")` — **no namespace**, so no prefix; consumers are `odom_3d_sub` in [`mower_logic.cpp`](../../mower_logic/src/mower_logic/mower_logic.cpp) and `odom_3d_sub` in [`monitoring.cpp`](../../mower_logic/src/monitoring/monitoring.cpp), and both name the **ROS 1** spelling — see the note under the table |
 | out | `xb_pose_out` → `xbot_positioning/xb_pose` | [`:567`](src/xbot_positioning.cpp#L567), remapped at [`_localization.launch:6`](../../open_mower/launch/include/_localization.launch#L6); consumers `mower_logic` ([`:1020`](../../mower_logic/src/mower_logic/mower_logic.cpp#L1020), **queue 0**), `AreaRecordingBehavior` ([`:156,420,429`](../../mower_logic/src/mower_logic/behaviors/AreaRecordingBehavior.cpp#L156), including `waitForMessage`), `monitoring`, `heatmap_generator` |
 | out | `odom_2d_out`, `kalman_state`, `debug_expected_motion_vector`, `gps_vel`, `gps_baselink` | only when the gates above open ([`:563-574`](src/xbot_positioning.cpp#L563)) |
 | service | `xbot_positioning/set_gps_state` | [`:528`](src/xbot_positioning.cpp#L528); client `mower_logic.cpp:999` — this is the live one; the identically-shaped twin in `mower_msgs` (`srv/GPSControlSrv.srv`) has **no server and no client anywhere in this repo**, and [the `mower_msgs` page](../../mower_msgs/README.md#L178) records it as an owner decision, not ours |
 | service | `xbot_positioning/set_robot_pose` | [`:529`](src/xbot_positioning.cpp#L529) |
+
+**The odometry name is not the wire name, and this page used to print the wrong one.** In the ROS 1 line this
+node advertised `odom_3d_out` on a **private handle**, so the handle — the node's own name — supplied the
+`xbot_positioning/` prefix, and nothing in the source ever wrote it. The ROS 2 port copied the literal onto a
+node created **without** a namespace, so the wire name is `/odom_3d_out` while both consumers still ask for
+`xbot_positioning/odom_3d_out`: one name, an endpoint at each end, nothing joining. The `xb_pose_out` row above
+is the same mechanism and **is** repaired — by the launch remap, which is why one output works and the one next
+to it does not. A README that printed the ROS 1 spelling for odometry and the repaired spelling for the pose
+made that invisible from the documentation side, which is why the table now states wire names. What to do about
+it: the re-derivation rule in [the repository agent guide](../../../AGENTS.md); the measured endpoint counts,
+and which image they were measured in: `team/epic/epic-1-ros2/artifacts/task-names-census/names-census-2026-12-07.md`.
 
 `KalmanState.msg` ([`msg/KalmanState.msg`](msg/KalmanState.msg)) is explicitly *"intended for debug purposes"* and
 is only advertised when `debug` is true — so the filter's internal state (including `sl`/`sa`, the speed and
