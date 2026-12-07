@@ -305,6 +305,70 @@ against test instruments. With the stubs deleted, the gate has no way to produce
 its green was always a green **against stubs**, and it proves nothing about the product graph, which
 does not come up yet.
 
+## The endpoint pair — a name that crosses a package boundary
+
+**Why the probe lives here:** a name published by one package and consumed by another has to meet on the
+**wire** name, and a literal in the source is not evidence that it does. When a name has to be re-derived —
+and what to do about a prefix a ROS 1 handle used to supply — is owned by the repository-root agent guide,
+[../../../AGENTS.md](../../../AGENTS.md); this page owns the command, because the pair is a property of a
+**running** graph and this page owns the start.
+
+**Gate first: show the graph is warm.** A zero from a container that has only just started can be an empty
+discovery cache, and a session that reads it as silence spends the next day debugging a topic that was fine.
+Ask one name you know is live, and read no zero until it answers:
+
+```bash
+# in a probe container on the same user-defined network, and the same ROS_DOMAIN_ID, as the graph
+timeout 15 ros2 topic hz --window 5 <a name known to be live>
+# exit 124 — and 124 is not the verdict in either direction: `timeout` returns it both for a name
+# that was publishing steadily and for a name publishing nothing at all. The verdict is the count of
+# `average rate` lines in the captured output. Measured on a warm product graph (2026-12-07, the
+# artifact named at the end of this section): its control, `/mower/status`, printed 13 such lines in
+# the 15 s window, and the name whose publisher had moved printed 0 — same exit code, opposite answers.
+```
+
+**Then read the pair — per name, on both spellings, never from a node list:**
+
+```bash
+ros2 topic info -v '<name>' > info_name.txt
+# capture to a file and read the file; do not pipe through grep and read the pipeline's status.
+# The verdict is in the two count lines:
+# Publisher count: 1
+# Subscription count: 0
+# the other spelling of the same logical name, same run:
+# Publisher count: 0
+# Subscription count: 1
+# and a name no endpoint uses at all prints something else entirely:
+# Unknown topic '/joy'
+```
+
+**`ros2 topic info`'s own exit code is not the verdict.** It printed all three of the above, and the run that
+measured them did not record its code at all — which is the honest way to read a probe whose output, not whose
+status, carries the answer. The pass is **one publisher and at least one subscriber on one name**. `pub=1
+sub=0` on one spelling with `pub=0 sub=1` on another is a name that exists twice and joins nothing, and that
+is exactly what a ported private-handle name leaves behind: the publisher kept the literal, the consumer kept
+the old prefix.
+
+**Cross-check what a node actually created** — the wire spelling, not the intended one:
+
+```bash
+timeout 30 ros2 node info /xbot_positioning > node_info.txt
+# exit 0 — measured for every node probed in that run. The entry under `Publishers:` is the wire name
+# the node made, namespace and all:
+#     /odom_3d_out: nav_msgs/msg/Odometry
+# An endpoint list proves existence, never that the far end chose the same name. The counts decide.
+```
+
+**A pair check over no graph is not a check.** With the product-form start above red there is no graph: every
+count is zero for the same reason `Unknown topic` prints, and an empty process table is not a result. Either
+the graph comes up, or the probe runs against an image that does bring one up — and then name the artifact it
+ran against, because the graph a shipped image brings up is not the graph the source tip describes.
+
+Evidence for every line quoted in this section — the warm control, the per-name counts, and the per-node
+endpoint lists: `team/epic/epic-1-ros2/artifacts/task-names-census/names-census-2026-12-07.md` and the `live/`
+logs beside it. They were measured against a shipped image, not against this source tip; read the artifact's
+own ref table for which tree that image carried.
+
 ## What this page does not cover
 
 - **The start is red, and nothing here makes it green.** A red gate on a known-red tree is honest; a

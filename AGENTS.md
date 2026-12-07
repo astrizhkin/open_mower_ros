@@ -119,6 +119,51 @@ and `devel/` — the catkin names — and **not `install/` or `log/`**, which is
 --merge-install` writes here. **Never `git add -A` in a tree you have built in**; add the paths you
 mean. Removing that output needs a root container, because the container wrote it as root.
 
+## Wire names: what a port has to re-derive
+
+A name is two things: the **literal** in the source, and the **wire name** the graph sees. They are the same
+string only when nothing between them adds a prefix. For a name that **crosses a package boundary** — one
+package publishes it, a different package consumes it — what matters is the wire name, and the literal is not
+evidence about it.
+
+**Before porting a name, find out where its old prefix came from.** Three sources, three different duties:
+
+| ROS 1 form | what the port owes it |
+|---|---|
+| prefix typed by hand into the literal, on a global handle — `advertiseService("xbot_positioning/set_gps_state")` | copy the literal. The wire name is unchanged. |
+| the name was produced by a **launch remap** | copy the remap — the `~` drops, that is correct here. The wire name is unchanged. |
+| the name was published or subscribed on a **private handle** — `ros::NodeHandle("~")`, or a plugin's per-instance private namespace | **re-derive the wire name yourself, and say where you did it.** The prefix was never written down: it was a property of the handle, which means of the node's *name*. A bare literal carried onto a node created without a namespace keeps its spelling and changes its wire name underneath. |
+
+**The private-handle case is the one that looks like a working graph.** The publisher still publishes — at full
+rate, on a name nobody asked for — and no build gate sees it. Write the re-derived prefix into the literal or
+add the remap, one or the other, deliberately; then prove the pair at runtime. **A name whose ROS 1 prefix was
+the name of a node this tree no longer has** — `move_base_flex` as a navigation host, the `costmap` hosted
+*inside* `costmap_2d_node` — is worse again: there the prefix is not a prefix, it is a name that has gone.
+Re-derive **both** ends against the replacement's real names; re-deriving only the publisher's end and leaving
+the consumer's literal alone gives you one name with an endpoint on each side that never joins.
+
+**Prefer a parameter for a crossing name.** A name the node *declares* and the launch tree sets is repaired by
+a launch edit; a name written into a literal in one package and a literal in another is repaired twice, in
+code, in the same change, or not at all. Both patterns are already in the tree: `declareEndpointParameters()`
+in `src/mower_logic/src/mower_logic/mower_logic.cpp` declares every service and action the node consumes as a
+parameter with a default, and `src/open_mower/params/twist_mux_topics.yaml` carries its input topic names the
+same way.
+
+**What this rule does not cover: a name inside a package the build does not produce.** Such a name is
+**inert** — no node of that package can start, so it cannot mismatch anything, and it must not be reported as
+a hazard. Distinguish them by the **package**, never by the name: `tools/PACKAGE_STATE.txt` (generated, read
+it rather than restating it) gives every package a state — `ros2-code`, `ros2-msgs`, `interfaces-only`,
+`ros1-not-built` — and the `COLCON_IGNORE` marker in the package directory is what excludes it from the build.
+Against an image the question is `ros2 pkg prefix <package>` plus what is installed in it: a package with no
+executable installed publishes nothing whatever its literals say. Put the package's state next to the name in
+any report; an inert name is a note about a future port, not a defect in the current one.
+
+**The runtime proof is one publisher and at least one subscriber on one name** — over a graph that has been
+**shown warm**. A zero from a container that just started can be an empty discovery cache, so a zero counts
+only after a name you know is live has answered in the same run. The command and its exit-code traps are owned
+by [src/open_mower/launch/AGENTS.md](src/open_mower/launch/AGENTS.md), which owns the product-form start; do
+not restate them here.
+
 ## What this page does not cover
 
 - **No tests run inside the runner.** `colcon test` is a separate command, run separately, and its
@@ -143,5 +188,5 @@ Each owns the commands that live in its own directory; none of them restate the 
 | [docker/AGENTS.md](docker/AGENTS.md) | the ignore generator, the container form, container cleanup |
 | [docker/dev/ros2/AGENTS.md](docker/dev/ros2/AGENTS.md) | the ROS 2 dev image recipe and dev container |
 | [tools/AGENTS.md](tools/AGENTS.md) | the tree-side check instruments in `tools/` |
-| [src/open_mower/launch/AGENTS.md](src/open_mower/launch/AGENTS.md) | the launch tree and the launch-side gates |
+| [src/open_mower/launch/AGENTS.md](src/open_mower/launch/AGENTS.md) | the launch tree, the launch-side gates, and the live endpoint-pair check |
 | [src/lib/ftc_local_planner/AGENTS.md](src/lib/ftc_local_planner/AGENTS.md) | the FTC controller plugin's own harness |
