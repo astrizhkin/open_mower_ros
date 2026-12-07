@@ -214,16 +214,85 @@ Deliberate changes, each a product change and each named:
    different matter and is not accepted — see item 4.
 2. **The dynamic_reconfigure push is gone.** `mower_logic` re-reads its own parameters through a
    set-parameters callback; `monitoring` pulls the 61 values from `/mower_logic` on a 1 s timer
-   instead of being pushed them.
+   instead of being pushed them. **What "pulls" means is a fetch-and-cache poll, and that shape is
+   load-bearing, not tidiness.** On each tick `pollParameters()` harvests the responses that have
+   *already* arrived — `harvestNames()` for the target's own declared names, `harvest()` for the
+   values — hands the result to `refreshLogicConfig()`, and only then issues the next round with
+   `requestParameters()`. The two clients, `commsParams` and `logicParams`, are
+   `rclcpp::AsyncParametersClient`: they return futures that this node's own executor completes, and
+   every read site — `logicParamBool`, `logicParamInteger`, `logicParamNumber`, `logicParamString`,
+   `commsParam`, `commsParamBool` — returns an entry of the value cache through `cachedBool`,
+   `cachedInteger`, `cachedNumber` or `cachedString`. **No callback in
+   `src/mower_logic/src/monitoring/monitoring.cpp` waits on a service.** The only waits in the file
+   are the four `rclcpp::spin_until_future_complete` calls in `main`, taken *before*
+   `executor->add_node(n->get_node_base_interface())` — the one place a wait on this node is legal,
+   because rclcpp's helper adds the node to a temporary executor and removes it again.
+   `main` runs that startup fetch in two rounds for the reason in item 3: the value batch has to be
+   restricted to names the target declares, so the names are asked for and taken first.
+   **A timing consequence, because a consumer can be fooled by it:** the declared-name list must arrive
+   before the value batch can be sent, so the fetched values land on the **second or third poll tick**.
+   The first latched `xbot_monitoring/sensors/<id>/info` publish carries the compiled limits and is
+   replaced seconds later; reading that first publish as "what the deployment configured" is wrong.
+
+   **What the read was before, and what it measured — the old behaviour is why a healthy-looking graph
+   had a silent relay in it.** The first port of this file read each value through a
+   `rclcpp::SyncParametersClient` constructed *with this node*, one blocking round-trip per name, from
+   the `config_timer` callback and from the sensor existence checks in every `mower/status` callback.
+   A blocking client spins the node it was handed: `spin_node_until_future_complete` calls
+   `executor.add_node(node_ptr)`, and that same header warns the helper "does not work recursively;
+   can't call spin_node_until_future_complete inside a callback executed by an executor". The node was
+   already owned by the `SingleThreadedExecutor` in `main()`, `Executor::add_node` answers the
+   duplicate with `std::runtime_error`, the throw escapes the callback, and `std::terminate` makes it
+   signal 6. In a product-form start of the simulation variant the launch reported it in its own lines
+   — transcript
+   `team/epic/epic-1-ros2/artifacts/task-295/raw/10-graph-start-before-c71c46d-660114194b14-dev-296-2026-12-06.log`:
+
+   ```
+   [ERROR] [monitoring-14]: process has died [pid 99, exit code -6, cmd '/opt/open_mower_ros/install/mower_logic/lib/mower_logic/monitoring --ros-args -r __node:=monitoring'].
+   [monitoring-14] terminate called after throwing an instance of 'std::runtime_error'
+   [monitoring-14]   what():  Node '/monitoring' has already been added to an executor.
+   ```
+
+   The abort is on the parameter-read path and is reached about two seconds in — the first tick of the
+   1 s config timer — not minutes later. **And `respawn=True` on the `monitoring` entry in
+   `launch/ros2/open_mower.launch.py` hides it.** The replacement instance, sampled at the end of an
+   independent run of the same graph, was in the node list with its parameter services and **no
+   publishers and no subscriptions** — that node-info block is quoted in
+   `team/epic/epic-1-ros2/reviews/task-295-monitoring-executor.md` — and the line this poll prints when
+   it does answer, `Monitoring received new mower_logic config`, appears **0 times** in the before-runs.
+   So the latched limits the app reads stayed at the compiled table —
+   `om_v_battery`'s `max_value` is `battery_full_voltage`, whose compiled default is `0.0` — and a node
+   count that looked right contained a relay that published nothing. A node that stops at a parameter
+   service presents exactly like that: parameter services come with the node, everything else comes
+   after.
+
+   **What the fix has been measured on, and what it has not.** It is measured with an install space
+   built from the branch in the pinned ROS 2 dev image on this host, simulation variant
+   (`OM_HW_SIMULATION=True`, `OM_TELEOP_ENABLED=False`). It is **not** measured in any shipped image:
+   the production image built from the integration branch before this change carries the pre-fix
+   binary, and nothing on this page should be read as saying the shipped mower is fixed. The
+   image-side re-measurement and the remaining hardening items are on
+   `team/epic/epic-1-ros2/reviews/task-295-monitoring-executor.md` and board task-298.
 3. **`monitoring`'s cross-node reads change name shape.** ROS 1 had a global parameter server, so
    `monitoring` read `/mower_comms`-hosted parameters by path. ROS 2 parameters belong to a node, so
-   they are read through a parameter client on the node named by `comms_node_name`
+   they are read through the async client built for the node named by `comms_node_name`
    (default `/mower_comms`), and because ROS 2 parameter names cannot contain `/`,
    `mower_xesc/min_motor_rpm` is read as `mower_xesc.min_motor_rpm`. Leaf names and defaults are
    unchanged (`has_motor_temp` true, `max_pcb_temp` 0, `motor_current_limit` 0.0,
    `min_motor_rpm_critical` 2300, `min_motor_rpm` 2800, `max_motor_rpm` 3800, `max_motor_temp` 0.0,
    `min_motor_temp` 0.0). On the deployed parameter set every one of those keys is commented out in
    `comms_params.yaml`, so the deployed behaviour is the defaults either way.
+   **Two things about that read are properties of the parameter service, not of this node.** It is not
+   one request per name: `commsParam` / `commsParamBool` register the name in `commsWanted` and read
+   `commsValues`; `requestParameters()` sends at most one batch per target per tick. And the batch is
+   restricted to names the target declares — `harvestNames()` takes the target's `list_parameters`
+   answer into `commsDeclared` / `logicDeclared` and `batchFor()` sends the intersection — **because a
+   `get_parameters` request naming even one name the target has not declared is answered with an empty
+   list, not a partial one.** An undeclared name keeps its default, which is the answer the per-name
+   blocking read returned for it too. `/mower_comms` is not built on this branch, so the xesc names
+   resolve to their defaults through that same path. The rule binds every cross-node reader, so it is
+   written once, on [the parameter-surface page](../open_mower/params/README.md), rather than copied
+   around the tree.
 4. **The launch tree's string spelling is accepted, not rejected.** The launch substitutes these
    values from the environment, so they arrive as strings
    (`src/open_mower/launch/ros2/open_mower.launch.py:71`
@@ -274,6 +343,16 @@ Deliberate changes, each a product change and each named:
    61 `.cfg` parameters; it is a parameter the launch passes to `mower_logic` (default `false`) and
    `monitoring` reads across nodes. It is listed here so the parameter table's 61-vs-47 difference is
    not read as a missing parameter.
+   **The mismatch is open, and it belongs to the launch/node pair rather than to either fix.** The
+   target does not declare the name — it is absent from `/mower_logic`'s own `list_parameters` answer —
+   and a `get_parameters` request naming it, alone or beside declared names in either order, is answered
+   with an empty list; `get_parameter_types` is voided the same way. That is what made every batch this
+   node sent come back empty, and it is why the batch is now intersected. After the intersection the
+   name is dropped quietly and the reader keeps its compiled default: **`OM_IGNORE_CHARGING_CURRENT` set
+   in the deployment has no effect today, and nothing logs the fact.** Whether `mower_logic` declares it
+   or the launch stops supplying it — and whether one WARN per target names wanted-minus-declared — is
+   board **task-298**, which is open; the launch tree already flags the mismatch in its own comment in
+   the `logic` parameter dict.
 
 6. **Service-call waits are unbounded, as the reference's — and that is the contract.**
    (Review finding F1; the bound it removes was introduced by this port, in the commit labelled

@@ -59,7 +59,7 @@ is still true, the node logs `null behavior - emergency mode`, latches an emerge
 | Target | Source | What it is | Started by |
 |---|---|---|---|
 | `mower_logic` | `src/mower_logic/mower_logic.cpp` | the behaviour machine + safety supervisor | `src/open_mower/launch/open_mower.launch:23`, `launch/sim_mower_logic.launch` |
-| `monitoring` | `src/monitoring/monitoring.cpp` | translates ROS status into `xbot_monitoring/*` for the app | `open_mower.launch:105` (`respawn="true" respawn_delay="10"`) |
+| `monitoring` | `src/monitoring/monitoring.cpp` | translates ROS status into `xbot_monitoring/*` for the app, and re-publishes the `/mower_logic` config it **polls** as the latched sensor limits — the read is a fetch-and-cache round, [PORT-NOTES.md §4](PORT-NOTES.md) | the `monitoring` entry in `launch/ros2/open_mower.launch.py` (`respawn=True`, `respawn_delay=10.0`) |
 | `mag_calibration` | `src/mag_calibration/mag_calibration.cpp` | manual helper: subscribes `imu/mag` (`:73`), prints `export OM_MAG_BIAS_X/Y/Z` (`:85-87`) | never launched; run by hand |
 
 Declared in `CMakeLists.txt:168` (`mower_logic`), `:191` (`mag_calibration`), `:195` (`monitoring`).
@@ -262,7 +262,15 @@ their built-in defaults are declared in
 
 **This config is not private to this package.** Three other packages are clients of `/mower_logic`:
 
-- `monitoring` reads it to set sensor display limits (`src/mower_logic/src/monitoring/monitoring.cpp:308-309`);
+- `monitoring` reads it to set the sensor display limits it publishes — and the read is a poll into a
+  cache, not a call at the point of use: `requestParameters()` fetches a batch, `pollParameters()`
+  refreshes the cache every second, and `refreshLogicConfig()` compares it and re-publishes the latched
+  `xbot_monitoring/sensors/<id>/info`. No callback in that file waits on a service: a read that waited
+  added the node to a second executor and aborted the process, and `respawn` hid the abort
+  ([PORT-NOTES.md §4](PORT-NOTES.md)). The fetched values land on the second or third poll tick, so the
+  first latched publish carries the compiled limits; and the batch is intersected with the names
+  `/mower_logic` declares, because naming one undeclared name empties the whole answer
+  ([the parameter-surface page](../open_mower/params/README.md));
 - `src/mower_comms/src/mower_comms.cpp:1169` reads it **and writes it back** (`:976`) — it consumes
   `sensor_behavior` (`:427`), `emergency_input_config` (`:1084-1087`), `uss_input_config` (`:1132`),
   `charge_stop_balancer_temperature` (`:943`);

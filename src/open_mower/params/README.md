@@ -6,6 +6,8 @@
 which exist, which are loaded, into which namespace, and which contradict each other.
 [`../README.md`](../README.md) stays the package entry point and
 [the launch-tree page](../launch/README.md) owns the switches that select these files; neither repeats this table.
+**This page also owns the rules a cross-node parameter read obeys at runtime** (the section near the end): they bind
+every node that reads another node's parameters, not the package that measured them.
 
 ## Two premises that look true from the file list and are not
 
@@ -218,6 +220,45 @@ rosparam get /xbot_positioning/max_gps_accuracy
 rosparam get /rear/velocity_controller/wheel_separation
 ls -l /dev/ttyAMA*          # which UARTs actually exist on this board
 ```
+
+## A cross-node parameter read is a request to a node, not a lookup in a server
+
+Everything above is about how values get **to** a node. The other direction — one node reading another
+node's parameters at runtime — has two measured rules, and they bind every reader, which is why they
+are written here rather than on the page of the package that found them. The ROS 1 habit breaks both:
+the parameter server was global and answered by name; the ROS 2 parameter API is a service that each
+node answers for its own declared set.
+
+1. **A request naming even one name the target has not declared is answered with an empty list** — not
+   a partial list, and not a `PARAMETER_NOT_SET` entry for the offender. `get_parameters` and
+   `get_parameter_types` behave the same way, so this is the parameter-service handler, not one method.
+   The consequence is what bites: one undeclared name silently voids every declared name in the same
+   request, and the reader sees "no answer" instead of "one bad name". A cross-node reader must
+   **intersect** its wanted names with the target's `list_parameters` result, or read one name at a
+   time and treat an empty answer as "keep the default". On this branch `monitoring` builds
+   `commsWanted` / `logicWanted` and sends `batchFor(wanted, declared)`, and `xbot_monitoring`'s
+   `setParameter` path reads back the names `list_parameters` gave it. Its `getParameter` path requests
+   four fixed names (`mower_power`, `sensor_behavior`, `perimeter_dry_run`, `dock_station_at_home`) and
+   abandons the read on a count mismatch — safe only while all four are declared, which
+   `mower_logic`'s tables in `include/mower_logic/MowerLogicConfig.h` currently satisfy. **A name the
+   deployment supplies and the target does not declare is invisible unless someone logs it:**
+   `ignore_charging_current` is handed to `/mower_logic` by `launch/ros2/open_mower.launch.py`, is not
+   declared there, and closing it — declare it, stop supplying it, and warn once about
+   wanted-minus-declared — is board **task-298**, open.
+2. **A blocking parameter read in a node that already has an executor aborts that node.**
+   `rclcpp::SyncParametersClient` finishes a request by adding the node it was constructed with to a
+   temporary executor; if some other executor owns that node, `Executor::add_node` throws
+   `std::runtime_error`, and from a callback the throw escapes the spin and the process dies on signal
+   6 — while a `respawn` entry turns it into a node that appears in the node list, keeps its parameter
+   services and publishes nothing. Use `rclcpp::AsyncParametersClient` and a cache the node's own
+   executor fills; if a wait is unavoidable, take it before the node is handed to the executor.
+   `monitoring` is the node this was measured on, and its fix is measured on an install space built in
+   the dev image — **not** in a shipped image. `xbot_monitoring`'s client is already async.
+
+The probes and the graph runs are in `team/epic/epic-1-ros2/artifacts/task-295/raw/`, and an
+independent probe of the same rule is in
+`team/epic/epic-1-ros2/reviews/task-295-monitoring-executor.md`. Citations here are symbols —
+`spin_node_until_future_complete`, `Executor::add_node`, `list_parameters` — never line numbers.
 
 ## ROS 2
 
