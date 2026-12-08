@@ -287,6 +287,28 @@ ENV DEBIAN_FRONTEND=noninteractive
 #     Installed-Size over those three = 662 + 107 + 1614 = **2 383 KB** (≈2.3 MiB).
 #   **arm64 is NOT verified for either name**, as for every name added since the arm64 image was cut.
 #
+# ros2-controllers + ros2controlcli (D6b dev-recipe change, 2026-12-08 — coordinator green-lit; this
+#   change does NOT touch the prod or QA images) — the ros2_control controller family and the `ros2
+#   control` CLI, which this image did not carry (gap dev-h0 measured, re-confirmed here): no
+#   ros2-controllers family, no `ros2 control` verb; controller-manager itself was already present.
+#   ros-jazzy-ros2-controllers is the metapackage pulling the controller family (diff-drive-controller,
+#   velocity-controllers, joint-state-broadcaster, position-controllers, ...); ros-jazzy-ros2controlcli
+#   is the `ros2 control` CLI extension (list/load/unload controllers, list hardware types).
+#   Measured 2026-12-08 from a REFRESHED amd64 index inside the pinned image `a4958165adc2…`
+#   (`apt-get update` rc 0) — read from the index, not typed from memory:
+#     `ros-jazzy-ros2-controllers`  candidate `4.43.1-1noble.20261105.164907`, arch **amd64**,
+#                  Installed-Size 45 (metapackage)
+#     `ros-jazzy-ros2controlcli`    candidate `4.50.0-1noble.20261105.141421`, arch **amd64**,
+#                  Installed-Size 170
+#     `apt-get install -s --no-install-recommends` of these two names = **34 Inst lines**, all amd64:
+#       the whole controller family + control-toolbox + ackermann-msgs + kinematics-interface +
+#       python3-graphviz; total Installed-Size **17 853 KB** (≈17.4 MiB).
+#   Version skew, measured: the family is at 4.43.1 while ros2controlcli and the already-present
+#   controller-manager are at 4.50.0 — separate release cycles (ros2_controllers vs ros2_control);
+#   apt resolved the set cleanly (34 newly installed, 0 to remove). Runtime compatibility is the
+#   probe battery's job, not asserted here.
+#   **arm64 is NOT verified for either name**, as for every name added since the arm64 image was cut.
+#
 # Size, measured before building: `apt-get install -s` of these 12 names in the previous image
 # = 389 Inst lines, 380 new + 9 already installed.
 RUN apt-get update && apt-get install --no-install-recommends --yes \
@@ -318,6 +340,8 @@ RUN apt-get update && apt-get install --no-install-recommends --yes \
         ros-${ROS2_DISTRO}-nav2-navfn-planner \
         ros-${ROS2_DISTRO}-robot-localization \
         ros-${ROS2_DISTRO}-robot-state-publisher \
+        ros-${ROS2_DISTRO}-ros2-controllers \
+        ros-${ROS2_DISTRO}-ros2controlcli \
         ros-${ROS2_DISTRO}-ros2doctor \
         ros-${ROS2_DISTRO}-rmw-cyclonedds-cpp \
         ros-${ROS2_DISTRO}-twist-mux \
