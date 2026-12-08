@@ -194,6 +194,57 @@ reported, never asserted. So a green step 5 is not a statement that the image ca
 start the graph; the graph-side check is `dep_crosscheck`, which reads manifests and launch trees, not
 the image.
 
+## CAN bus integration tests — vcan on the host, and what a container can do
+
+The recipe in this directory declares `can-utils` (candump/cansend/cangen) and `socat` (PTY
+relays) because the integration-test emitters for the CAN-adjacent nodes need them (researcher
+flag F-3). The tools are the image's half; **the link is the host's**. Two facts decide everything
+else, and both were measured on this host on 2026-12-08 (transcripts:
+`team/epic/epic-1-ros2/artifacts/task-D6-dev-vcan/raw/20-vcan-netadmin-devops-2026-12-08.log`
+and `…/21-vcan-nocap-contrast-devops-2026-12-08.log`):
+
+- **The host kernel autoloads `vcan` on demand.** No CAN-family module is loaded at rest —
+  `/proc/modules` is the kernel's own view and is not namespaced, and it lists none — yet
+  `ip link add dev vcan0 type vcan` inside a container exited **0** (`link/can`, mtu 72): the
+  kernel loaded the module itself when the link type was first requested. "No modules loaded" is
+  not "no vcan support"; the on-demand test is the measurement that answers.
+- **A container needs `--cap-add NET_ADMIN` to create the link, and `ip` (iproute2) to ask.**
+  With the cap the add exits 0; without it the same command answers `RTNETLINK answers: Operation
+  not permitted` and exits **2**. The recipe does **not** declare iproute2 (measured: no `ip` in
+  the image), so a test that creates a link inside the container installs it at test time
+  (`apt-get install iproute2`) — or the link is created on the host and shared in. The guard on
+  this host allows `--cap-add NET_ADMIN` (measured, not assumed).
+
+The host-side recipe — robot host or CI host, as root. A container cannot do any of it: no
+`/lib/modules`, no `CAP_SYS_MODULE`, no kmod tools (all measured):
+
+```bash
+modinfo vcan                            # the module must exist on the host; if it does not, that
+                                        # is a host-admin fact and no container change fixes it
+ip link add dev vcan0 type vcan         # exit 0
+ip link set up vcan0                    # exit 0
+candump vcan0 &                         # then the pair that proves the link both ways:
+cansend vcan0 123#DEADBEEF
+```
+
+Persisting the link across reboots is a host-admin decision (module-load + link-creation hooks);
+nothing here prescribes it, and no recipe line can do it.
+
+The container shapes:
+
+| shape | flags | what it is for |
+|---|---|---|
+| container-local vcan | `--cap-add NET_ADMIN`, no `--net=host` | emitter + listener in one container; the link dies with the container and is invisible to the host and to other containers — measured working on this host |
+| host vcan shared in | `--net=host` (add `--cap-add NET_ADMIN` only if the container itself creates links) | a link created by the host recipe above, seen by host processes and containers alike |
+
+`--net=host` puts the container on the host's network stack, so a vcan0 the host created is simply
+there and `candump`/`cansend` inside the container talk on it. Without it a container has its own
+network namespace: the host's vcan0 is invisible, and a vcan0 the container creates stays inside.
+
+What this section does not claim: nothing here was measured on arm64, and nothing here exercises a
+CAN controller — vcan is a virtual link with no controller behind it, which is exactly what the
+emitters need and exactly what it is not.
+
 ## What this page does not cover
 
 - **It does not verify any image except the one it names.** The build command above is verified against

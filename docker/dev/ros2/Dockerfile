@@ -270,9 +270,27 @@ ENV DEBIAN_FRONTEND=noninteractive
 #   like a compiler bug. The fix belongs in the manifest (the developer landed it at `6162b5a`), not here.
 #   **arm64 is NOT verified for either name**, as for every name added since the arm64 image was cut.
 #
+# can-utils + socat (D6 dev-recipe change, 2026-12-08 — coordinator green-lit; this change does NOT
+#   touch the prod or QA images) — the two tools the CAN/serial integration-test emitters need and
+#   this image did not carry (researcher flag F-3: nearly every planned test emitter leans on
+#   pty/vcan). can-utils gives candump/cansend/cangen on a vcan link; socat gives the PTY relays
+#   the serial-side tests need. The vcan link itself is HOST-side setup (module + `ip link add`),
+#   and the container shapes that can use it are written down in AGENTS.md in this directory
+#   ("CAN bus integration tests") — the image only has to carry the tools that talk on the link.
+#   Measured 2026-12-08 from a REFRESHED amd64 index inside the pinned image `a41bcaf095f5…`
+#   (`apt-get update` rc 0, 22 index lines) — read from the index, not typed from memory:
+#     `can-utils`  candidate `2023.03-1`,          arch **amd64**, `noble/universe`
+#     `socat`      candidate `1.8.0.0-4ubuntu0.1`, arch **amd64**, `noble-updates/main` +
+#                  `noble-security/main` (the plain `noble/main` copy is `1.8.0.0-4build3`)
+#     `apt-get install -s --no-install-recommends` of these two names = **3 Inst lines**, all amd64:
+#       can-utils (2023.03-1), libwrap0 (7.6.q-33 — socat's dependency), socat (1.8.0.0-4ubuntu0.1)
+#     Installed-Size over those three = 662 + 107 + 1614 = **2 383 KB** (≈2.3 MiB).
+#   **arm64 is NOT verified for either name**, as for every name added since the arm64 image was cut.
+#
 # Size, measured before building: `apt-get install -s` of these 12 names in the previous image
 # = 389 Inst lines, 380 new + 9 already installed.
 RUN apt-get update && apt-get install --no-install-recommends --yes \
+        can-utils \
         git \
         libboost-filesystem-dev \
         libboost-regex-dev \
@@ -303,6 +321,7 @@ RUN apt-get update && apt-get install --no-install-recommends --yes \
         ros-${ROS2_DISTRO}-ros2doctor \
         ros-${ROS2_DISTRO}-rmw-cyclonedds-cpp \
         ros-${ROS2_DISTRO}-twist-mux \
+        socat \
     && rm -rf /var/lib/apt/lists/*
 
 # Same convention as the ROS 1 dev image (docker/Dockerfile.omdebug).
