@@ -309,11 +309,47 @@ ENV DEBIAN_FRONTEND=noninteractive
 #   probe battery's job, not asserted here.
 #   **arm64 is NOT verified for either name**, as for every name added since the arm64 image was cut.
 #
+# ros-jazzy-rtcm-msgs + ros-jazzy-nmea-msgs (D6c dev-recipe change #3, 2026-12-08 — coordinator green-lit;
+#   this change does NOT touch the prod or QA images) — the two GNSS/radio message packages the H4 GPS/NTRIP
+#   hooks address and this image does not carry: rtcm_msgs is the RTCM corrections stream (RTK), nmea_msgs is
+#   the NMEA sentence wrapper, both named by the positioning/GPS surface of the hardware ladder (H4).
+#   H4's step-0 probe measured them available-but-not-installed in the current dev pin `ccebf9bb4616…`
+#   (container omdev-h4-probe0, measured 2026-12-08 by dev-h4; dpkg lines byte-exact from
+#   team/epic/epic-1-ros2/acceptance/H4/raw/00-step0-probe-rtcm-nmea-ccebf9bb4616.log):
+#     ros-jazzy-rtcm-msgs:  Installed: (none)  Candidate: 1.1.6-4noble.20261105.062333
+#     ros-jazzy-nmea-msgs:  Installed: (none)  Candidate: 2.1.0-3noble.20261105.061337
+#   Re-measured 2026-12-08 by devops from a REFRESHED amd64 index inside that same pin (`apt-get update`
+#   rc 0, 22 index lines — the image's own index is empty by design): candidates IDENTICAL to H4's lines;
+#   `Installed-Size` read from the index: rtcm-msgs **449** KB, nmea-msgs **1 775** KB, both arch **amd64**,
+#   `noble/main` of the ROS 2 repo. Transcript:
+#   team/epic/epic-1-ros2/artifacts/task-D6c-dev-msgs-iproute2/raw/10-apt-candidates-rtcm-nmea-iproute2-devops-2026-12-08.log.
+#   **arm64 is NOT verified for either name**, as for every name added since the arm64 image was cut.
+#
+# iproute2 (D6c dev-recipe change #3, 2026-12-08 — coordinator green-lit; this change does NOT touch the
+#   prod or QA images) — the `ip` utility, which this image does not carry: the CAN/vcan section of this
+#   directory's AGENTS.md records the gap measured (no `ip` in the image) and the workaround it forces —
+#   a vcan test that creates or configures a link inside the container had to `apt-get install iproute2`
+#   at test time (task-D6 raw/43 did exactly that, inside a throwaway container). Declaring it makes the
+#   container-local vcan shape self-contained: `--cap-add NET_ADMIN` (guard-permitted, measured:
+#   team/epic/epic-1-ros2/artifacts/task-h3-netadmin-confirm/raw/00-cap-bind-probe-devops-2026-12-08.log)
+#   + `ip link add dev vcan0 type vcan` (kernel autoloads vcan on demand) + candump/cansend (can-utils, D6).
+#   Measured 2026-12-08 by devops from the SAME refreshed amd64 index inside pin `ccebf9bb4616…` (raw/10):
+#     `iproute2`  candidate `6.1.0-1ubuntu6.4`, arch **amd64**, `noble-updates/main` (the plain
+#               `noble/main` copy is `6.1.0-1ubuntu6`; the updates copy is the candidate), `Installed-Size` 3 033
+#   `apt-get install -s --no-install-recommends` of the three D6c names together = **6 Inst lines**, all
+#   amd64: libbpf1 (416), libmnl0 (46), libxtables12 (103) — iproute2's own deps — plus iproute2 (3 033),
+#   ros-jazzy-nmea-msgs (1 775), ros-jazzy-rtcm-msgs (449): 6 newly installed, 0 to remove, total
+#   Installed-Size **5 822 KB** (≈5.7 MiB). The two message packages add no closure beyond ros-base deps.
+#   **arm64 is NOT verified for this name either**, and the availability caveat is Ubuntu-side not ROS-side:
+#   the candidate comes from `noble-updates`, so an arm64 re-check must read the arm64 index for that
+#   pocket rather than assume the amd64 string.
+#
 # Size, measured before building: `apt-get install -s` of these 12 names in the previous image
 # = 389 Inst lines, 380 new + 9 already installed.
 RUN apt-get update && apt-get install --no-install-recommends --yes \
         can-utils \
         git \
+        iproute2 \
         libboost-filesystem-dev \
         libboost-regex-dev \
         libboost-system-dev \
@@ -338,12 +374,14 @@ RUN apt-get update && apt-get install --no-install-recommends --yes \
         ros-${ROS2_DISTRO}-nav2-controller \
         ros-${ROS2_DISTRO}-nav2-planner \
         ros-${ROS2_DISTRO}-nav2-navfn-planner \
+        ros-${ROS2_DISTRO}-nmea-msgs \
         ros-${ROS2_DISTRO}-robot-localization \
         ros-${ROS2_DISTRO}-robot-state-publisher \
         ros-${ROS2_DISTRO}-ros2-controllers \
         ros-${ROS2_DISTRO}-ros2controlcli \
         ros-${ROS2_DISTRO}-ros2doctor \
         ros-${ROS2_DISTRO}-rmw-cyclonedds-cpp \
+        ros-${ROS2_DISTRO}-rtcm-msgs \
         ros-${ROS2_DISTRO}-twist-mux \
         socat \
     && rm -rf /var/lib/apt/lists/*
