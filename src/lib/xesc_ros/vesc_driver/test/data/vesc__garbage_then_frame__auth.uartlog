@@ -1,0 +1,3 @@
+# uartlog/v1 session=garbage_then_frame iface=vesc port=/dev/ttyAMA4 baud=115200 protocol=xesc_mini fw=na provenance=authored@3993b111f1794cb1ecbf182e660e51f92662dfb4 host=devbox rec_tool=team/tools/fixtures/vesc_author.py tx_tap=na note=six junk bytes then a valid FW 5.3 frame -> discard + CONNECTED
+1000000000	FROM	68656c6c6f21
+1050000000	FROM	0203000503cf9603

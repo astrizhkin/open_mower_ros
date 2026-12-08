@@ -35,24 +35,93 @@
 
 #include "vesc_driver/vesc_driver.h"
 
+#include <stdexcept>
+#include <utility>
+
+#include <hwcomm_proxy/serial_tap.h>
+
 namespace vesc_driver {
-    VescDriver::VescDriver(ros::NodeHandle &nh, ros::NodeHandle &private_nh)
-            : vesc_(std::bind(&VescDriver::vescErrorCallback, this, std::placeholders::_1)),
-              duty_cycle_limit_(private_nh, "duty_cycle", -1.0, 1.0) {
+    namespace {
+        /**
+         * Declare a parameter unless the node already has it (a launch tree that sets a
+         * parameter has usually declared it, and rclcpp throws on a double declaration), and
+         * leave it UNSET when nobody did — which is what lets the caller distinguish "the
+         * operator chose a value" from "the default filled in".
+         */
+        void declareIfUnset(rclcpp::Node &node, const std::string &name, rclcpp::ParameterType type) {
+            if (!node.has_parameter(name)) {
+                // The typed-without-a-value overload (rclcpp node.hpp:445-478: "a default value
+                // is not provided and the user must provide a parameter override of the correct
+                // type"). Two shapes that look like shortcuts were tried and are NOT valid:
+                // `declare_parameter(name, rclcpp::ParameterValue())` throws "cannot declare a
+                // statically typed parameter with an uninitialized value", and
+                // `PARAMETER_NOT_SET` throws "the provided parameter type cannot be
+                // rclcpp::PARAMETER_NOT_SET" — both measured on Jazzy in this step's first runs.
+                // This form is also the honest one: the name is advertised, and an unset value
+                // reads back as "nobody chose it", which is what every caller below tests for.
+                node.declare_parameter(name, type);
+            }
+        }
+        std::unique_ptr<hwcomm_proxy::ISerialPort> makeDevicePort(rclcpp::Node &node) {
+            declareIfUnset(node, "serial_port", rclcpp::ParameterType::PARAMETER_STRING);
+            declareIfUnset(node, "hwcomm_publish", rclcpp::ParameterType::PARAMETER_BOOL);
+            declareIfUnset(node, "hwcomm_topic", rclcpp::ParameterType::PARAMETER_STRING);
+
+            std::string port;
+            node.get_parameter("serial_port", port);  // empty here is fine; the body reports it
+
+            // Read once, at startup, into a plain bool — design §0 item 2. An unset parameter
+            // leaves `record` false, so record mode is off unless an operator sets it.
+            bool record = false;
+            node.get_parameter("hwcomm_publish", record);
+
+            // The topic is a parameter rather than a bare literal because it crosses a package
+            // boundary (this node publishes, a recorder or a test subscribes) — AGENTS.md
+            // "prefer a parameter for a crossing name". The default is the pinned name.
+            std::string topic(hwcomm_proxy::kSerialTrafficTopic);
+            node.get_parameter("hwcomm_topic", topic);
+
+            return std::make_unique<hwcomm_proxy::ProxySerial>(&node, port, record, topic);
+        }
+    }  // namespace
+
+    VescDriver::VescDriver(rclcpp::Node::SharedPtr node)
+            : VescDriver(node, nullptr) {
+        // The production form asks for a device port; the delegating constructor's body does
+        // the rest. `nullptr` means "build the ProxySerial from the parameters", which happens
+        // in the target constructor below so there is exactly one place that decides what the
+        // byte source is.
+    }
+
+    VescDriver::VescDriver(rclcpp::Node::SharedPtr node, std::unique_ptr<hwcomm_proxy::ISerialPort> serial_port)
+            : serial_port_(serial_port ? std::move(serial_port) : makeDevicePort(*node)),
+              // The port is declared before `vesc_` in the class, so it is constructed first and
+              // `*serial_port_` is valid here — and destroyed last, after `vesc_`'s destructor
+              // has joined the two threads that used it.
+              vesc_(std::bind(&VescDriver::vescErrorCallback, this, std::placeholders::_1), *serial_port_),
+              node_(node),
+              clock_(node->get_clock()),
+              duty_cycle_limit_(*node, "duty_cycle", -1.0, 1.0) {
         // get vesc serial port address
         std::string port;
-        if (!private_nh.getParam("serial_port", port)) {
-            ROS_FATAL("VESC communication port parameter required.");
-            throw ros::InvalidParameterException("VESC communication port parameter required.");
+        declareIfUnset(*node_, "serial_port", rclcpp::ParameterType::PARAMETER_STRING);
+        if (!node_->get_parameter("serial_port", port) || port.empty()) {
+            RCLCPP_FATAL(node_->get_logger(), "VESC communication port parameter required.");
+            // ROS 1 threw ros::InvalidParameterException from here; rclcpp has no equivalent
+            // exception type, so the standard one it replaces is std::invalid_argument. The
+            // shape is unchanged: fatal log, throw, no node that looks started.
+            throw std::invalid_argument("VESC communication port parameter required.");
         }
 
         // get motor pole pairs, just needed for eRPM to RPM calculation
-        if (!private_nh.getParam("motor_pole_pairs", pole_pairs)) {
-            ROS_WARN("VESC config misses motor_pole_pairs parameter. Assuming 4.");
+        declareIfUnset(*node_, "motor_pole_pairs", rclcpp::ParameterType::PARAMETER_INTEGER);
+        if (!node_->get_parameter("motor_pole_pairs", pole_pairs)) {
+            RCLCPP_WARN(node_->get_logger(), "VESC config misses motor_pole_pairs parameter. Assuming 4.");
             pole_pairs = 4;
         }
-        if(pole_pairs == 0) {
-            ROS_WARN("VESC config has wrong motor_pole_pairs value %i. Forced to 1.", pole_pairs);
+        if (pole_pairs == 0) {
+            RCLCPP_WARN(node_->get_logger(), "VESC config has wrong motor_pole_pairs value %i. Forced to 1.",
+                        pole_pairs);
             pole_pairs = 1;
         }
 
@@ -61,82 +130,82 @@ namespace vesc_driver {
 
 
     void VescDriver::vescErrorCallback(const std::string &error) {
-        ROS_ERROR("[xesc_driver] %s", error.c_str());
+        RCLCPP_ERROR(node_->get_logger(), "[xesc_driver] %s", error.c_str());
     }
 
-    uint8_t VescDriver::convertVescConnectionState(VESC_CONNECTION_STATE vescConnectionState) {
+    uint8_t VescDriver::convertVescConnectionState(VESC_CONNECTION_STATE vescConnectionState) const {
         switch (vescConnectionState) {
             case DISCONNECTED:
-                return xesc_msgs::XescState::XESC_CONNECTION_STATE_DISCONNECTED;
+                return xesc_msgs::msg::XescState::XESC_CONNECTION_STATE_DISCONNECTED;
             case WAITING_FOR_FW:
-                return xesc_msgs::XescState::XESC_CONNECTION_STATE_DISCONNECTED;
+                return xesc_msgs::msg::XescState::XESC_CONNECTION_STATE_DISCONNECTED;
             case CONNECTED_INCOMPATIBLE_FW:
-                return xesc_msgs::XescState::XESC_CONNECTION_STATE_CONNECTED_INCOMPATIBLE_FW;
+                return xesc_msgs::msg::XescState::XESC_CONNECTION_STATE_CONNECTED_INCOMPATIBLE_FW;
             case CONNECTED:
-                return xesc_msgs::XescState::XESC_CONNECTION_STATE_CONNECTED;
+                return xesc_msgs::msg::XescState::XESC_CONNECTION_STATE_CONNECTED;
             default:
-                return xesc_msgs::XescState::XESC_CONNECTION_STATE_DISCONNECTED;
+                return xesc_msgs::msg::XescState::XESC_CONNECTION_STATE_DISCONNECTED;
         }
     }
 
-    uint16_t VescDriver::convertVescFaultCode(uint8_t vescFaultCode) {
+    uint16_t VescDriver::convertVescFaultCode(uint8_t vescFaultCode) const {
         switch (vescFaultCode) {
 	        case FAULT_CODE_NONE:
                 return 0;
             case FAULT_CODE_OVER_VOLTAGE:
-                return xesc_msgs::XescState::XESC_FAULT_OVERVOLTAGE;
+                return xesc_msgs::msg::XescState::XESC_FAULT_OVERVOLTAGE;
             case FAULT_CODE_UNDER_VOLTAGE:
-                return xesc_msgs::XescState::XESC_FAULT_UNDERVOLTAGE;
+                return xesc_msgs::msg::XescState::XESC_FAULT_UNDERVOLTAGE;
             case FAULT_CODE_DRV:
-                return xesc_msgs::XescState::XESC_FAULT_UNINITIALIZED;
+                return xesc_msgs::msg::XescState::XESC_FAULT_UNINITIALIZED;
             case FAULT_CODE_ABS_OVER_CURRENT:
-                return xesc_msgs::XescState::XESC_FAULT_OVERCURRENT;
+                return xesc_msgs::msg::XescState::XESC_FAULT_OVERCURRENT;
             case FAULT_CODE_OVER_TEMP_FET:
-                return xesc_msgs::XescState::XESC_FAULT_OVERTEMP_PCB;
+                return xesc_msgs::msg::XescState::XESC_FAULT_OVERTEMP_PCB;
             case FAULT_CODE_OVER_TEMP_MOTOR:
-                return xesc_msgs::XescState::XESC_FAULT_OVERTEMP_MOTOR;
+                return xesc_msgs::msg::XescState::XESC_FAULT_OVERTEMP_MOTOR;
             case FAULT_CODE_GATE_DRIVER_OVER_VOLTAGE:
-                return xesc_msgs::XescState::XESC_FAULT_OVERVOLTAGE;
+                return xesc_msgs::msg::XescState::XESC_FAULT_OVERVOLTAGE;
             case FAULT_CODE_GATE_DRIVER_UNDER_VOLTAGE:
-                return xesc_msgs::XescState::XESC_FAULT_UNDERVOLTAGE;
+                return xesc_msgs::msg::XescState::XESC_FAULT_UNDERVOLTAGE;
             case FAULT_CODE_MCU_UNDER_VOLTAGE:
-                return xesc_msgs::XescState::XESC_FAULT_UNDERVOLTAGE;
+                return xesc_msgs::msg::XescState::XESC_FAULT_UNDERVOLTAGE;
             case FAULT_CODE_BOOTING_FROM_WATCHDOG_RESET:
-                return xesc_msgs::XescState::XESC_FAULT_WATCHDOG;
+                return xesc_msgs::msg::XescState::XESC_FAULT_WATCHDOG;
             case FAULT_CODE_ENCODER_SPI:
-                return xesc_msgs::XescState::XESC_FAULT_INVALID_HALL;
+                return xesc_msgs::msg::XescState::XESC_FAULT_INVALID_HALL;
             case FAULT_CODE_ENCODER_SINCOS_BELOW_MIN_AMPLITUDE:
-                return xesc_msgs::XescState::XESC_FAULT_INVALID_HALL;
+                return xesc_msgs::msg::XescState::XESC_FAULT_INVALID_HALL;
             case FAULT_CODE_ENCODER_SINCOS_ABOVE_MAX_AMPLITUDE:
-                return xesc_msgs::XescState::XESC_FAULT_INVALID_HALL;
+                return xesc_msgs::msg::XescState::XESC_FAULT_INVALID_HALL;
             case FAULT_CODE_FLASH_CORRUPTION:
-                return xesc_msgs::XescState::XESC_FAULT_UNINITIALIZED;
+                return xesc_msgs::msg::XescState::XESC_FAULT_UNINITIALIZED;
             case FAULT_CODE_HIGH_OFFSET_CURRENT_SENSOR_1:
-                return xesc_msgs::XescState::XESC_FAULT_UNINITIALIZED;
+                return xesc_msgs::msg::XescState::XESC_FAULT_UNINITIALIZED;
             case FAULT_CODE_HIGH_OFFSET_CURRENT_SENSOR_2:
-                return xesc_msgs::XescState::XESC_FAULT_UNINITIALIZED;
+                return xesc_msgs::msg::XescState::XESC_FAULT_UNINITIALIZED;
             case FAULT_CODE_HIGH_OFFSET_CURRENT_SENSOR_3:
-                return xesc_msgs::XescState::XESC_FAULT_UNINITIALIZED;
+                return xesc_msgs::msg::XescState::XESC_FAULT_UNINITIALIZED;
             case FAULT_CODE_UNBALANCED_CURRENTS:
-                return xesc_msgs::XescState::XESC_FAULT_UNINITIALIZED;
+                return xesc_msgs::msg::XescState::XESC_FAULT_UNINITIALIZED;
             case FAULT_CODE_BRK:
-                return xesc_msgs::XescState::XESC_FAULT_UNINITIALIZED;
+                return xesc_msgs::msg::XescState::XESC_FAULT_UNINITIALIZED;
             case FAULT_CODE_RESOLVER_LOT:
-                return xesc_msgs::XescState::XESC_FAULT_UNINITIALIZED;
+                return xesc_msgs::msg::XescState::XESC_FAULT_UNINITIALIZED;
             case FAULT_CODE_RESOLVER_DOS:
-                return xesc_msgs::XescState::XESC_FAULT_UNINITIALIZED;
+                return xesc_msgs::msg::XescState::XESC_FAULT_UNINITIALIZED;
             case FAULT_CODE_RESOLVER_LOS:
-                return xesc_msgs::XescState::XESC_FAULT_UNINITIALIZED;
+                return xesc_msgs::msg::XescState::XESC_FAULT_UNINITIALIZED;
             case FAULT_CODE_FLASH_CORRUPTION_APP_CFG:
-                return xesc_msgs::XescState::XESC_FAULT_UNINITIALIZED;
+                return xesc_msgs::msg::XescState::XESC_FAULT_UNINITIALIZED;
             case FAULT_CODE_FLASH_CORRUPTION_MC_CFG:
-                return xesc_msgs::XescState::XESC_FAULT_UNINITIALIZED;
+                return xesc_msgs::msg::XescState::XESC_FAULT_UNINITIALIZED;
             case FAULT_CODE_ENCODER_NO_MAGNET:
-                return xesc_msgs::XescState::XESC_FAULT_INVALID_HALL;
+                return xesc_msgs::msg::XescState::XESC_FAULT_INVALID_HALL;
             case FAULT_CODE_ENCODER_MAGNET_TOO_STRONG:
-                return xesc_msgs::XescState::XESC_FAULT_INVALID_HALL;
+                return xesc_msgs::msg::XescState::XESC_FAULT_INVALID_HALL;
             default:
-                return xesc_msgs::XescState::XESC_FAULT_UNINITIALIZED;
+                return xesc_msgs::msg::XescState::XESC_FAULT_UNINITIALIZED;
         }
     }
 
@@ -144,10 +213,10 @@ namespace vesc_driver {
         vesc_.stop();
     }
 
-    void VescDriver::getStatus(xesc_msgs::XescStateStamped &state_msg) {
+    void VescDriver::getStatus(xesc_msgs::msg::XescStateStamped &state_msg) {
         vesc_.get_status(&vesc_status);
 
-        state_msg.header.stamp = ros::Time::now();
+        state_msg.header.stamp = clock_->now();
         state_msg.state.connection_state = convertVescConnectionState(vesc_status.connection_state);
         state_msg.state.fw_major = vesc_status.fw_version_major;
         state_msg.state.fw_minor = vesc_status.fw_version_minor;
@@ -163,10 +232,10 @@ namespace vesc_driver {
         state_msg.state.rpm = vesc_status.speed_erpm / pole_pairs;
     }
 
-    void VescDriver::getStatusBlocking(xesc_msgs::XescStateStamped &state_msg) {
+    void VescDriver::getStatusBlocking(xesc_msgs::msg::XescStateStamped &state_msg) {
         vesc_.wait_for_status(&vesc_status);
 
-        state_msg.header.stamp = ros::Time::now();
+        state_msg.header.stamp = clock_->now();
         state_msg.state.connection_state = convertVescConnectionState(vesc_status.connection_state);
         state_msg.state.fw_major = vesc_status.fw_version_major;
         state_msg.state.fw_minor = vesc_status.fw_version_minor;
@@ -183,58 +252,66 @@ namespace vesc_driver {
     }
 
     void VescDriver::setDutyCycle(float duty_cycle) {
+        // No clip() call — and that is upstream's behavior, not an oversight of this port.
+        // Measured at the base: `CommandLimit::clip` has one definition (vesc_driver.cpp:255 at
+        // the base) and zero call sites, so the duty-cycle limit pair is read, validated and
+        // logged but never applied. Changing that would be a control-path change, which H2 is
+        // not; the finding is reported instead.
         vesc_.setDutyCycle(duty_cycle);
     }
 
 
-    VescDriver::CommandLimit::CommandLimit(const ros::NodeHandle &nh, const std::string &str,
-                                           const boost::optional<double> &min_lower,
-                                           const boost::optional<double> &max_upper)
+    VescDriver::CommandLimit::CommandLimit(rclcpp::Node &node, const std::string &str,
+                                           double min_lower, double max_upper)
             : name(str) {
+        declareIfUnset(node, name + "_min", rclcpp::ParameterType::PARAMETER_DOUBLE);
+        declareIfUnset(node, name + "_max", rclcpp::ParameterType::PARAMETER_DOUBLE);
+
         // check if user's minimum value is outside of the range min_lower to max_upper
         double param_min;
-        if (nh.getParam(name + "_min", param_min)) {
-            if (min_lower && param_min < *min_lower) {
-                lower = *min_lower;
-                ROS_WARN_STREAM("Parameter " << name << "_min (" << param_min << ") is less than the feasible minimum ("
-                                             << *min_lower << ").");
-            } else if (max_upper && param_min > *max_upper) {
-                lower = *max_upper;
-                ROS_WARN_STREAM(
-                        "Parameter " << name << "_min (" << param_min << ") is greater than the feasible maximum ("
-                                     << *max_upper << ").");
+        if (node.get_parameter(name + "_min", param_min)) {
+            if (param_min < min_lower) {
+                lower = min_lower;
+                RCLCPP_WARN_STREAM(node.get_logger(), "Parameter " << name << "_min (" << param_min
+                                                                   << ") is less than the feasible minimum ("
+                                                                   << min_lower << ").");
+            } else if (param_min > max_upper) {
+                lower = max_upper;
+                RCLCPP_WARN_STREAM(node.get_logger(), "Parameter " << name << "_min (" << param_min
+                                                                   << ") is greater than the feasible maximum ("
+                                                                   << max_upper << ").");
             } else {
                 lower = param_min;
             }
-        } else if (min_lower) {
-            lower = *min_lower;
+        } else {
+            lower = min_lower;
         }
 
-        // check if the uers' maximum value is outside of the range min_lower to max_upper
+        // check if the users' maximum value is outside of the range min_lower to max_upper
         double param_max;
-        if (nh.getParam(name + "_max", param_max)) {
-            if (min_lower && param_max < *min_lower) {
-                upper = *min_lower;
-                ROS_WARN_STREAM("Parameter " << name << "_max (" << param_max << ") is less than the feasible minimum ("
-                                             << *min_lower << ").");
-            } else if (max_upper && param_max > *max_upper) {
-                upper = *max_upper;
-                ROS_WARN_STREAM(
-                        "Parameter " << name << "_max (" << param_max << ") is greater than the feasible maximum ("
-                                     << *max_upper << ").");
+        if (node.get_parameter(name + "_max", param_max)) {
+            if (param_max < min_lower) {
+                upper = min_lower;
+                RCLCPP_WARN_STREAM(node.get_logger(), "Parameter " << name << "_max (" << param_max
+                                                                   << ") is less than the feasible minimum ("
+                                                                   << min_lower << ").");
+            } else if (param_max > max_upper) {
+                upper = max_upper;
+                RCLCPP_WARN_STREAM(node.get_logger(), "Parameter " << name << "_max (" << param_max
+                                                                   << ") is greater than the feasible maximum ("
+                                                                   << max_upper << ").");
             } else {
                 upper = param_max;
             }
-        } else if (max_upper) {
-            upper = *max_upper;
+        } else {
+            upper = max_upper;
         }
 
         // check for min > max
-        if (upper && lower && *lower > *upper) {
-            ROS_WARN_STREAM(
-                    "Parameter " << name << "_max (" << *upper << ") is less than parameter " << name << "_min ("
-                                 << *lower << ").");
-            double temp(*lower);
+        if (lower && upper && *lower > *upper) {
+            RCLCPP_WARN_STREAM(node.get_logger(), "Parameter " << name << "_max (" << *upper << ") is less than parameter "
+                                                              << name << "_min (" << *lower << ").");
+            const double temp(*lower);
             lower = *upper;
             upper = temp;
         }
@@ -249,21 +326,21 @@ namespace vesc_driver {
             oss << *upper;
         else
             oss << "(none)";
-        ROS_DEBUG_STREAM(oss.str());
+        RCLCPP_DEBUG_STREAM(node.get_logger(), oss.str());
     }
 
-    double VescDriver::CommandLimit::clip(double value) {
-        if (lower && value < lower) {
-            ROS_INFO_THROTTLE(10, "%s command value (%f) below minimum limit (%f), clipping.", name.c_str(), value,
-                              *lower);
+    double VescDriver::CommandLimit::clip(rclcpp::Logger logger, const rclcpp::Clock &clock, double value) const {
+        if (lower && value < *lower) {
+            RCLCPP_INFO_THROTTLE(logger, clock, 10000, "%s command value (%f) below minimum limit (%f), clipping.",
+                                 name.c_str(), value, *lower);
             return *lower;
         }
-        if (upper && value > upper) {
-            ROS_INFO_THROTTLE(10, "%s command value (%f) above maximum limit (%f), clipping.", name.c_str(), value,
-                              *upper);
+        if (upper && value > *upper) {
+            RCLCPP_INFO_THROTTLE(logger, clock, 10000, "%s command value (%f) above maximum limit (%f), clipping.",
+                                 name.c_str(), value, *upper);
             return *upper;
         }
         return value;
     }
 
-}  // namespace xesc_2040_driver
+}  // namespace vesc_driver

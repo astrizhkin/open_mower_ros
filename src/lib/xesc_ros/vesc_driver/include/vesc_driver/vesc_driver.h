@@ -37,16 +37,18 @@
 #define VESC_DRIVER_VESC_DRIVER_H_
 
 #include <cassert>
+#include <chrono>
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 
-#include <boost/optional.hpp>
+#include <rclcpp/rclcpp.hpp>
 
-#include <ros/ros.h>
-#include <std_msgs/Float64.h>
+#include <hwcomm_proxy/i_serial_port.h>
+#include <hwcomm_proxy/proxy_serial.h>
 
 #include "vesc_driver/vesc_interface.h"
 #include "vesc_driver/vesc_packet.h"
@@ -54,40 +56,72 @@
 
 namespace vesc_driver
 {
+/**
+ * The xesc_mini driver: the VESC protocol behind the `xesc_interface` façade.
+ *
+ * ROS 2 (Jazzy) form of the ROS 1 class. Two structural changes beyond the API rename:
+ *  - the byte source is injected (h2-brief §3.4), which is what lets the five VESC
+ *    scenarios drive THIS class over a fixture instead of a device;
+ *  - record mode is decided once, in the constructor, from the `hwcomm_publish` parameter,
+ *    and handed to the port as a cached bool (design §0 item 2).
+ */
 class VescDriver : public xesc_interface::XescInterface
 {
 public:
-    void getStatus(xesc_msgs::XescStateStamped &state) override;
+  /**
+   * Production form: reads `serial_port` (required), `motor_pole_pairs`, the duty-cycle
+   * limit pair, and the record-mode pair, then opens the device path through `ProxySerial`.
+   */
+  explicit VescDriver(rclcpp::Node::SharedPtr node);
 
-    void getStatusBlocking(xesc_msgs::XescStateStamped &state) override;
+  /**
+   * Injection form for tests and for any later bench tool: the byte source comes from the
+   * caller (a `ReplayPort` over a `uartlog/v1` fixture, or a `PublishingPort` wrapping one),
+   * so the scenario tests run the same class the product runs.
+   *
+   * `hwcomm_publish` is still read here when a node is present: what changes is the byte
+   * source, not whether tapping is available.
+   */
+  VescDriver(rclcpp::Node::SharedPtr node, std::unique_ptr<hwcomm_proxy::ISerialPort> serial_port);
 
-    void setDutyCycle(float duty_cycle) override;
+  void getStatus(xesc_msgs::msg::XescStateStamped &state) override;
 
-    VescDriver(ros::NodeHandle &nh, ros::NodeHandle &private_nh);
+  void getStatusBlocking(xesc_msgs::msg::XescStateStamped &state) override;
 
-    void stop();
+  void setDutyCycle(float duty_cycle) override;
+
+  void stop() override;
+
 private:
-  // interface to the VESC
-  VescInterface vesc_;
-  void vescErrorCallback(const std::string& error);
-  uint16_t convertVescFaultCode(uint8_t vescFaultCode);
-  uint8_t  convertVescConnectionState(VESC_CONNECTION_STATE vescConnectionState);
   // limits on VESC commands
   struct CommandLimit
   {
-    CommandLimit(const ros::NodeHandle& nh, const std::string& str,
-                 const boost::optional<double>& min_lower = boost::optional<double>(),
-                 const boost::optional<double>& max_upper = boost::optional<double>());
-    double clip(double value);
+    CommandLimit(rclcpp::Node &node, const std::string &str,
+                 double min_lower, double max_upper);
+    double clip(rclcpp::Logger logger, const rclcpp::Clock &clock, double value) const;
     std::string name;
-    boost::optional<double> lower;
-    boost::optional<double> upper;
+    std::optional<double> lower;
+    std::optional<double> upper;
   };
+
+  // interface to the VESC
+  // Declared BEFORE vesc_ on purpose: `vesc_` holds a reference to the port, and destruction
+  // runs in reverse declaration order, so this ordering guarantees the port outlives the
+  // object that references it (and `vesc_`'s destructor joins its two threads first).
+  std::unique_ptr<hwcomm_proxy::ISerialPort> serial_port_;
+  VescInterface vesc_;
+
+  rclcpp::Node::SharedPtr node_;
+  rclcpp::Clock::SharedPtr clock_;
   CommandLimit duty_cycle_limit_;
 
   VescStatusStruct vesc_status = {0};
 
   int pole_pairs;
+
+  void vescErrorCallback(const std::string& error);
+  uint16_t convertVescFaultCode(uint8_t vescFaultCode) const;
+  uint8_t  convertVescConnectionState(VESC_CONNECTION_STATE vescConnectionState) const;
 };
 
 }  // namespace vesc_driver
