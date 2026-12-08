@@ -276,3 +276,36 @@ TEST(SerialPtyLoopback, HangingUpThePeerThrowsDeviceDisconnected) {
   EXPECT_TRUE(threw) << "a hung-up peer must produce a throw, not a silent zero-byte read";
   port.close();
 }
+
+TEST(SerialPtyLoopback, OpeningAnAbsentPathThrowsInsteadOfReturning) {
+  // board task-61 (the one serial-side test H2 carries). The hot-plug reconnect loops in the
+  // tree — xesc's own rx thread is the closest — do not check for the device first; they
+  // `setPort()`/`open()` inside a try and let the throw route them. If an absent path
+  // returned quietly instead, `isOpen()` would be true, the loop would proceed, and every
+  // read would then fail somewhere less legible. So the absent-path case is the first half
+  // of the same contract the hang-up case pins, and it is the half no test in this file
+  // covered: all five existing cases open something that exists.
+  //
+  // Path deliberately under a directory that does not exist, so no plausible host has it and
+  // no permission error can stand in for the missing node (EACCES would be a different
+  // finding, and this test would report the wrong errno if one did).
+  serial::Serial port;
+  port.setPort("/dev/serial-absent-probe-task61/nope");
+  port.setBaudrate(kBaud);
+  auto to = serial::Timeout::simpleTimeout(200);
+  port.setTimeout(to);
+
+  bool threw = false;
+  try {
+    port.open();
+  } catch (const serial::IOException & e) {
+    threw = true;
+    std::printf("open on an absent path threw serial::IOException: %s\n", e.what());
+  } catch (const serial::SerialException & e) {
+    threw = true;
+    std::printf("open on an absent path threw serial::SerialException: %s\n", e.what());
+  }
+  EXPECT_TRUE(threw) << "open() on an absent path returned quietly; the reconnect loops "
+                        "that route on the throw would fall through to isOpen()==true";
+  EXPECT_FALSE(port.isOpen()) << "a port that never opened must not report itself open";
+}
