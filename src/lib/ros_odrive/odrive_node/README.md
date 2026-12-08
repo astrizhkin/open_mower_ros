@@ -6,6 +6,27 @@ because it is accurate about the protocol. Attribution first: this package is pa
 own README as *"ROS Package for ODrive (3.6 compatible)"* requiring *"ROS >= Noetic"*
 ([`../README.md:1,21`](../README.md#L1)).
 
+## What task H3 changed on this page
+
+This page is the survey of the **ROS 1 package as it stood at `619748de`**, kept as the map the port was
+written against; the sections below describe that state unless marked otherwise. What is true now:
+
+* the package **builds**: its manifest is format 3 (`ament_cmake`, name **`odrive_can`**, directory still
+  `odrive_node`), its `COLCON_IGNORE` is deleted, and `tools/PACKAGE_STATE.txt:27` records it as
+  `ros2-code`. It was never inert, but it was excluded; now it is in the kept set the ignore generator
+  prints;
+* the node is a real `rclcpp::Node` subclass named **`ODriveCanNode`** — the ROS 2 original's name, which
+  the ROS 1 back-port had renamed. On the wire it publishes `/odrive_can_node/…` only if launched with
+  that namespace; standalone it keeps the node-name prefix, and the message/service types are generated
+  by rosidl (`ControlMessage`, `ControllerStatus`, `ODriveStatus`, `AxisState`);
+* it still is **not launched**: the ROS 2 tree's
+  [`_odrive_can4x4.launch.py`](../../../open_mower/launch/ros2/include/_odrive_can4x4.launch.py) starts
+  `odrive_ros_control`'s host, not this executable. So the "two alternatives" question the page raises is
+  still open — H3 made both of them buildable, and chose neither;
+* the CAN half is unchanged in behaviour except where the brief required it: the send-failure cooldown and
+  the explicit `is_initialized()` now live in `odrive_base`, and the event loop can be stopped so the
+  process exits by joining its own thread instead of detaching it.
+
 ## Name, and the sentence that explains the whole layering
 
 - **The directory is `odrive_node/`; the catkin package is `odrive_can`** ([`package.xml:3`](package.xml#L3),
