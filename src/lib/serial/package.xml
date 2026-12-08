@@ -1,0 +1,49 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>serial</name>
+  <!--
+       Vendored third-party library, not a Striga package. The version is upstream's:
+       wjwwood/serial 1.2.1 at the pinned commit named in README.md and in the commit
+       message that added this package. Bumping it means re-vendoring the five files and
+       re-running the pty loopback test, so the version here is a provenance record, not a
+       release number of ours.
+  -->
+  <version>1.2.1</version>
+  <description>
+    POSIX termios serial wrapper — vendored from wjwwood/serial, unchanged. The
+    package name is `serial` on purpose: the drivers that talk to the ESCs, the GPS
+    and the radio include `serial/serial.h` and call `serial::Serial` directly, and
+    this is the same library they use on the ROS 1 line. The decision and the
+    measurement behind keeping it (instead of adopting ros-drivers/serial_driver) is
+    plan.md section 3b; the step that creates it is hardware-ladder section 5, H0.
+
+    NO ROS DEPENDENCY: the library is plain POSIX termios and throws on I/O errors.
+    It exports a header set and one shared library, nothing else — no node, no
+    message, no launch file.
+  </description>
+
+  <maintainer email="astrizhkin@biarum.com">Striga ROS 2 port team</maintainer>
+  <author>William Woodall</author>
+  <author>John Harrison</author>
+
+  <!-- The vendored library's own licence, MIT. The LICENSE file beside this manifest is
+       the upstream text, carried verbatim, as the decision record requires. -->
+  <license>MIT</license>
+
+  <url type="website">https://github.com/wjwwood/serial</url>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <!-- No <depend> of any kind. The library needs nothing but libc: it is built from
+       five source files over plain termios, and the only ROS 1 thing upstream used
+       `find_package(catkin)` for was packaging and install destinations, which here
+       ament_cmake does instead. See README.md for the file list and what was left
+       behind on purpose (win/osx/list_ports). -->
+
+  <test_depend>ament_cmake_gtest</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
