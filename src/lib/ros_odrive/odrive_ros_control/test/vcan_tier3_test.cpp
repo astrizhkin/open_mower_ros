@@ -170,6 +170,10 @@ public:
         }
     }
 
+    bool command_interface_exists(const std::string& key) const {
+        return resource_manager_->command_interface_exists(key);
+    }
+
     bool activate() {
         rclcpp_lifecycle::State inactive(lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE,
             "inactive");
@@ -279,6 +283,14 @@ TEST(Tier3Link, CanInterfaceIsUpAndTheComponentActivates) {
     ASSERT_FALSE(urdf.empty()) << description_path();
     Rig rig(urdf);
     EXPECT_TRUE(rig.activate());
+    // The interface set the description declares, asked of the live resource manager — the proof
+    // that the 4.50.0 tag spelling reaches the framework, which is what tier 2 cannot show on this
+    // image (the manager's own list_hardware_interfaces service never answers here; see run.md).
+    for (const char* joint : {"front_left_wheel", "front_right_wheel", "rear_left_wheel",
+            "rear_right_wheel"}) {
+        const std::string key = std::string(joint) + "/velocity";
+        EXPECT_TRUE(rig.command_interface_exists(key)) << key;
+    }
     rig.cycles(5);
 }
 

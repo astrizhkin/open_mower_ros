@@ -139,8 +139,19 @@ int main(int argc, char** argv) {
             return 1;
         }
 
+        // The manager's cycle rate is its own, not the resource manager's: measured, a manager
+        // built with ResourceManagerParams{update_rate = 50} still reports get_update_rate() ==
+        // 100 (the node's default), so the rate has to be handed to the manager node too.
+        // 4.50.0 has no ControllerManagerOptions — the 5th parameter of both constructors is
+        // rclcpp::NodeOptions (installed controller_manager.hpp:60-72).
+        rclcpp::NodeOptions cm_options;
+        cm_options.parameter_overrides({
+            rclcpp::Parameter("use_sim_time", false),
+            rclcpp::Parameter("update_rate", static_cast<int>(update_rate)),
+        });
+
         controller_manager::ControllerManager controller_manager(
-            std::move(resource_manager), executor);
+            std::move(resource_manager), executor, "controller_manager", "", cm_options);
 
         // Services and the component's own endpoints need the executor to run while the control
         // loop holds this thread; without this the manager answers nothing and a spawner would
