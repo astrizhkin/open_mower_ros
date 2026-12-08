@@ -19,12 +19,17 @@ shaft speed.
 ## The ABI is four methods — and it is not a plugin
 
 ```cpp
-virtual void getStatus(xesc_msgs::XescStateStamped &state)=0;
-virtual void getStatusBlocking(xesc_msgs::XescStateStamped &state)=0;
+virtual void getStatus(xesc_msgs::msg::XescStateStamped &state)=0;
+virtual void getStatusBlocking(xesc_msgs::msg::XescStateStamped &state)=0;
 virtual void setDutyCycle(float duty_cycle)=0;
 virtual void stop()=0;
 ```
-([`xesc_interface.h:14-17`](xesc_interface/include/xesc_interface/xesc_interface.h#L14)).
+([`xesc_interface.h:14-17`](xesc_interface/include/xesc_interface/xesc_interface.h#L14)) — the post-H1
+form (the four virtuals themselves are byte-unchanged since ROS 1). For H2 implementers copying
+this, the two spellings are NOT interchangeable: in **C++**, a generated type always carries the
+`msg` namespace (`xesc_msgs::msg::XescStateStamped`); in a **`.msg` file**, the same type is written
+two-part — `std_msgs/Header` — because Jazzy's `rosidl_adapter` accepts at most one `/` in a field
+type (`std_msgs/msg/Header` is rejected; proven by the H1 brief erratum and the reviewer's probes).
 
 That is the whole abstraction. Note what is **absent**: there is no `connect()`, `initialize()` or `ok()`.
 Each variant opens its serial port **in its constructor** — `vesc_.start(port)` at
@@ -207,18 +212,23 @@ Kept here because it is the only record of it, and the file it lives on replaced
 
 ## Hazards
 
-- **`xesc_interface` declares no dependency on `xesc_msgs`** — its `package.xml` has no `<depend>` at all and
-  its [`CMakeLists.txt:7-10`](xesc_interface/CMakeLists.txt#L7) has no `find_package(xesc_msgs)` — yet its only
-  header includes `<xesc_msgs/XescStateStamped.h>`
-  ([`xesc_interface.h:8`](xesc_interface/include/xesc_interface/xesc_interface.h#L8)). It builds only because
-  whoever includes it has already found the messages.
-- **Malformed install rule**: [`xesc_interface/CMakeLists.txt:15`](xesc_interface/CMakeLists.txt#L15) reads
-  `install(DIRECTORY include ${PROJECT_NAME}/ …)` — a space where the path separator belongs, so the second
-  argument is a directory that does not exist next to the file. **Not verified at runtime**; it needs a build,
-  and it is the same class of defect as `blp_plugin.xml` in
-  [`ftc_local_planner`](../ftc_local_planner/README.md).
+- **FIXED AT H1 (`task/H1-xesc-msgs-interface`, merged `a9718a93`) — kept as evidence:
+  `xesc_interface` declared no dependency on `xesc_msgs`.** The pre-H1 catkin `package.xml` had no
+  `<depend>` at all and the pre-H1 `CMakeLists.txt` (lines 7–10 then — the file was rewritten at H1,
+  so those anchors no longer exist) had no `find_package(xesc_msgs)`, while its only header included
+  a generated `xesc_msgs` type. It built only because whoever includes it had already found the
+  messages. H1 added the manifest dependency and its ament equivalent. The entry stays because a
+  manifest that lies about its includes is a defect class, not a one-off.
+- **FIXED AT H1 (same branch/merge) — kept as evidence: malformed install rule.** The pre-H1
+  catkin `CMakeLists.txt:15` (anchor gone; H1 replaced the whole file, whose header comment records
+  the replacement) read `install(DIRECTORY include ${PROJECT_NAME}/ …)` — a space where the path
+  separator belongs, so the second argument names a directory that does not exist next to the file.
+  **Still not verified at runtime** (no catkin-era build ever exercised it); kept as evidence because
+  it is the same defect class as `blp_plugin.xml` in
+  [`ftc_local_planner`](../ftc_local_planner/README.md) — that one is still live.
 - **Mixed C++ standards inside one family**: `xesc_interface` sets C++17
-  ([`CMakeLists.txt:5`](xesc_interface/CMakeLists.txt#L5)) while `xesc_driver` compiles `-std=c++11`
+  ([`CMakeLists.txt:18`](xesc_interface/CMakeLists.txt#L18) — the ament-era line) while `xesc_driver`
+  compiles `-std=c++11`
   ([`CMakeLists.txt:4`](xesc_driver/CMakeLists.txt#L4)).
 - `xesc_driver` declares `serial` and `pluginlib` as direct dependencies
   ([`package.xml:18,22`](xesc_driver/package.xml#L18)) that its own sources do not use.

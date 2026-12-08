@@ -88,7 +88,7 @@ The status constants are **not contiguous and not ordered**
 
 ### `xesc_status` — the authoritative statement
 
-`ESCStatus.xesc_status` is a raw `uint16` fault word whose bit meanings come from **`xesc_msgs::XescState`**, a
+`ESCStatus.xesc_status` is a raw `uint16` fault word whose bit meanings come from **`xesc_msgs::msg::XescState`**, a
 different package's vocabulary. **Whether it is populated at all depends on which drive stack is running**, and
 this is the one place that says so:
 
