@@ -12,12 +12,10 @@ EpollEventLoop::~EpollEventLoop() {
 
 bool EpollEventLoop::register_event(EvtId* p_evt, int fd, uint32_t events, const Callback& callback) {
     EventContext* ctx = new EventContext{ fd, callback };
-    // Field assignment rather than the `{ .field = … }` form: designated initialisers are C++20,
-    // this package compiles at C++17, and -Wpedantic reports the GNU extension. Same struct,
-    // same values.
-    struct epoll_event ev = {};
-    ev.events = events;
-    ev.data.ptr = ctx;
+    struct epoll_event ev = {
+        .events = events,
+        .data = { .ptr = ctx }
+    };
     if (epoll_ctl(epollfd, EPOLL_CTL_ADD, fd, &ev) == -1) {
         delete ctx; // Cleanup the dynamically allocated EventContext in case of failure
         return false;

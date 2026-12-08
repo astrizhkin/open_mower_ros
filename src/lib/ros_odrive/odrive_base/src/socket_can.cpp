@@ -41,17 +41,15 @@ bool SocketCanIntf::init(const std::string& interface, EpollEventLoop* event_loo
         return false;
     }
 
-    // Field-by-field instead of designated initialisers: the `{ .field = … }` form this file
-    // used is a C++20 feature, and the package compiles at C++17 (the repo convention), where it
-    // is a GNU extension that -Wpedantic reports. Same values, same struct.
-    struct msghdr message = {};
-    message.msg_name = nullptr;
-    message.msg_namelen = 0;
-    message.msg_iov = nullptr;
-    message.msg_iovlen = 0;
-    message.msg_control = nullptr;
-    message.msg_controllen = 0;
-    message.msg_flags = 0;
+    struct msghdr message = {
+        .msg_name = nullptr,
+        .msg_namelen = 0,
+        .msg_iov = nullptr,
+        .msg_iovlen = 0,
+        .msg_control = nullptr,
+        .msg_controllen = 0,
+        .msg_flags = 0
+    };
 
     int retcode = recvmsg(socket_id_, &message, 0);
     if (retcode < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
@@ -140,17 +138,16 @@ bool SocketCanIntf::read_nonblocking() {
     struct can_frame frame;
     struct cmsghdr ctrlmsg;
 
-    struct iovec vec = {};
-    vec.iov_base = &frame;
-    vec.iov_len = sizeof(frame);
-    struct msghdr message = {};
-    message.msg_name = nullptr;
-    message.msg_namelen = 0;
-    message.msg_iov = &vec;
-    message.msg_iovlen = 1;
-    message.msg_control = &ctrlmsg;
-    message.msg_controllen = sizeof(ctrlmsg);
-    message.msg_flags = 0;
+    struct iovec vec = {.iov_base = &frame, .iov_len = sizeof(frame)};
+    struct msghdr message = {
+        .msg_name = nullptr,
+        .msg_namelen = 0,
+        .msg_iov = &vec,
+        .msg_iovlen = 1,
+        .msg_control = &ctrlmsg,
+        .msg_controllen = sizeof(ctrlmsg),
+        .msg_flags = 0
+    };
 
     ssize_t n_received = recvmsg(socket_id_, &message, MSG_DONTWAIT);
     if (n_received < 0) {

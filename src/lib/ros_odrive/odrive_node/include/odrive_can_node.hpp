@@ -1,27 +1,29 @@
 #ifndef ODRIVE_CAN_NODE_HPP
 #define ODRIVE_CAN_NODE_HPP
 
-// ROS 2 (Jazzy) port — hardware-ladder §5 step H3, brief h3-brief-2026-12-08.md §1/§3.2.
+// ROS 2 (Jazzy) port — hardware-ladder §5 step H3, brief h3-brief-2026-12-08.md §2/§3.2.
 //
-// WIRE NAMES, re-derived (AGENTS.md "Wire names"): the ROS 1 class was constructed as
-// `ODriveCanNode("ODriveCanNode")` and every endpoint below was created on `nh_`, a NodeHandle
-// built with the namespace literal "ODriveCanNode" (`odrive_can_node.cpp:31` at base), while
-// `ros::init(argc, argv, "odrive_can")` set the *node* name (`main.cpp:7`). So the ROS 1 wire
-// names were `/ODriveCanNode/controller_status`, `/ODriveCanNode/odrive_status`,
-// `/ODriveCanNode/control_message`, `/ODriveCanNode/request_axis_state`,
-// `/ODriveCanNode/clear_errors` — a prefix that exists nowhere as a remap, only as a property of
-// the handle. rclcpp has no handle namespaces: names are relative to the node, and this node is
-// named `odrive_can` (the ROS 1 node name, kept), so the same five names resolve to
-// `/odrive_can/<name>`. The prefix word changes because the ROS 1 one was the *class* name, not
-// the node name; no product launch line or expectation file names any of these five (measured:
-// the ROS 1 odrive_can node line in `launch/include/_odrive_can4x4.launch:8` is commented out,
-// and `EXPECTED_NODES.hardware.txt` carries only `odrive_driver` + `controller_spawner`), so
-// there is no consumer to break — recorded here rather than silently re-spelled.
+// Round-trip provenance (see `team/epic/epic-1-ros2/acceptance/H3/run.md`): this module was ROS
+// 2 upstream (`striga/scratch-h3-orig/ros_odrive`, pristine ROS 2 state
+// `6386bf7871ec495c74f9a6d37de1fd6fa3bfdece`), down-ported to ROS 1 in `a30a1be…`, and H3 ports
+// it back. The shape below is the ROS 2 original's: an `rclcpp::Node` subclass holding its own
+// publishers/subscription/services, not a class handed a node. The three places H3 deliberately
+// does not follow the original are marked at their sites (the node_id range check, the third
+// EpollEvent teardown, and the fail-fast/exit-code rule of review carry-in C11).
 //
-// The class keeps its ROS 1 shape: CAN I/O on the epoll thread, ROS graph I/O on the executor
-// thread, `EpollEvent`s bridging them. No device is opened in a constructor (the D5/C11 rule:
-// construction cannot half-succeed), and the one range validation added is the node_id bound
-// noted at the parameter read.
+// WIRE NAMES, re-derived (AGENTS.md "Wire names"): the ROS 1 copy hung the five endpoints off
+// `ros::NodeHandle nh_(node_name)` with `node_name == "ODriveCanNode"`, so the wire names were
+// `/ODriveCanNode/{controller_status,odrive_status,control_message,request_axis_state,clear_errors}`.
+// That prefix was not a hand-typed literal and not a launch remap: it was the constructor's node
+// name, which is also how the ROS 2 original produced the same names (`main.cpp` at 6386bf7
+// constructs `ODriveCanNode("ODriveCanNode")` and spins it). The port therefore keeps the node
+// name `ODriveCanNode`, and the relative literals below resolve to the same five wire names.
+// Nothing in this tree asks for them today: the ROS 1 node line is commented out
+// (`launch/include/_odrive_can4x4.launch:8`), the ROS 2 launch starts the ros_control node
+// instead, and `launch/tools/EXPECTED_NODES.hardware.txt` lists only `odrive_driver` and
+// `controller_spawner` — so this is a fidelity decision, not a repair of a live break.
+
+#include <rclcpp/rclcpp.hpp>
 
 #include "odrive_can/msg/control_message.hpp"
 #include "odrive_can/msg/controller_status.hpp"
@@ -30,76 +32,59 @@
 #include "socket_can.hpp"
 #include "std_srvs/srv/empty.hpp"
 
-#include <rclcpp/rclcpp.hpp>
-
 #include <condition_variable>
 #include <cstdint>
-#include <utility>
-#include <memory>
 #include <mutex>
 #include <string>
 
 #include <linux/can.h>
-#include <linux/can/raw.h>
 
-using ControlMessage = odrive_can::msg::ControlMessage;
-using ControllerStatus = odrive_can::msg::ControllerStatus;
+using std::placeholders::_1;
+using std::placeholders::_2;
+
 using ODriveStatus = odrive_can::msg::ODriveStatus;
+using ControllerStatus = odrive_can::msg::ControllerStatus;
+using ControlMessage = odrive_can::msg::ControlMessage;
+
 using AxisState = odrive_can::srv::AxisState;
 using Empty = std_srvs::srv::Empty;
 
-class ODriveCanNode {
+class ODriveCanNode : public rclcpp::Node {
 public:
-    explicit ODriveCanNode(rclcpp::Node::SharedPtr node);
-
+    explicit ODriveCanNode(const std::string& node_name);
     bool init(EpollEventLoop* event_loop);
     void deinit();
-
-protected:
-    bool send_can_frame_silent(const can_frame& frame) {
-        return can_intf_.send_can_frame(frame);
-    }
-    bool send_can_frame_log(const can_frame& frame, const std::string& message) {
-        bool success = can_intf_.send_can_frame(frame);
-        if (!success) {
-            RCLCPP_ERROR(rclcpp::get_logger("odrive_can"),
-                "Failed to send CAN frame id=0x%x, %s", frame.can_id, message.c_str());
-        }
-        return success;
-    }
 
 private:
     void recv_callback(const can_frame& frame);
     void subscriber_callback(const ControlMessage::SharedPtr msg);
     void service_callback(const AxisState::Request::SharedPtr request,
-                          AxisState::Response::SharedPtr response);
+        AxisState::Response::SharedPtr response);
     void service_clear_errors_callback(const Empty::Request::SharedPtr request,
-                                       Empty::Response::SharedPtr response);
+        Empty::Response::SharedPtr response);
     void request_state_callback();
     void request_clear_errors_callback();
     void ctrl_msg_callback();
-    bool verify_length(const std::string& name, uint8_t expected, uint8_t length);
-
-    rclcpp::Node::SharedPtr node_;
+    inline bool verify_length(const std::string& name, uint8_t expected, uint8_t length);
 
     uint16_t node_id_ = 0;
     bool axis_idle_on_shutdown_ = false;
-    SocketCanIntf can_intf_;
+    SocketCanIntf can_intf_ = SocketCanIntf();
 
     short int ctrl_pub_flag_ = 0;
     std::mutex ctrl_stat_mutex_;
-    ControllerStatus ctrl_stat_;
+    ControllerStatus ctrl_stat_ = ControllerStatus();
     rclcpp::Publisher<ControllerStatus>::SharedPtr ctrl_publisher_;
 
     short int odrv_pub_flag_ = 0;
     std::mutex odrv_stat_mutex_;
-    ODriveStatus odrv_stat_;
+    ODriveStatus odrv_stat_ = ODriveStatus();
     rclcpp::Publisher<ODriveStatus>::SharedPtr odrv_publisher_;
 
-    rclcpp::Subscription<ControlMessage>::SharedPtr control_sub_;
     EpollEvent sub_evt_;
     std::mutex ctrl_msg_mutex_;
-    ControlMessage ctrl_msg_;
+    ControlMessage ctrl_msg_ = ControlMessage();
+    rclcpp::Subscription<ControlMessage>::SharedPtr subscriber_;
 
     EpollEvent srv_evt_;
     uint32_t axis_state_ = 0;
@@ -111,4 +96,4 @@ private:
     rclcpp::Service<Empty>::SharedPtr service_clear_errors_;
 };
 
-#endif // ODRIVE_CAN_NODE_HPP
+#endif  // ODRIVE_CAN_NODE_HPP

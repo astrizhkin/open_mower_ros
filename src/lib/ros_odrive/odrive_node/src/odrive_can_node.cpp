@@ -1,20 +1,25 @@
 #include "odrive_can_node.hpp"
+
 #include "byte_swap.hpp"
 #include "epoll_event_loop.hpp"
 #include "odrive_enums.h"
 
 #include <chrono>
 #include <functional>
-#include <thread>
 
-// ROS 2 (Jazzy) port — hardware-ladder §5 step H3. The protocol behaviour below is unchanged
-// from the ROS 1 file at base (`odrive_can_node.cpp` @619748de): same command ids, same
-// little-endian field packing, same publish-on-complete-flag masks, same service wait rule.
-// What changed is the graph layer (rclcpp publishers/subscriptions/services instead of
-// ros::NodeHandle) and the four items recorded at their call sites: the node_id parameter read
-// (a `reinterpret_cast<int&>` onto a `uint16_t` member at base `:56` — four bytes written into
-// two), the retry-loop exit guard, the third EpollEvent teardown in deinit(), and the retry
-// comment that disagreed with the rate it described.
+// ROS 2 (Jazzy) port — hardware-ladder §5 step H3. The body below is the ROS 2 original at
+// `6386bf7871ec495c74f9a6d37de1fd6fa3bfdece` in the reference clone
+// (`striga/scratch-h3-orig/ros_odrive`, `odrive_node/src/odrive_can_node.cpp`); the ROS 1 copy
+// this package carried (`a30a1be…`, "backport to ros1") differs only in the graph layer plus the
+// items listed in `team/epic/epic-1-ros2/acceptance/H3/run.md`. Protocol behaviour — command ids,
+// little-endian field packing, the publish-on-complete masks (0b1111 / 0b111) and the service
+// wait rule — is unchanged in both directions.
+//
+// Names that differ from the ROS 2 original because of local drift that predates the backport
+// and is kept: the enum is `CmdId6` here (upstream: `CmdId`) and the firmware enums come from
+// `odrive_enums.h` as `ODrive6*` / `ODriveAxisState` (upstream: `ODrive*`), both consequences of
+// this tree carrying `can_simple_messages_5.hpp`/`_6.hpp` instead of upstream's single
+// `can_simple_messages.hpp`.
 
 enum CmdId6 : uint32_t {
     kHeartbeat              = 0x001,  // ControllerStatus  - publisher
@@ -39,23 +44,37 @@ enum ControlMode : uint64_t {
     kPositionControl,
 };
 
-// 11-bit CAN ids: the id is `node_id_ << 5 | cmd`, and the receive filter below masks the
-// node half to 6 bits (`(can_id >> 5) & 0x3F`), so 0..63 is the whole usable range.
-constexpr int64_t kNodeIdMin = 0;
-constexpr int64_t kNodeIdMax = 0x3F;
+// 11-bit identifiers: the id is `node_id_ << 5 | cmd` and the receive filter below reads the node
+// half back as `(can_id >> 5) & 0x3F`, so 0..63 is the whole addressable set. The ROS 2 original
+// bounded the value only by the parameter's declared type (`uint16_t`); the ROS 1 copy that this
+// port replaces bounded it with `reinterpret_cast<int&>(node_id_)`, writing four bytes into a
+// two-byte member. The explicit check is H3's, not upstream's.
+constexpr uint16_t kNodeIdMax = 0x3F;
 
-ODriveCanNode::ODriveCanNode(rclcpp::Node::SharedPtr node) : node_(std::move(node)) {
-    ctrl_publisher_  = node_->create_publisher<ControllerStatus>("controller_status", 10);
-    odrv_publisher_  = node_->create_publisher<ODriveStatus>("odrive_status", 10);
-    control_sub_     = node_->create_subscription<ControlMessage>(
-        "control_message", 10,
-        std::bind(&ODriveCanNode::subscriber_callback, this, std::placeholders::_1));
-    service_              = node_->create_service<AxisState>(
-        "request_axis_state",
-        std::bind(&ODriveCanNode::service_callback, this, std::placeholders::_1, std::placeholders::_2));
-    service_clear_errors_ = node_->create_service<Empty>(
-        "clear_errors",
-        std::bind(&ODriveCanNode::service_clear_errors_callback, this, std::placeholders::_1, std::placeholders::_2));
+ODriveCanNode::ODriveCanNode(const std::string& node_name) : rclcpp::Node(node_name) {
+    declare_parameter<std::string>("interface", "can0");
+    declare_parameter<uint16_t>("node_id", 0);
+    declare_parameter<bool>("axis_idle_on_shutdown", false);
+
+    // KeepAll QoS as in the ROS 2 original. Its service call carried an
+    // `#if RCLCPP_VERSION_MAJOR >= 18` branch (Jazzy and later pass the QoS object, older
+    // rclcpp wanted `get_rmw_qos_profile()`); this branch targets the rclcpp the dev image
+    // installs, so only the current spelling is compiled here.
+    rclcpp::QoS ctrl_stat_qos(rclcpp::KeepAll{});
+    ctrl_publisher_ = create_publisher<ControllerStatus>("controller_status", ctrl_stat_qos);
+
+    rclcpp::QoS odrv_stat_qos(rclcpp::KeepAll{});
+    odrv_publisher_ = create_publisher<ODriveStatus>("odrive_status", odrv_stat_qos);
+
+    rclcpp::QoS ctrl_msg_qos(rclcpp::KeepAll{});
+    subscriber_ = create_subscription<ControlMessage>("control_message", ctrl_msg_qos,
+        std::bind(&ODriveCanNode::subscriber_callback, this, _1));
+
+    rclcpp::QoS srv_qos(rclcpp::KeepAll{});
+    service_ = create_service<AxisState>("request_axis_state",
+        std::bind(&ODriveCanNode::service_callback, this, _1, _2), srv_qos);
+    service_clear_errors_ = create_service<Empty>("clear_errors",
+        std::bind(&ODriveCanNode::service_clear_errors_callback, this, _1, _2), srv_qos);
 }
 
 void ODriveCanNode::deinit() {
@@ -64,12 +83,12 @@ void ODriveCanNode::deinit() {
         frame.can_id = node_id_ << 5 | kSetAxisState;
         write_le<uint32_t>(ODriveAxisState::AXIS_STATE_IDLE, frame.data);
         frame.can_dlc = 4;
-        send_can_frame_log(frame,"AXIS_STATE_IDLE");
+        can_intf_.send_can_frame(frame);
     }
 
-    // Base deregistered sub_evt_ and srv_evt_ but not srv_clear_errors_evt_, which left that
-    // eventfd + epoll registration alive past shutdown (measured at base `:48-50`: three
-    // EpollEvents init'ed at `:70-81`, two deinit'ed here). All three are torn down here.
+    // H3 fix, not upstream's: the original (and the ROS 1 copy) tear down two of the three
+    // EpollEvents that init() creates, leaving the clear-errors eventfd and its epoll
+    // registration alive after shutdown.
     sub_evt_.deinit();
     srv_evt_.deinit();
     srv_clear_errors_evt_.deinit();
@@ -77,70 +96,40 @@ void ODriveCanNode::deinit() {
 }
 
 bool ODriveCanNode::init(EpollEventLoop* event_loop) {
-    std::string interface;
-    if (!node_->has_parameter("interface")) {
-        node_->declare_parameter<std::string>("interface", "can0");
-    }
-    interface = node_->get_parameter("interface").as_string();
-
-    // Base read this parameter with `nh_.param<int>("node_id", reinterpret_cast<int&>(node_id_),
-    // 0)` (base `:56`): an `int` lvalue bound to a `uint16_t` member, so a value that does not
-    // fit two bytes wrote past the member. Declared as an int parameter (the ROS 1 parameter's
-    // type) and range-checked against the id arithmetic before the narrowing store.
-    if (!node_->has_parameter("node_id")) {
-        node_->declare_parameter<int64_t>("node_id", 0);
-    }
-    const int64_t requested_node_id = node_->get_parameter("node_id").as_int();
-    if (requested_node_id < kNodeIdMin || requested_node_id > kNodeIdMax) {
-        RCLCPP_ERROR(node_->get_logger(), "node_id %ld is outside the addressable range %ld..%ld",
-            static_cast<long>(requested_node_id), static_cast<long>(kNodeIdMin),
-            static_cast<long>(kNodeIdMax));
+    const std::string interface = get_parameter("interface").as_string();
+    const int64_t requested_node_id = get_parameter("node_id").as_int();
+    if (requested_node_id < 0 || requested_node_id > static_cast<int64_t>(kNodeIdMax)) {
+        RCLCPP_ERROR(get_logger(), "node_id %ld is outside the addressable range 0..%d",
+            static_cast<long>(requested_node_id), kNodeIdMax);
         return false;
     }
     node_id_ = static_cast<uint16_t>(requested_node_id);
+    axis_idle_on_shutdown_ = get_parameter("axis_idle_on_shutdown").as_bool();
 
-    if (!node_->has_parameter("axis_idle_on_shutdown")) {
-        node_->declare_parameter<bool>("axis_idle_on_shutdown", false);
-    }
-    axis_idle_on_shutdown_ = node_->get_parameter("axis_idle_on_shutdown").as_bool();
-
-    // Retry CAN interface initialization until it succeeds or ROS shuts down.
-    // Base said "1 Hz retry" in the comment while constructing `ros::Rate retry_rate(3.0)`
-    // (base `:60`); the rate is kept, the comment now says what it is.
-    rclcpp::Rate retry_rate(3.0); // 3 Hz retry
-    while (rclcpp::ok()) {
-        if (can_intf_.init(interface, event_loop,
-            std::bind(&ODriveCanNode::recv_callback, this, std::placeholders::_1))) {
-            break;
-        }
-        RCLCPP_WARN(node_->get_logger(),
-            "Failed to initialize socket CAN interface '%s', retrying in 3s...", interface.c_str());
-        retry_rate.sleep();
-    }
-    // Guard the loop's other exit: on SIGINT the loop above leaves with `can_intf_` NOT
-    // initialised, and base went on to register the three events and return true (base `:61-85`
-    // has no check), i.e. a node that reports "up" with no CAN socket behind it.
-    if (!can_intf_.is_initialized()) {
-        RCLCPP_ERROR(node_->get_logger(),
-            "CAN interface '%s' never came up (shutdown requested); failing init", interface.c_str());
+    // One attempt, and init() reports the failure: the ROS 2 original does this, and it is what
+    // the brief's D5 rule wants (a link that is not there fails the start; the supervisor is the
+    // one that retries — `respawn=True` for the ros_control node, and this executable's host
+    // exits 1). The ROS 1 copy had added a 3 Hz retry loop here, whose comment said "1 Hz"; that
+    // loop is a backport-era local addition and is not carried back.
+    if (!can_intf_.init(interface, event_loop,
+        std::bind(&ODriveCanNode::recv_callback, this, _1))) {
+        RCLCPP_ERROR(get_logger(), "Failed to initialize socket can interface: %s", interface.c_str());
         return false;
     }
-
     if (!sub_evt_.init(event_loop, std::bind(&ODriveCanNode::ctrl_msg_callback, this))) {
-        RCLCPP_ERROR(node_->get_logger(), "Failed to initialize subscriber event");
+        RCLCPP_ERROR(get_logger(), "Failed to initialize subscriber event");
         return false;
     }
     if (!srv_evt_.init(event_loop, std::bind(&ODriveCanNode::request_state_callback, this))) {
-        RCLCPP_ERROR(node_->get_logger(), "Failed to initialize service event");
+        RCLCPP_ERROR(get_logger(), "Failed to initialize service event");
         return false;
     }
     if (!srv_clear_errors_evt_.init(event_loop, std::bind(&ODriveCanNode::request_clear_errors_callback, this))) {
-        RCLCPP_ERROR(node_->get_logger(), "Failed to initialize clear errors service event");
+        RCLCPP_ERROR(get_logger(), "Failed to initialize clear errors service event");
         return false;
     }
-
-    RCLCPP_INFO(node_->get_logger(), "node_id: %d", node_id_);
-    RCLCPP_INFO(node_->get_logger(), "interface: %s", interface.c_str());
+    RCLCPP_INFO(get_logger(), "node_id: %d", node_id_);
+    RCLCPP_INFO(get_logger(), "interface: %s", interface.c_str());
     return true;
 }
 
@@ -151,10 +140,10 @@ void ODriveCanNode::recv_callback(const can_frame& frame) {
         case kHeartbeat: {
             if (!verify_length("kHeartbeat", 8, frame.can_dlc)) break;
             std::lock_guard<std::mutex> guard(ctrl_stat_mutex_);
-            ctrl_stat_.active_errors         = read_le<uint32_t>(frame.data + 0);
-            ctrl_stat_.axis_state            = read_le<uint8_t>(frame.data + 4);
-            ctrl_stat_.procedure_result      = read_le<uint8_t>(frame.data + 5);
-            ctrl_stat_.trajectory_done_flag  = read_le<bool>(frame.data + 6);
+            ctrl_stat_.active_errors        = read_le<uint32_t>(frame.data + 0);
+            ctrl_stat_.axis_state           = read_le<uint8_t>(frame.data + 4);
+            ctrl_stat_.procedure_result     = read_le<uint8_t>(frame.data + 5);
+            ctrl_stat_.trajectory_done_flag = read_le<bool>(frame.data + 6);
             ctrl_pub_flag_ |= 0b0001;
             fresh_heartbeat_.notify_one();
             break;
@@ -213,10 +202,10 @@ void ODriveCanNode::recv_callback(const can_frame& frame) {
         case kSetInputVel:
         case kSetInputTorque:
         case kClearErrors: {
-            break; // Ignore commands coming from another master/host on the bus
+            break;  // Ignore commands coming from another master/host on the bus
         }
         default: {
-            RCLCPP_WARN(node_->get_logger(), "Received unused message: ID = 0x%x", (frame.can_id & 0x1F));
+            RCLCPP_WARN(get_logger(), "Received unused message: ID = 0x%x", (frame.can_id & 0x1F));
             break;
         }
     }
@@ -243,7 +232,7 @@ void ODriveCanNode::service_callback(const AxisState::Request::SharedPtr request
     {
         std::unique_lock<std::mutex> guard(axis_state_mutex_);
         axis_state_ = request->axis_requested_state;
-        RCLCPP_INFO(node_->get_logger(), "requesting axis state: %d", axis_state_);
+        RCLCPP_INFO(get_logger(), "requesting axis state: %d", axis_state_);
     }
     srv_evt_.set();
 
@@ -255,18 +244,18 @@ void ODriveCanNode::service_callback(const AxisState::Request::SharedPtr request
     fresh_heartbeat_.wait(guard, [this, &call_time, &request]() {
         bool is_busy               = this->ctrl_stat_.procedure_result == ODrive6ProcedureResult::PROCEDURE_RESULT_BUSY;
         bool requested_closed_loop = request->axis_requested_state == ODriveAxisState::AXIS_STATE_CLOSED_LOOP_CONTROL;
-        bool minimum_time_passed  = (std::chrono::steady_clock::now() - call_time >= std::chrono::seconds(1));
+        bool minimum_time_passed   = (std::chrono::steady_clock::now() - call_time >= std::chrono::seconds(1));
         return (requested_closed_loop || !is_busy) && minimum_time_passed;
     });
 
-    response->axis_state       = ctrl_stat_.axis_state;
-    response->active_errors    = ctrl_stat_.active_errors;
-    response->procedure_result = ctrl_stat_.procedure_result;
+    response->axis_state        = ctrl_stat_.axis_state;
+    response->active_errors     = ctrl_stat_.active_errors;
+    response->procedure_result  = ctrl_stat_.procedure_result;
 }
 
 void ODriveCanNode::service_clear_errors_callback(const Empty::Request::SharedPtr /*request*/,
                                                  Empty::Response::SharedPtr /*response*/) {
-    RCLCPP_INFO(node_->get_logger(), "clearing errors");
+    RCLCPP_INFO(get_logger(), "clearing errors");
     srv_clear_errors_evt_.set();
 }
 
@@ -284,14 +273,14 @@ void ODriveCanNode::request_state_callback() {
         frame.can_id = node_id_ << 5 | kClearErrors;
         write_le<uint8_t>(0, frame.data);
         frame.can_dlc = 1;
-        send_can_frame_log(frame,"CLEAR_ERRORS");
+        can_intf_.send_can_frame(frame);
     }
 
     // Set state
     frame.can_id = node_id_ << 5 | kSetAxisState;
     write_le<uint32_t>(axis_state, frame.data);
     frame.can_dlc = 4;
-    send_can_frame_log(frame,"AXIS_STATE");
+    can_intf_.send_can_frame(frame);
 }
 
 void ODriveCanNode::request_clear_errors_callback() {
@@ -299,11 +288,10 @@ void ODriveCanNode::request_clear_errors_callback() {
     frame.can_id = node_id_ << 5 | kClearErrors;
     write_le<uint8_t>(0, frame.data);
     frame.can_dlc = 1;
-    send_can_frame_log(frame,"CLEAR_ERRORS");
+    can_intf_.send_can_frame(frame);
 }
 
 void ODriveCanNode::ctrl_msg_callback() {
-
     uint32_t control_mode;
     struct can_frame frame;
     frame.can_id = node_id_ << 5 | kSetControllerMode;
@@ -314,16 +302,16 @@ void ODriveCanNode::ctrl_msg_callback() {
         control_mode = ctrl_msg_.control_mode;
     }
     frame.can_dlc = 8;
-    send_can_frame_log(frame,"CONTROLLER_MODE");
+    can_intf_.send_can_frame(frame);
 
     frame = can_frame{};
     switch (control_mode) {
         case ControlMode::kVoltageControl: {
-            RCLCPP_ERROR(node_->get_logger(), "Voltage Control Mode (0) is not currently supported");
+            RCLCPP_ERROR(get_logger(), "Voltage Control Mode (0) is not currently supported");
             return;
         }
         case ControlMode::kTorqueControl: {
-            RCLCPP_DEBUG(node_->get_logger(), "input_torque");
+            RCLCPP_DEBUG(get_logger(), "input_torque");
             frame.can_id = node_id_ << 5 | kSetInputTorque;
             std::lock_guard<std::mutex> guard(ctrl_msg_mutex_);
             write_le<float>(ctrl_msg_.input_torque, frame.data);
@@ -331,7 +319,7 @@ void ODriveCanNode::ctrl_msg_callback() {
             break;
         }
         case ControlMode::kVelocityControl: {
-            RCLCPP_DEBUG(node_->get_logger(), "input_vel");
+            RCLCPP_DEBUG(get_logger(), "input_vel");
             frame.can_id = node_id_ << 5 | kSetInputVel;
             std::lock_guard<std::mutex> guard(ctrl_msg_mutex_);
             write_le<float>(ctrl_msg_.input_vel,    frame.data);
@@ -340,7 +328,7 @@ void ODriveCanNode::ctrl_msg_callback() {
             break;
         }
         case ControlMode::kPositionControl: {
-            RCLCPP_DEBUG(node_->get_logger(), "input_pos");
+            RCLCPP_DEBUG(get_logger(), "input_pos");
             frame.can_id = node_id_ << 5 | kSetInputPos;
             std::lock_guard<std::mutex> guard(ctrl_msg_mutex_);
             write_le<float>(ctrl_msg_.input_pos,  frame.data);
@@ -350,16 +338,16 @@ void ODriveCanNode::ctrl_msg_callback() {
             break;
         }
         default:
-            RCLCPP_ERROR(node_->get_logger(), "unsupported control_mode: %d", control_mode);
+            RCLCPP_ERROR(get_logger(), "unsupported control_mode: %d", control_mode);
             return;
     }
 
-    send_can_frame_log(frame,"INPUT_CMD");
+    can_intf_.send_can_frame(frame);
 }
 
 inline bool ODriveCanNode::verify_length(const std::string& name, uint8_t expected, uint8_t length) {
     bool valid = expected == length;
-    RCLCPP_DEBUG(node_->get_logger(), "received %s", name.c_str());
-    if (!valid) RCLCPP_WARN(node_->get_logger(), "Incorrect %s frame length: %d != %d", name.c_str(), length, expected);
+    RCLCPP_DEBUG(get_logger(), "received %s", name.c_str());
+    if (!valid) RCLCPP_WARN(get_logger(), "Incorrect %s frame length: %d != %d", name.c_str(), length, expected);
     return valid;
 }

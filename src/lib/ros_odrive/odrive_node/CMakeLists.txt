@@ -15,7 +15,12 @@ project(odrive_can)
 # this package by relative path exactly as the catkin file did, so no export of its headers is
 # possible or needed — odrive_ros_control adds the same two paths itself.
 
-set(CMAKE_CXX_STANDARD 17)
+# C++20, which is what the ROS 2 original asked for (`target_compile_features(odrive_can_node
+# PRIVATE cxx_std_20)` at 6386bf7) and what the vendored `odrive_base` transport is written for —
+# its `struct msghdr message = { .msg_name = nullptr, … }` designated initialisers are a C++20
+# feature, reported by -Wpedantic at any earlier standard. The ROS 1 copy had the standard
+# request commented out (`CMakeLists.txt:61` at base), which is how that mismatch survived.
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
