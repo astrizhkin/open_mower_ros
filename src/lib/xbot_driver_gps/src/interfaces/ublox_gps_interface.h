@@ -8,7 +8,10 @@
 
 #include <pthread.h>
 #include <mutex>
-#include <serial/serial.h>
+// The `#include <serial/serial.h>` that sat here was dead: measured at this tip,
+// `grep 'serial::' src/interfaces/*` returns zero hits (h4-brief §3.7) — the class talks
+// to the device only through GpsInterface/GpsDevice. Removed as part of the H4 port;
+// the vendored library is untouched (H0 blob gate).
 #include <functional>
 #include <condition_variable>
 #include <unistd.h>
