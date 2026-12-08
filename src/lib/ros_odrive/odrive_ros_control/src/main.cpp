@@ -22,6 +22,7 @@
 
 #include <controller_manager/controller_manager.hpp>
 #include <hardware_interface/resource_manager.hpp>
+#include <hardware_interface/types/resource_manager_params.hpp>
 
 #include <rclcpp/rclcpp.hpp>
 
@@ -106,8 +107,20 @@ int main(int argc, char** argv) {
         const auto clock = std::make_shared<rclcpp::Clock>(RCL_ROS_TIME);
         const unsigned int update_rate = 50;   // the rate the ROS 1 host ran at (README.md:36-38)
 
-        auto resource_manager = std::make_unique<hardware_interface::ResourceManager>(
-            robot_description, clock, logger, true /*activate_all_components*/, update_rate);
+        // Params rather than the (urdf, clock, logger, activate_all, rate) convenience
+        // constructor, for one reason: the executor. Handing it over is what makes the framework
+        // put each component's node into a spinning executor, and a component whose node is not
+        // in one answers nothing - for this hardware that means the `sdo` service would sit
+        // there unanswered.
+        hardware_interface::ResourceManagerParams params;
+        params.robot_description = robot_description;
+        params.clock = clock;
+        params.logger = logger;
+        params.executor = executor;
+        params.activate_all = true;
+        params.update_rate = update_rate;
+        auto resource_manager =
+            std::make_unique<hardware_interface::ResourceManager>(params, true /*load*/);
 
         // D5: bring-up is part of starting, not of the first control cycle. A component left
         // short of ACTIVE means the hardware never came up — name it and exit for the supervisor.

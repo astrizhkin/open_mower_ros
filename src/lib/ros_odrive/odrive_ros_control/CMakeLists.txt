@@ -90,6 +90,12 @@ install(DIRECTORY description/
   DESTINATION share/${PROJECT_NAME}/description
 )
 
+# The authored CAN records ride the package (brief §4, D3: product-owned test data), and the
+# tier-3 binary reads them from the install space. They are input data, not built artifacts.
+install(DIRECTORY test/data/
+  DESTINATION share/${PROJECT_NAME}/test/data
+)
+
 if(BUILD_TESTING)
   # L-C gate for H3 (brief §4): in-process, no CAN link and no graph. One target exercises the
   # plugin's own decode/dispatch half and the shipped descriptions through the 4.50.0 component
@@ -116,6 +122,30 @@ if(BUILD_TESTING)
     target_link_libraries(odrive_ros_control_test odrive_ros_control_plugin)
     rosidl_get_typesupport_target(odrive_ros_control_test_typesupport_target ${PROJECT_NAME} "rosidl_typesupport_cpp")
     target_link_libraries(odrive_ros_control_test "${odrive_ros_control_test_typesupport_target}")
+  endif()
+
+  # The tier-3 rig (brief §4 D2): gtest-linked, but built with
+  # `ament_add_gtest_executable` so it is NOT registered as a ctest entry. It needs a vcan on
+  # `can0`, which needs `--cap-add NET_ADMIN` (brief §3), and a ctest entry cannot separate
+  # "the cap was not there, the question could not be asked" (rc 2) from "the answer is no"
+  # (rc 1). The tier-3 step in docker/branch-check.sh runs this binary and owns that
+  # distinction; its gtest-case count is reported from the binary's own summary.
+  ament_add_gtest_executable(odrive_vcan_tier3_test test/vcan_tier3_test.cpp)
+  if(TARGET odrive_vcan_tier3_test)
+    target_include_directories(odrive_vcan_tier3_test PRIVATE
+      include
+      ../odrive_base/include
+      "${CMAKE_CURRENT_BINARY_DIR}/rosidl_generator_cpp"
+    )
+    ament_target_dependencies(odrive_vcan_tier3_test
+      rclcpp
+      hardware_interface
+      odrive_can
+      ament_index_cpp
+    )
+    target_link_libraries(odrive_vcan_tier3_test odrive_ros_control_plugin)
+    rosidl_get_typesupport_target(odrive_tier3_typesupport_target ${PROJECT_NAME} "rosidl_typesupport_cpp")
+    target_link_libraries(odrive_vcan_tier3_test "${odrive_tier3_typesupport_target}")
   endif()
 
   ament_add_gtest(can_error_formatter_test test/can_error_formatter_test.cpp

@@ -57,6 +57,21 @@ TEST(CanErrorFormatter, TransceiverFaultDecodesTheWiringDiagnosis) {
         "TRX[CANH_NO_WIRE CANL_SHORT_TO_GND] tx_err=0 rx_err=0");
 }
 
+TEST(CanErrorFormatter, TheLocationFieldLeavesTheStreamInHex) {
+    // Pinned as inherited behaviour. The location byte is emitted with `std::hex`
+    // (can_error_formatter.hpp, the PROT branch) and the stream is never put back to decimal, so
+    // the two error counters that follow are printed in hex once a PROT frame carried a location.
+    // The same frame decoded by the tier-3 rig prints `tx_err=62 rx_err=c` for bytes 0x62/0x0c,
+    // which is why the counters look different between log lines in one run. Not asserted as
+    // correct — recorded so the fix (an explicit std::dec) is visible when it lands.
+    can_frame frame = error_frame(CAN_ERR_PROT);
+    frame.data[2] = CAN_ERR_PROT_BIT;
+    frame.data[3] = 0x0A;
+    frame.data[6] = 0x62;
+    frame.data[7] = 0x0C;
+    EXPECT_EQ(can_utils::format_can_error_frame(frame), "PROT[BIT] loc=0xa tx_err=62 rx_err=c");
+}
+
 TEST(CanErrorFormatter, CombinationFramesConcatenateInFixedOrder) {
     can_frame frame = error_frame(CAN_ERR_ACK | CAN_ERR_BUSERROR | CAN_ERR_RESTARTED);
     EXPECT_EQ(can_utils::format_can_error_frame(frame), "ACK BUSERROR RESTARTED tx_err=0 rx_err=0");

@@ -320,6 +320,38 @@ TEST(OnCanMsg, MotorErrorIsRecordedAndReported) {
     EXPECT_EQ(axis.disarm_reason_, 0x0008u);
 }
 
+TEST(OnCanMsg, TheRigWireBytesDecodeToTheValueTheRigClaims) {
+    // The byte sequence `team/tools/fixtures/odrive_fake_odrive.py` puts on the wire for an SDO
+    // answer (return_code 0, endpoint 0x0A0A, value 0xDEADBEEF), written out literally rather than
+    // produced by the same encoder the decoder is paired with: an encode/decode pair agrees with
+    // itself whatever the bit offsets are, so only a literal byte sequence can pin the layout.
+    // The tier-3 SDO case is what found the difference.
+    odrive_ros_control::Axis axis(nullptr, 1, kJointNames[3]);
+    auto transaction = std::make_unique<odrive_ros_control::SDOTransaction>();
+    transaction->sdo_state_ = odrive_ros_control::SDOTransaction::SDO_WAITING;
+    transaction->sdo_endpoint_id_ = 0x0A0A;
+    axis.sdo_transaction_ = std::move(transaction);
+
+    can_frame frame = {};
+    frame.can_id = (1u << 5) | SDO_Response_msg_t::cmd_id;
+    frame.can_dlc = 8;
+    // Return_Code 0, Endpoint_ID 0x0A0A, padding byte, Value 0xDEADBEEF — the byte positions the
+    // codec in this tree writes (Value at bits 32-63), written out literally rather than produced
+    // by the same encoder the decoder is paired with. An encode/decode pair agrees with itself at
+    // any offsets, so only literal bytes can pin the layout: the tier-3 rig's first SDO answer
+    // packed the three fields contiguously (Value at byte 3), and this case is what failed.
+    const uint8_t payload[8] = {0x00, 0x0A, 0x0A, 0x00, 0xEF, 0xBE, 0xAD, 0xDE};
+    std::memcpy(frame.data, payload, 8);
+
+    axis.on_can_msg(loop_time(), frame);
+
+    ASSERT_NE(axis.sdo_transaction_, nullptr);
+    EXPECT_EQ(axis.sdo_transaction_->sdo_state_, odrive_ros_control::SDOTransaction::SDO_DONE);
+    EXPECT_EQ(axis.sdo_transaction_->sdo_return_code_, 0);
+    // The layout pin holds: the codec reads the value where the 0.5.x protocol puts it.
+    EXPECT_EQ(axis.sdo_transaction_->sdo_response_value_, 0xDEADBEEFu);
+}
+
 TEST(OnCanMsg, ShortFrameChangesNothing) {
     odrive_ros_control::Axis axis(nullptr, 2, kJointNames[0]);
     const rclcpp::Time stamp = loop_time();

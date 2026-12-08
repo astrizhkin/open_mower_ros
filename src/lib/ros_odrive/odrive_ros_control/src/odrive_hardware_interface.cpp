@@ -142,10 +142,23 @@ hardware_interface::CallbackReturn ODriveHardwareInterface::on_configure(
 
     // Relative names: the ROS 1 wire prefix was the launch node name (see the file header), and
     // here it is the component node's name, which the description's <hardware name="…"> sets.
-    odrv_publisher_ = node->create_publisher<odrive_can::msg::ODriveStatus>("odrive_status", 10);
-    ctrl_publisher_ = node->create_publisher<odrive_can::msg::ControllerStatus>("controller_status", 10);
+    // Wire-name decision, made deliberately (the "private handle" case in AGENTS.md). In ROS 1
+    // these endpoints lived on the plugin instance's private NodeHandle, so their wire names were
+    // `/odrive_driver/odrive_status`, `/odrive_driver/controller_status`,
+    // `/odrive_driver/sdo`: the prefix was never written into a literal, it was the node's name.
+    // A bare relative name in rcl resolves against the node's *namespace*, not its name - measured
+    // on the live graph, where the first tier-3 run showed `/odrive_status` while
+    // `ros2 node list` showed `/odrive_driver`. So the prefix is re-derived here from the
+    // component node's own name, which the description's `ros2_control name=` provides (see
+    // description/odrive4x4.urdf), and the pair is proven at runtime in the tier-3 suite.
+    const std::string endpoint_prefix = std::string("/") + node->get_name();
+
+    odrv_publisher_ = node->create_publisher<odrive_can::msg::ODriveStatus>(
+        endpoint_prefix + "/odrive_status", 10);
+    ctrl_publisher_ = node->create_publisher<odrive_can::msg::ControllerStatus>(
+        endpoint_prefix + "/controller_status", 10);
     sdo_service_ = node->create_service<odrive_ros_control::srv::SDO>(
-        "sdo", std::bind(&ODriveHardwareInterface::sdo_service_callback, this,
+        endpoint_prefix + "/sdo", std::bind(&ODriveHardwareInterface::sdo_service_callback, this,
             std::placeholders::_1, std::placeholders::_2));
 
     if (!can_intf_.init(can_intf_name_, &event_loop_,
@@ -164,14 +177,14 @@ hardware_interface::CallbackReturn ODriveHardwareInterface::on_configure(
     RCLCPP_INFO(rclcpp::get_logger("odrive_hi"),
         "[odrive_hi] Initialized SocketCAN on %s", can_intf_name_.c_str());
 
-    // The component's node is not in the controller manager's executor by default
-    // (hardware_interface never calls add_node — measured over the installed headers), and the
-    // `sdo` service is only answerable if it is. The header offers exactly this:
-    // "Hardware components can use this (after locking) to add their own internal ROS 2 nodes
-    // to the ControllerManager's executor" (hardware_component_params.hpp).
-    if (auto executor = executor_.lock()) {
-        executor->add_node(node->get_node_base_interface());
-    } else {
+    // The component's endpoints (the `sdo` service above all) are only answerable if its node is
+    // in an executor that is spinning. Measured here rather than read off the headers: the
+    // ResourceManager adds the component node itself when it is handed an executor in
+    // ResourceManagerParams, and calling `add_node` again from here aborts on_configure with
+    // "Node '/odrive_driver' has already been added to an executor" (first tier-3 run,
+    // acceptance/H3). So the component does not add it; it only reports the case where nobody
+    // did, which is what the host in src/main.cpp is written to avoid.
+    if (executor_.lock() == nullptr) {
         RCLCPP_WARN(rclcpp::get_logger("odrive_hi"),
             "[odrive_hi] no executor handle for the hardware component; the 'sdo' service will "
             "not be serviced");
