@@ -1,0 +1,105 @@
+<?xml version="1.0"?>
+<!--
+  H3 (hardware-ladder §5, brief h3-brief-2026-12-08.md §2/§5): the robot description the
+  controller manager loads for the 4-joint ODrive CAN side. This file is NEW scope — the ROS 1
+  stack had no ros2_control description at all (`odrive_ros_control/README.md:22-34` documents
+  that the ROS 1 node built the hardware interface statically and never went through pluginlib).
+
+  Joint names and node ids are the shipped contract, not invented here:
+  src/open_mower/params/hardware_specific/STRIGA/odrive4x4.yaml:6-12 —
+    joints: front_left_wheel, front_right_wheel, rear_left_wheel, rear_right_wheel
+    joint_node_ids: front_left_wheel 2, front_right_wheel 3, rear_left_wheel 0, rear_right_wheel 1
+  (`odrive_ros_control/src/odrive_hardware_interface.cpp` reads them per joint as
+  `<param name="node_id">`, the same spelling the vendored demo uses at
+  `odrive_botwheel_explorer/description/urdf/diffbot.ros2_control.xacro:20-24`.)
+
+  Why this is a separate file from the body's URDF, measured rather than assumed: the STRIGA body
+  URDF (`src/open_mower/params/hardware_specific/STRIGA/urdf.xml`) has no joints with these names
+  — its wheels are fixed joints (`base_to_wheel_right_front:196` etc.) and its wheel links are
+  `wheel_right_front`, `wheel_left_rear`, … So the controller-manager description cannot simply be
+  the body URDF today; merging them (adding continuous wheel joints plus the ros2_control block,
+  or feeding the CM a different description than robot_state_publisher) is a launch-migration
+  decision recorded in `team/epic/epic-1-ros2/acceptance/H3/`, not something H3 decides alone.
+
+  Interface shape: velocity in, velocity out. The ROS 1 plugin registered pos/vel/effort
+  (`odrive_hardware_interface.cpp:56-87` at base) but the shipped launch only ever spawns velocity
+  controllers (`_odrive_can4x4.launch:18-21`, carried unchanged into
+  `launch/ros2/include/_odrive_can4x4.launch.py:36-41`), so velocity is what the product graph
+  claims. The plugin still honours position/effort/torque if a description declares them
+  (`prepare_command_mode_switch`), so a body description that grows interfaces needs no plugin
+  change.
+
+  Tag spelling was taken from the parser in the dev image (4.50.0): the component parser reads
+  `<command_interface name="…"/>` / `<state_interface name="…"/>` (the tag-name literals
+  `command_interface` and `state_interface` are what `libhardware_interface.so` carries; the
+  shorter `<command>`/`<state>` spelling of newer releases is not accepted here).
+-->
+<robot name="striga_odrive4x4">
+
+  <link name="base_link"/>
+
+  <link name="front_left_wheel_link"/>
+  <link name="front_right_wheel_link"/>
+  <link name="rear_left_wheel_link"/>
+  <link name="rear_right_wheel_link"/>
+
+  <joint name="front_left_wheel" type="continuous">
+    <parent link="base_link"/>
+    <child link="front_left_wheel_link"/>
+    <origin xyz="0.14 0.17 0.0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+  <joint name="front_right_wheel" type="continuous">
+    <parent link="base_link"/>
+    <child link="front_right_wheel_link"/>
+    <origin xyz="0.14 -0.17 0.0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+  <joint name="rear_left_wheel" type="continuous">
+    <parent link="base_link"/>
+    <child link="rear_left_wheel_link"/>
+    <origin xyz="-0.14 0.17 0.0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+  <joint name="rear_right_wheel" type="continuous">
+    <parent link="base_link"/>
+    <child link="rear_right_wheel_link"/>
+    <origin xyz="-0.14 -0.17 0.0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+
+  <!-- The hardware name is deliberately `odrive_driver`: the component's rclcpp node is named
+       after it, which is what keeps the two status topics on the names the ROS 1 graph used
+       (`/odrive_driver/odrive_status`, `/odrive_driver/controller_status` — consumed by
+       src/mower_comms/ODriveDrive.hpp, see src/mower_comms/README.md:106). The launch node name
+       in `_odrive_can4x4.launch.py:32` is the same string, and EXPECTED_NODES.hardware.txt lists
+       it. Measured spelling of the live names is in the H3 acceptance record. -->
+  <ros2_control name="odrive_driver" type="system">
+    <hardware>
+      <plugin>odrive_ros_control_plugin/ODriveHardwareInterface</plugin>
+      <param name="can">can0</param>
+    </hardware>
+
+    <joint name="front_left_wheel">
+      <command_interface name="velocity"/>
+      <state_interface name="velocity"/>
+      <param name="node_id">2</param>
+    </joint>
+    <joint name="front_right_wheel">
+      <command_interface name="velocity"/>
+      <state_interface name="velocity"/>
+      <param name="node_id">3</param>
+    </joint>
+    <joint name="rear_left_wheel">
+      <command_interface name="velocity"/>
+      <state_interface name="velocity"/>
+      <param name="node_id">0</param>
+    </joint>
+    <joint name="rear_right_wheel">
+      <command_interface name="velocity"/>
+      <state_interface name="velocity"/>
+      <param name="node_id">1</param>
+    </joint>
+  </ros2_control>
+
+</robot>

@@ -1,9 +1,17 @@
 <library path="odrive_ros_control_plugin">
+  <!-- ROS 2 (Jazzy) port, H3: the class name and library name are the ones this package has
+       shipped since it was vendored (base `odrive_hardware_interface.xml:1-2`), and the same
+       class string the vendored demo's description references
+       (`odrive_botwheel_explorer/description/urdf/diffbot.ros2_control.xacro:11`). Upstream's ROS
+       2 original at 6386bf7 spells it `odrive_ros2_control_plugin/…` because its package is named
+       `odrive_ros2_control`; the tree's flattened copy renamed the package to
+       `odrive_ros_control`, and that name is kept. What changed here is the base class:
+       `hardware_interface::RobotHW` (the ROS 1 ros_control ABI) -> `SystemInterface`. -->
   <class name="odrive_ros_control_plugin/ODriveHardwareInterface"
          type="odrive_ros_control::ODriveHardwareInterface"
-         base_class_type="hardware_interface::RobotHW">
+         base_class_type="hardware_interface::SystemInterface">
     <description>
-      ODrive plugin for ros_control.
+      ODrive plugin for ros2_control (ODrive CAN 0.5.x, 4-joint STRIGA topology).
     </description>
   </class>
 </library>

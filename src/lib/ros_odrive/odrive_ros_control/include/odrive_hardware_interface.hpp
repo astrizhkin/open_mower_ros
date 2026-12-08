@@ -1,175 +1,229 @@
-#include <hardware_interface/robot_hw.h>
-#include <hardware_interface/joint_state_interface.h>
-#include <hardware_interface/joint_command_interface.h>
-#include "odrive_ros_control/SDO.h"
-#include "odrive_enums.h"
-#include "ros/ros.h"
+#ifndef ODRIVE_HARDWARE_INTERFACE_HPP
+#define ODRIVE_HARDWARE_INTERFACE_HPP
+
+// ROS 2 (Jazzy) ros_control plugin — hardware-ladder §5 step H3, brief
+// h3-brief-2026-12-08.md §3.1, compiled against the headers the dev image installs
+// (ros-jazzy-hardware-interface / ros-jazzy-controller-manager 4.50.0-1noble…,
+// /opt/ros/jazzy/include/hardware_interface), not against 1.x-era ros_control examples.
+//
+// What the migration is, measured against those headers:
+//   * base class: `hardware_interface::SystemInterface` (the ROS 1 `RobotHW` base is gone);
+//   * lifecycle: `CallbackReturn on_init(const HardwareComponentInterfaceParams &)`,
+//     plus the lifecycle transitions `on_configure/on_activate/on_deactivate/on_cleanup`
+//     (hardware_component_interface.hpp:156 and the LifecycleNodeInterface it derives from);
+//   * interfaces are declared by the robot description and their handles are created by the
+//     framework: `on_export_state_interfaces()/on_export_command_interfaces()` still exist in
+//     4.50.0 but are `[[deprecated("… Exporting is handled by the Framework.")]]`
+//     (hardware_component_interface.hpp:179-181, 214-216), so this plugin declares nothing in
+//     code and moves values with `set_state("<joint>/<iface>", v)` / `get_command<double>(
+//     "<joint>/<iface>")` (:380-406, 528-564). mock_components' override set in the shipped
+//     libmock_components.so is the same shape — on_init, on_configure, prepare/perform
+//     command mode switch, read — and no on_export_* override.
+//   * mode switching: `prepare_command_mode_switch` / `perform_command_mode_switch` take the
+//     interface-key vectors (:250, :264) instead of ROS 1's `std::list<ControllerInfo>`.
+//   * the component owns an rclcpp node (`get_node()`, :584) — that is where the two status
+//     publishers and the `sdo` service live; in ROS 1 they were on the plugin's private handle
+//     of the node named `odrive_driver` (see the wire-name note in the .cpp).
+//
+// The wire protocol is unchanged: ODrive 0.5.x simple CAN set, same ids, same packing, same
+// init/retry/degrade cadence (constants below, asserted at their call sites).
+
 #include "socket_can.hpp"
+
+#include "odrive_can/msg/controller_status.hpp"
+#include "odrive_can/msg/o_drive_status.hpp"
+#include "odrive_ros_control/srv/sdo.hpp"
+
+#include <hardware_interface/hardware_info.hpp>
+#include <rclcpp/executors.hpp>
+#include <hardware_interface/system_interface.hpp>
+#include <hardware_interface/types/hardware_component_interface_params.hpp>
+#include <hardware_interface/types/hardware_interface_return_values.hpp>
+#include <rclcpp/rclcpp.hpp>
+#include <rclcpp_lifecycle/state.hpp>
+
 #include <condition_variable>
+#include <cstdint>
 #include <memory>
 #include <mutex>
+#include <string>
+#include <vector>
+
+#include <linux/can.h>
 
 namespace odrive_ros_control {
 
 struct SDOTransaction {
-    enum SdoState : uint8_t { SDO_IDLE, SDO_PENDING, SDO_WAITING, SDO_DONE, SDO_TIMEOUT };
+    enum SdoState : uint8_t {
+        SDO_IDLE = 0,
+        SDO_PENDING = 1,
+        SDO_WAITING = 2,
+        SDO_DONE = 3,
+        SDO_TIMEOUT = 4,
+    };
 
     SdoState sdo_state_ = SDO_IDLE;
-    uint8_t  sdo_opcode_ = 0;
+    uint8_t sdo_opcode_ = 0;
     uint16_t sdo_endpoint_id_ = 0;
     uint32_t sdo_request_value_ = 0;
     uint32_t sdo_response_value_ = 0;
-    uint8_t  sdo_return_code_ = 0;
-    bool     sdo_async_ = false;
-    ros::Time sdo_timeout_start_;
-    float    sdo_timeout_sec_ = 0.5f;
+    uint8_t sdo_return_code_ = 0;
+    bool sdo_async_ = false;
+    rclcpp::Time sdo_timeout_start_ = rclcpp::Time(0LL, RCL_ROS_TIME);
+    float sdo_timeout_sec_ = 0.5f;
+
     std::mutex sdo_mutex_;
     std::condition_variable sdo_cv_;
 };
 
-class Axis;
-
-class ODriveHardwareInterface : public hardware_interface::RobotHW {
-public:
-    ODriveHardwareInterface();
-    ~ODriveHardwareInterface();
-
-    bool init(ros::NodeHandle& root_nh, ros::NodeHandle& robot_hw_nh) override;
-    void read(const ros::Time& time, const ros::Duration& period) override;
-    void write(const ros::Time& time, const ros::Duration& period) override;
-    void doSwitch(
-        const std::list<hardware_interface::ControllerInfo>& start_list,
-        const std::list<hardware_interface::ControllerInfo>& stop_list
-    ) override;
-
-private:
-    void on_can_msg(const can_frame& frame);
-    void set_axis_command_mode(Axis& axis);
-
-    void init_steps(const ros::Time& time, Axis& axis);
-    bool write_setpoint(const ros::Time& time, Axis& axis);
-    bool write_sdo(const ros::Time& time, Axis& axis);
-    void query_errors(const ros::Time& time, Axis& axis);
-
-    // Global bus/connection error handling
-    canid_t prev_error = 0;
-    double last_print_time_sec = 0;
-    uint32_t can_error_total_count = 0;
-    uint32_t can_error_repeating_count = 0;
-    uint32_t cooldown_frames_drop = 0;
-
-    bool active_;
-    EpollEventLoop event_loop_;
-    std::vector<Axis> axes_;
-    std::string can_intf_name_;
-    SocketCanIntf can_intf_;
-    ros::Time timestamp_;
-
-    hardware_interface::JointStateInterface    joint_state_interface_;
-    hardware_interface::PositionJointInterface position_joint_interface_;
-    hardware_interface::VelocityJointInterface velocity_joint_interface_;
-    hardware_interface::EffortJointInterface   effort_joint_interface_;
-
-    // Status publishing
-    ros::Publisher odrive_status_pub_;
-    ros::Publisher controller_status_pub_;
-
-    // SDO service
-    ros::ServiceServer sdo_service_;
-    bool sdo_service_callback(odrive_ros_control::SDORequest& req, odrive_ros_control::SDOResponse& res);
-};
-
-enum InitState { INIT_IDLE, INIT_DELAY, INIT_SENT };
-
 struct Axis {
-    Axis(SocketCanIntf* can_intf, uint32_t node_id, const std::string& joint_name)
-        : can_intf_(can_intf), node_id_(node_id), joint_name_(joint_name) {}
+    Axis() = default;
+    Axis(SocketCanIntf* can_intf, uint32_t node_id, const std::string& joint_name);
 
-    void on_can_msg(const ros::Time& timestamp, const can_frame& frame);
-
-    SocketCanIntf* can_intf_;
-    uint32_t node_id_;
+    // Transport / identity
+    SocketCanIntf* can_intf_ = nullptr;
+    uint32_t node_id_ = 0;
     std::string joint_name_;
-
     bool connected = false;
 
-    // Reconnection init state machine
+    // init state machine (the D5 degrade path)
+    enum InitState : uint8_t { INIT_IDLE = 0, INIT_DELAY = 1, INIT_SENT = 2 };
     InitState init_state_ = INIT_IDLE;
-    ros::Time init_start_time_;
-    uint32_t init_retry_count_ = 0;
+    rclcpp::Time init_start_time_ = rclcpp::Time(0LL, RCL_ROS_TIME);
+    uint8_t init_retry_count_ = 0;
 
-    // Commands (ros_control => ODrives)
-    double pos_setpoint_    = 0.0; // [rad]
-    double vel_setpoint_    = 0.0; // [rad/s]
-    double torque_setpoint_ = 0.0; // [Nm]
+    // commands
+    double pos_setpoint_ = 0.0;
+    double vel_setpoint_ = 0.0;
+    double torque_setpoint_ = 0.0;
 
-    // State (ODrives => ros_control)
-    double pos_estimate_    = 0.0; // [rad]
-    double vel_estimate_    = 0.0; // [rad/s]
-    double torque_target_   = 0.0; // [Nm]
-    double torque_estimate_ = 0.0; // [Nm]
+    // state
+    double pos_estimate_ = 0.0;
+    double vel_estimate_ = 0.0;
+    double torque_target_ = 0.0;
+    double torque_estimate_ = 0.0;
 
-    // Active control modes
-    bool pos_input_enabled_    = false;
-    bool vel_input_enabled_    = false;
+    // which input the claimed command interface drives
+    bool pos_input_enabled_ = false;
+    bool vel_input_enabled_ = false;
     bool torque_input_enabled_ = false;
 
     // ODriveStatus fields
     uint32_t axis_errors_ = 0;
     uint32_t motor_errors_ = 0;
     uint32_t disarm_reason_ = 0;
-    float fet_temperature_   = 0.0f;
+    float fet_temperature_ = 0.0f;
     float motor_temperature_ = 0.0f;
-    float bus_voltage_       = 0.0f;
-    float bus_current_       = 0.0f;
+    float bus_voltage_ = 0.0f;
+    float bus_current_ = 0.0f;
 
     // ControllerStatus fields
-    uint8_t axis_state_           = 0;
-    uint8_t procedure_result_     = 0;
-    bool trajectory_done_flag_    = false;
-    float iq_setpoint_            = 0.0f;
-    float iq_measured_            = 0.0f;
+    uint8_t axis_state_ = 0;
+    uint8_t procedure_result_ = 0;
+    bool trajectory_done_flag_ = false;
+    float iq_setpoint_ = 0.0f;
+    float iq_measured_ = 0.0f;
 
-    // Timestamps of last received CAN messages
-    ros::Time last_heartbeat_stamp_ = ros::Time::ZERO;
-    ros::Time last_encoder_estimates_stamp_ = ros::Time::ZERO;
-    //ros::Time last_iq_stamp_ = ros::Time::ZERO;
-    //ros::Time last_torques_stamp_ = ros::Time::ZERO;
-    //ros::Time last_error_stamp_ = ros::Time::ZERO;
-    //ros::Time last_temperature_stamp_ = ros::Time::ZERO;
-    //ros::Time last_bus_voltage_current_stamp_ = ros::Time::ZERO;
+    // stamps, all on the control-loop clock (the `time` argument of read()), as in ROS 1
+    rclcpp::Time last_heartbeat_stamp_ = rclcpp::Time(0LL, RCL_ROS_TIME);
+    rclcpp::Time last_encoder_estimates_stamp_ = rclcpp::Time(0LL, RCL_ROS_TIME);
+    rclcpp::Time odrv_sent_status_stamp_ = rclcpp::Time(0LL, RCL_ROS_TIME);
+    rclcpp::Time ctrl_sent_status_stamp_ = rclcpp::Time(0LL, RCL_ROS_TIME);
 
-    // Timestamps of last send status messages
-    ros::Time odrv_sent_status_stamp_ = ros::Time::ZERO;
-    ros::Time ctrl_sent_status_stamp_ = ros::Time::ZERO;
-
-    // Publish flags — bitmasks showing which fields have been received
-    // ODriveStatus needs: error(001) + temp(010) + bus(100) = 0b111
-    // ControllerStatus needs: heartbeat(0001) + encoder(0010) + iq(0100) + torques(1000) = 0b1111
+    // per-cycle completeness masks (0b111 / 0b0111 at the publish sites)
     short int odrv_pub_flag_ = 0;
     short int ctrl_pub_flag_ = 0;
 
-    std::unique_ptr<SDOTransaction> sdo_transaction_ = nullptr;
+    std::unique_ptr<SDOTransaction> sdo_transaction_;
 
-    template <typename T>
-    bool send_silent(const T& msg) {
-        struct can_frame frame;
-        frame.can_id  = node_id_ << 5 | msg.cmd_id;
-        frame.can_dlc = msg.msg_length;
+    void on_can_msg(const rclcpp::Time& timestamp, const can_frame& frame);
+
+    template <typename TMsg>
+    bool send_silent(TMsg& msg) {
+        struct can_frame frame = {};
+        frame.can_id = node_id_ << 5 | TMsg::cmd_id;
+        frame.can_dlc = TMsg::msg_length;
         msg.encode_buf(frame.data);
         return can_intf_->send_can_frame(frame);
     }
 
-    template <typename T>
-    bool send_log(const T& msg, const std::string& message) {
-        uint8_t can_id = node_id_ << 5 | msg.cmd_id;
-        bool ok = send_silent(msg);
-        if (!ok) {
-            ROS_ERROR("[odrive_hi] Failed to send CAN frame id=0x%x, %s", can_id, message.c_str());
+    template <typename TMsg>
+    bool send_log(TMsg& msg, const std::string& message) {
+        struct can_frame frame = {};
+        frame.can_id = node_id_ << 5 | TMsg::cmd_id;
+        frame.can_dlc = TMsg::msg_length;
+        msg.encode_buf(frame.data);
+        bool success = can_intf_->send_can_frame(frame);
+        if (!success) {
+            RCLCPP_ERROR(rclcpp::get_logger("odrive_hi"),
+                "Failed to send CAN frame for axis '%s': %s", joint_name_.c_str(), message.c_str());
         }
-        return ok;
+        return success;
     }
-
 };
 
-} // namespace odrive_ros_control
+class ODriveHardwareInterface : public hardware_interface::SystemInterface {
+public:
+    using CallbackReturn = hardware_interface::CallbackReturn;
+    using return_type = hardware_interface::return_type;
+
+    ~ODriveHardwareInterface() override;
+
+    CallbackReturn on_init(const hardware_interface::HardwareComponentInterfaceParams& params) override;
+    CallbackReturn on_configure(const rclcpp_lifecycle::State& previous_state) override;
+    CallbackReturn on_activate(const rclcpp_lifecycle::State& previous_state) override;
+    CallbackReturn on_deactivate(const rclcpp_lifecycle::State& previous_state) override;
+    CallbackReturn on_cleanup(const rclcpp_lifecycle::State& previous_state) override;
+
+    return_type prepare_command_mode_switch(
+        const std::vector<std::string>& start_interfaces,
+        const std::vector<std::string>& stop_interfaces) override;
+    return_type perform_command_mode_switch(
+        const std::vector<std::string>& start_interfaces,
+        const std::vector<std::string>& stop_interfaces) override;
+
+    return_type read(const rclcpp::Time& time, const rclcpp::Duration& period) override;
+    return_type write(const rclcpp::Time& time, const rclcpp::Duration& period) override;
+
+private:
+    void on_can_msg(const can_frame& frame);
+    void set_axis_command_mode(Axis& axis);
+    void init_steps(Axis& axis, const rclcpp::Time& time);
+    void write_setpoint(Axis& axis);
+    void write_sdo(Axis& axis);
+    void query_errors(Axis& axis);
+    void sdo_service_callback(
+        const odrive_ros_control::srv::SDO::Request::SharedPtr request,
+        odrive_ros_control::srv::SDO::Response::SharedPtr response);
+    Axis* find_axis(const std::string& joint_name);
+
+    hardware_interface::HardwareInfo info_;
+    // The executor the component was loaded under, taken from on_init's params; used to add the
+    // component's own node so its `sdo` service is answerable (see on_configure).
+    rclcpp::Executor::WeakPtr executor_;
+
+    bool active_ = false;
+    EpollEventLoop event_loop_;
+    std::vector<Axis> axes_;
+    std::string can_intf_name_ = "can0";
+    SocketCanIntf can_intf_;
+    rclcpp::Time timestamp_ = rclcpp::Time(0LL, RCL_ROS_TIME);
+
+    // bus-error accounting (the CAN_RAW_ERR_FILTER path)
+    uint32_t prev_error_ = 0;
+    double last_print_time_sec_ = 0.0;
+    uint32_t can_error_total_count_ = 0;
+    uint32_t can_error_repeating_count_ = 0;
+    uint32_t cooldown_frames_drop_ = 0;
+
+    // pending mode switch, committed in perform_command_mode_switch
+    std::vector<std::pair<size_t, int>> pending_mode_changes_;  // (axis index, interface kind)
+
+    rclcpp::Publisher<odrive_can::msg::ODriveStatus>::SharedPtr odrv_publisher_;
+    rclcpp::Publisher<odrive_can::msg::ControllerStatus>::SharedPtr ctrl_publisher_;
+    rclcpp::Service<odrive_ros_control::srv::SDO>::SharedPtr sdo_service_;
+};
+
+}  // namespace odrive_ros_control
+
+#endif  // ODRIVE_HARDWARE_INTERFACE_HPP
