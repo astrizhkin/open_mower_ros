@@ -5,15 +5,19 @@ EpollEventLoop::EpollEventLoop() {
 }
 
 EpollEventLoop::~EpollEventLoop() {
+    if (wake_evt_ != nullptr) deregister_event(wake_evt_);
+    if (wake_fd_ >= 0) close(wake_fd_);
     close(epollfd);
 }
 
 bool EpollEventLoop::register_event(EvtId* p_evt, int fd, uint32_t events, const Callback& callback) {
     EventContext* ctx = new EventContext{ fd, callback };
-    struct epoll_event ev = {
-        .events = events,
-        .data = { .ptr = ctx }
-    };
+    // Field assignment rather than the `{ .field = … }` form: designated initialisers are C++20,
+    // this package compiles at C++17, and -Wpedantic reports the GNU extension. Same struct,
+    // same values.
+    struct epoll_event ev = {};
+    ev.events = events;
+    ev.data.ptr = ctx;
     if (epoll_ctl(epollfd, EPOLL_CTL_ADD, fd, &ev) == -1) {
         delete ctx; // Cleanup the dynamically allocated EventContext in case of failure
         return false;
@@ -33,15 +37,48 @@ bool EpollEventLoop::deregister_event(EvtId evt) {
     return true;
 }
 
+bool EpollEventLoop::ensure_wake_event() {
+    if (wake_fd_ >= 0) return true;
+    wake_fd_ = eventfd(0, EFD_NONBLOCK);
+    if (wake_fd_ < 0) return false;
+    if (!register_event(&wake_evt_, wake_fd_, EPOLLIN, [](uint32_t) {})) {
+        close(wake_fd_);
+        wake_fd_ = -1;
+        return false;
+    }
+    return true;
+}
+
+bool EpollEventLoop::stop() {
+    if (wake_evt_ == nullptr) return false;  // the loop is not running (or already stopped)
+    const uint64_t val = 1;
+    return write(wake_fd_, &val, sizeof(val)) == sizeof(val);
+}
+
 bool EpollEventLoop::run_until_empty() {
-    while (n_events_) {
+    // The wake-up event is part of this function's contract, not of the caller's event set: it
+    // is registered here and removed here, which is why the empty test below subtracts it.
+    if (!ensure_wake_event()) return false;
+    while (n_events_ > 1) {
         n_triggered_events_ = epoll_wait(epollfd, triggered_events_, kMaxEventsPerIteration, -1);
         if (n_triggered_events_ == -1) return false;
         for (int i = 0; i < n_triggered_events_; ++i) {
             EventContext* handler = static_cast<EventContext*>(triggered_events_[i].data.ptr);
+            if (handler == wake_evt_) {
+                // stop() fired: retire the wake-up event so the count can reach its baseline.
+                deregister_event(wake_evt_);
+                wake_evt_ = nullptr;
+                continue;
+            }
             handler->callback(triggered_events_[i].events);
         }
     }
+    if (wake_evt_ != nullptr) {
+        deregister_event(wake_evt_);
+        wake_evt_ = nullptr;
+    }
+    close(wake_fd_);
+    wake_fd_ = -1;
     return true;
 }
 
