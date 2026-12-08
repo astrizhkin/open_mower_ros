@@ -111,7 +111,7 @@ Divergences that are the porting cost:
   initialization fault, which `mower_comms` treats as a generic ERROR.
 - **Rich data is read and then dropped.** `VescStatusStruct` carries `current_motor`, `charge_drawn/regen`,
   `energy_drawn/regen`, `displacement`, `distance_traveled`
-  ([`vesc_interface.h:67-89`](include/vesc_driver/vesc_interface.h#L67)); `xesc_msgs::XescState` has no field
+  ([`vesc_interface.h:67-89`](include/vesc_driver/vesc_interface.h#L67)); `xesc_msgs::msg::XescState` has no field
   for most of them, so they never leave the package.
 - **`VescInterface` can also set current, brake, speed and position**
   ([`vesc_interface.cpp:288-302`](src/vesc_interface.cpp#L288)) — **none of that is reachable through

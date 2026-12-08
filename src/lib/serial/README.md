@@ -5,7 +5,7 @@
 
 This is `wjwwood/serial` — the serial library the mower already runs on the ROS 1 line —
 committed into this tree as an `ament_cmake` package so the ROS 2 port changes nothing at the
-six `serial::Serial` call sites. It is **not** a ROS library: it is plain POSIX termios with
+seven `serial::Serial` call sites. It is **not** a ROS library: it is plain POSIX termios with
 exception-throwing I/O, and it has **no ROS dependency** in either direction. The package is
 named `serial` so `#include <serial/serial.h>` keeps resolving.
 
@@ -67,9 +67,10 @@ cd /ws && colcon build --merge-install --packages-select serial && \
 
 ## Consumers
 
-The six `serial::Serial` call sites named in plan §3b.3 — `mower_comms.cpp`,
+The seven `serial::Serial` call sites named in plan §3b.3 — `mower_comms.cpp`,
 `hoverboard.cpp`, `vesc_interface.cpp`, `xesc_2040_interface.cpp`,
-`xesc_yfr4_interface.cpp`, `xbot_driver_gps/src/devices/serial_gps_device.cpp` — port with
+`xesc_yfr4_interface.cpp`, `xbot_driver_gps/src/radio_node.cpp`,
+`xbot_driver_gps/src/devices/serial_gps_device.cpp` — port with
 their serial code unchanged. None of them is switched to this package by H0: the
 dependency lines land with the driver ports themselves (H1+), so as of this step the
 package builds and stands alone.

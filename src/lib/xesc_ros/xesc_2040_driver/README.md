@@ -87,7 +87,7 @@ is exactly this variant's parameter set, left there as a template for a 2040 bui
 
 ## What it puts on the wire, and what it never fills
 
-`getStatus` / `getStatusBlocking` copy twelve fields into `xesc_msgs::XescState`
+`getStatus` / `getStatusBlocking` copy twelve fields into `xesc_msgs::msg::XescState`
 ([`xesc_2040_driver.cpp:79-117`](src/xesc_2040_driver.cpp#L79)). **`rpm` is never
 assigned** — for this variant `XescState.rpm` is always `0`. That matters because the blade low-RPM emergency
 compares that field ([`mower_logic.cpp:606-621`](../../../mower_logic/src/mower_logic/mower_logic.cpp#L606),
