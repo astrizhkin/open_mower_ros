@@ -16,6 +16,7 @@ namespace xesc_interface {
         virtual void setDutyCycle(float duty_cycle)=0;
         virtual void stop()=0;
 
+        virtual ~XescInterface() = default;
     };
 }
 
