@@ -26,11 +26,12 @@
 #include "geometry_msgs/msg/pose_with_covariance.hpp"
 #include "xbot_msgs/msg/absolute_pose.hpp"
 #include <tf2/LinearMath/Quaternion.h>
-#include <tf2_geometry_msgs/tf2_geometry_msgs.h>
+#include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
 #include "std_msgs/msg/u_int32.hpp"
 #include "sensor_msgs/msg/imu.hpp"
 #include "rtcm_msgs/msg/message.hpp"
 #include "xbot_msgs/msg/gnss_info.hpp"
+#include <chrono>
 #include <nmeaparse/nmea.h>
 #include "GeographicLib/DMS.hpp"
 #include "GeographicLib/Geocentric.hpp"
@@ -40,7 +41,15 @@
 #include <boost/date_time/posix_time/posix_time.hpp>
 #include <boost/date_time/posix_time/posix_time_io.hpp>
 
-#include "rosgraph_msgs/msg/log.hpp"
+// FEATURE REMOVAL (lead ruling 2026-12-08, recorded as removal-not-fix): the pre-port
+// code subscribed to `rosgraph_msgs::Log` on /rosout_agg (`radio_log_in`) to relay
+// radio-node log lines over the UBX link. Jazzy REMOVED rosout: the pinned dev image's
+// ros-jazzy-rosgraph-msgs 2.0.4 deb contains NO Log message (measured: share/msg holds
+// Clock/Graph/Node/QoSProfile/Service/Topic/Action/InterfaceType/TypeHash only), so
+// neither the type nor a /rosout_agg publisher exists on this line — the subscription
+// cannot compile, and re-implementing the relay is a new mechanism (named, NOT
+// authorized: rcl_interfaces::msg::Log as a possible Jazzy-native relay, owner Ⓥ item).
+// acceptance/H4/run.md owns the full removal record; the package README says it too.
 
 #include <hwcomm_proxy/proxy_serial.h>
 
@@ -70,20 +79,18 @@ sensor_msgs::msg::Imu imu_msg;
 double datum_lat, datum_long, datum_height;
 bool has_datum;
 
-rclcpp::Time last_vrs_feedback { 0, RCL_ROS_TIME };
+rclcpp::Time last_vrs_feedback { std::chrono::nanoseconds(0), RCL_ROS_TIME };
 nmea_msgs::msg::Sentence vrs_msg;
 
 static std::map<std::string, rclcpp::Time> g_rtcm_last_stamp;
-rclcpp::Time g_last_rtcm { 0, RCL_ROS_TIME };
-
-uint8_t radio_log_levels = 0;
+rclcpp::Time g_last_rtcm { std::chrono::nanoseconds(0), RCL_ROS_TIME };
 
 struct RtcM1005State {
     uint32_t  station_id  = 0;
     double    base_lat    = 0.0;
     double    base_lon    = 0.0;
     double    base_height = 0.0;
-    rclcpp::Time received_at { 0, RCL_ROS_TIME };
+    rclcpp::Time received_at { std::chrono::nanoseconds(0), RCL_ROS_TIME };
 } g_rtcm1005;
 
 // ── RTCM 1005 parser (RTCM 3.2/3.3 Stationary ARP) ─────────────────────────
@@ -169,7 +176,7 @@ static void parse_rtcm1005(const rtcm_msgs::msg::Message& rtcm) {
 void generate_nmea(double lat_in, double lon_in) {
     // only send every 10 seconds, this will be more than needed
     auto now = gnode->get_clock()->now();
-    if (last_vrs_feedback.get_nanoseconds() != 0 &&
+    if (last_vrs_feedback.nanoseconds() != 0 &&
         (now - last_vrs_feedback).to_seconds() < 10.0) {
         return;
     }
@@ -245,14 +252,6 @@ void rtcm_received(const rtcm_msgs::msg::Message::SharedPtr rtcm) {
     g_rtcm_last_stamp[rtcm->header.frame_id] = rtcm->header.stamp;
     parse_rtcm1005(*rtcm);
     gpsInterface->send_rtcm(rtcm->message.data(), rtcm->message.size());
-}
-
-void log_received(const rosgraph_msgs::msg::Log::SharedPtr msg) {
-    if (radio_log_levels & msg->level) {
-        RCLCPP_DEBUG_STREAM(gnode->get_logger(), "[driver_gps] Sending radio message [" << msg->msg << "]");
-        const uint8_t *chars = (const uint8_t *)msg->msg.data();
-        gpsInterface->send_rtcm(chars, msg->msg.length());
-    }
 }
 
 void convert_gps_result(const GpsInterface::GpsState &state, xbot_msgs::msg::AbsolutePose &result) {
@@ -343,7 +342,7 @@ void gps_state_received(const GpsInterface::GpsState &state) {
     gnss_info.header.frame_id = "gps";
     gnss_info.header.stamp = now;
 
-    gnss_info.rtcm1005_age_sec = g_rtcm1005.received_at.get_nanoseconds() != 0
+    gnss_info.rtcm1005_age_sec = g_rtcm1005.received_at.nanoseconds() != 0
         ? (now - g_rtcm1005.received_at).to_seconds()
         : 0.0;
     gnss_info.base_station_id = g_rtcm1005.station_id;
@@ -382,33 +381,6 @@ void imu_received(const GpsInterface::ImuState &state) {
     imu_msg.linear_acceleration.y = state.ay;
     imu_msg.linear_acceleration.z = state.az;
     imu_pub->publish(imu_msg);
-}
-
-uint8_t
-read_config_levels(std::string& levels_string) {
-    uint8_t levels = 0;
-
-    std::stringstream ss(levels_string);
-
-    while( ss.good() ) {
-        std::string level;
-        getline( ss, level, ',' );
-        if (level == "DEBUG") {
-            levels |= rosgraph_msgs::msg::Log::DEBUG;
-        } else if (level == "INFO") {
-            levels |= rosgraph_msgs::msg::Log::INFO;
-        } else if (level == "WARN") {
-            levels |= rosgraph_msgs::msg::Log::WARN;
-        } else if (level == "ERROR") {
-            levels |= rosgraph_msgs::msg::Log::ERROR;
-        } else if (level == "FATAL") {
-            levels |= rosgraph_msgs::msg::Log::FATAL;
-        } else {
-            throw std::runtime_error(std::string("Unknown log level ") + level);
-        }
-    }
-
-    return levels;
 }
 
 namespace {
@@ -494,12 +466,6 @@ int main(int argc, char **argv) {
         RCLCPP_WARN(gnode->get_logger(), "[driver_gps] GPS node has verbose logging enabled");
     }
 
-    std::string radio_log_levels_string = gnode->get_parameter("radio_log_levels").as_string();
-    radio_log_levels = read_config_levels(radio_log_levels_string);
-    if (!radio_log_levels) {
-        RCLCPP_WARN(gnode->get_logger(), "[driver_gps] Radio logging is is disabled");
-    }
-
     isUbxInterface = gnode->get_parameter("ubx_mode").as_bool();
     if(isUbxInterface) {
         RCLCPP_INFO_STREAM(gnode->get_logger(), "[driver_gps] Using UBX mode for GPS");
@@ -571,8 +537,6 @@ int main(int argc, char **argv) {
     // dropped, QoS left at the rclcpp default.
     rclcpp::Subscription<rtcm_msgs::msg::Message>::SharedPtr rtcm_sub =
         gnode->create_subscription<rtcm_msgs::msg::Message>("rtcm", rclcpp::SensorDataQoS(), rtcm_received);
-    rclcpp::Subscription<rosgraph_msgs::msg::Log>::SharedPtr rosout_sub =
-        gnode->create_subscription<rosgraph_msgs::msg::Log>("radio_log_in", 10, log_received);
 
     // `/nmea`: global-handle ABSOLUTE literal in ROS 1 — literal unchanged, wire name
     // unchanged (first row of the AGENTS.md wire-name table).

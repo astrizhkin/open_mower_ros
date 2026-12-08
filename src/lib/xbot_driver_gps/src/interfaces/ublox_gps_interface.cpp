@@ -204,7 +204,7 @@ namespace xbot {
                 double u = (double) msg->hMSL / 1000.0;
                 double e, n;
                 std::string zone;
-                RobotLocalization::NavsatConversions::LLtoUTM(lat, lon, n, e, zone);
+                robot_localization::navsat_conversions::LLtoUTM(lat, lon, n, e, zone);
                 gps_state_.pos_lat = lat;
                 gps_state_.pos_lon = lon;
                 gps_state_.position_valid = true;

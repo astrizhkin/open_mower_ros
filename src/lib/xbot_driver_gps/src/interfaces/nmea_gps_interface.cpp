@@ -103,7 +103,7 @@ xbot::driver::gps::NmeaGpsInterface::NmeaGpsInterface(bool verboseLogging, bool 
         //GGA/latitude,longitude,altitude
         double e, n;
         std::string zone;
-        RobotLocalization::NavsatConversions::LLtoUTM(fix.latitude, fix.longitude, n, e, zone);
+        robot_localization::navsat_conversions::LLtoUTM(fix.latitude, fix.longitude, n, e, zone);
         gps_state_.pos_lat = fix.latitude;
         gps_state_.pos_lon = fix.longitude;
         gps_state_.position_valid = GGA_ms==last_ms; //if latitude, longitude, altitude from last epoch
