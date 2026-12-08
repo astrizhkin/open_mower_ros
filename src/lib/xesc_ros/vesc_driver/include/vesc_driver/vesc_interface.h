@@ -49,7 +49,10 @@
 
 #include <pthread.h>
 #include <mutex>
-#include <serial/serial.h>
+// The serial seam, not the serial library (h2-brief §3.4: after this step no driver package
+// names `serial::Serial`; `hwcomm_proxy` is the only place that does). Site 1 of the design's
+// seven-site table is this header's former `serial::Serial serial_` member at `:157`.
+#include <hwcomm_proxy/i_serial_port.h>
 #include <boost/crc.hpp>
 #include <boost/noncopyable.hpp>
 
@@ -101,8 +104,15 @@ namespace vesc_driver {
          *
          * @param port Address of the serial port, e.g. '/dev/ttyUSB0'.
          *
+         * @param serial_port The byte source, injected. Constructor-time composition, per the
+         * design §1: the driver never decides what is behind the seam — a real device
+         * (`ProxySerial`) and a `uartlog/v1` fixture (`ReplayPort`) are both just an
+         * `ISerialPort`. The old default construction of a `serial::Serial` member here, with
+         * 115200 + `simpleTimeout(100)` + 8N1, moved verbatim into `ProxySerial`'s default
+         * constructor so those semantics survive the seam (h2-brief §3.4).
          */
-        VescInterface(const ErrorHandlerFunction &error_handler, uint32_t state_request_millis = 20);
+        VescInterface(const ErrorHandlerFunction &error_handler, hwcomm_proxy::ISerialPort &serial_port,
+                      uint32_t state_request_millis = 20);
 
         /**
          * VescInterface destructor.
@@ -149,22 +159,50 @@ namespace vesc_driver {
 
         pthread_t rx_thread_handle_;
         pthread_t update_thread_handle_;
-        bool rx_thread_run_;
-        bool update_thread_run_;
+        bool rx_thread_run_ = false;
+        bool update_thread_run_ = false;
+        // Guards the two pthread_join() calls in stop(). Without it, an object destroyed
+        // without ever having been started — which the constructor's "serial_port parameter
+        // required" throw does, and did upstream too — joins uninitialised thread handles,
+        // which is undefined behaviour, not a no-op. `stop()` runs from ~VescInterface, so the
+        // throw path reaches it.
+        bool threads_started_ = false;
 
 
         ErrorHandlerFunction error_handler_;
-        serial::Serial serial_;
+        // Was `serial::Serial serial_` (design §4, site 1). A reference, not a value: the
+        // injector owns the port and must keep it alive for at least as long as this object —
+        // which is why `VescDriver` declares its own port member BEFORE `vesc_`, so destruction
+        // order matches construction order.
+        hwcomm_proxy::ISerialPort &serial_port_;
         std::string port_;
         std::mutex status_mutex_;
         // since multiple threads will call the send() function, we need a mutex.
         std::mutex serial_tx_mutex_;
         std::condition_variable status_cv_;
-        struct VescStatusStruct status_;
+        // Zero-initialised, and that is not cosmetic: `rx_thread()` assigns `status_ = {0}` only
+        // once it is running (:90 and :98), while `get_status()` can be called the instant after
+        // the constructor returns. The scenario tests measured the difference — a first poll
+        // that beat the thread read uninitialised memory and reported a `seq` big enough to
+        // satisfy the wait and `double` fields whose bits were pointer values (~7e-310).
+        struct VescStatusStruct status_{};
 
         uint32_t state_request_millis;
-        std::chrono::time_point<std::chrono::steady_clock> last_request;
-        std::chrono::time_point<std::chrono::steady_clock> last_response;
+        // Both were uninitialised at the base (declared with no initialiser at :170-171) and
+        // both are READ before anything writes them: `last_request` by the 250 ms FW-retry gate
+        // in update_thread() and `last_response` by the 1000 ms watchdog in rx_thread(). Reading
+        // them is undefined behaviour, so the first pass through either gate depended on
+        // whatever happened to be on the stack.
+        //
+        // They start at *construction time*, not at the clock epoch, and that distinction is
+        // load-bearing rather than cosmetic — measured, not reasoned: with an epoch start the
+        // watchdog's first pass sees an infinite gap, and that branch does `buffer.clear()`
+        // (`vesc_interface.cpp:194`), which deletes bytes that were read on the very same
+        // pass. A fixture with a single frame then never reaches the scanner at all, and the
+        // driver reports nothing but watchdog timeouts. From construction time the gate means
+        // what the code says: 250 ms without a firmware answer, 1000 ms without any response.
+        std::chrono::time_point<std::chrono::steady_clock> last_request{std::chrono::steady_clock::now()};
+        std::chrono::time_point<std::chrono::steady_clock> last_response{std::chrono::steady_clock::now()};
     };
 
 }  // namespace xesc_2040_driver

@@ -37,12 +37,13 @@
 
 namespace vesc_driver {
 
-    VescInterface::VescInterface(const ErrorHandlerFunction &error_handler, uint32_t state_request_millis)
-            : serial_(std::string(), 115200, serial::Timeout::simpleTimeout(100), serial::eightbits,
-                      serial::parity_none,
-                      serial::stopbits_one, serial::flowcontrol_none),
+    VescInterface::VescInterface(const ErrorHandlerFunction &error_handler, hwcomm_proxy::ISerialPort &serial_port,
+                                 uint32_t state_request_millis)
+            : serial_port_(serial_port),
               state_request_millis(state_request_millis) {
-
+        // The 115200 / simpleTimeout(100) / 8N1 construction that used to happen on the member
+        // initialiser here is now `ProxySerial`'s default constructor (value for value), so the
+        // device path keeps the behaviour this line had and a fixture path can set its own.
         error_handler_ = error_handler;
     }
 
@@ -92,15 +93,15 @@ namespace vesc_driver {
         }
         while (rx_thread_run_) {
             // Check, if the serial port is connected. If not, connect to it.
-            if (!serial_.isOpen()) {
+            if (!serial_port_.isOpen()) {
                 {
                     std::unique_lock<std::mutex> lk(status_mutex_);
                     status_ = {0};
                     status_.connection_state = DISCONNECTED;
                 }
                 try {
-                    serial_.setPort(port_);
-                    serial_.open();
+                    serial_port_.setPort(port_);
+                    serial_port_.open();
                 } catch (std::exception &e) {
                     // retry later
                     sleep(1);
@@ -169,9 +170,14 @@ namespace vesc_driver {
             }
 
             // attempt to read at least bytes_needed bytes from the serial port
-            int bytes_to_read = std::max(bytes_needed, std::min(4096, static_cast<int>(serial_.available())));
+            int bytes_to_read = std::max(bytes_needed, std::min(4096, static_cast<int>(serial_port_.available())));
             try {
-                int bytes_read = serial_.read(buffer, bytes_to_read);
+                // The seam returns the chunk; the append that the library's vector overload used
+                // to do (serial.cc:145) happens here, once, so the scanner's buffer semantics are
+                // unchanged byte for byte.
+                const auto chunk = serial_port_.read(static_cast<size_t>(bytes_to_read));
+                const int bytes_read = static_cast<int>(chunk.size());
+                buffer.insert(buffer.end(), chunk.begin(), chunk.end());
                 if (bytes_needed > 0 && 0 == bytes_read && !buffer.empty()) {
                     error_handler_("Possibly out-of-sync with VESC, read timout in the middle of a frame.");
                 }
@@ -182,7 +188,7 @@ namespace vesc_driver {
                     status_.connection_state = VESC_CONNECTION_STATE::DISCONNECTED;
                 }
                 try {
-                    serial_.close();
+                    serial_port_.close();
                 } catch (std::exception &e1) {
                     error_handler_("error close serial" + std::string(e1.what()));
                 }
@@ -201,7 +207,7 @@ namespace vesc_driver {
         }
 
         try {
-            serial_.close();
+            serial_port_.close();
         } catch (std::exception &e1) {
             error_handler_("error close serial" + std::string(e1.what()));
         }
@@ -262,10 +268,10 @@ namespace vesc_driver {
 
     bool VescInterface::send(const VescPacket &packet) {
         std::unique_lock<std::mutex> lk(serial_tx_mutex_);
-        if (!serial_.isOpen()) {
+        if (!serial_port_.isOpen()) {
             return false;
         }
-        size_t written = serial_.write(packet.getFrame());
+        size_t written = serial_port_.write(packet.getFrame());
         if (written != packet.getFrame().size()) {
             return false;
         }
@@ -308,6 +314,7 @@ namespace vesc_driver {
         update_thread_run_ = true;
         pthread_create(&rx_thread_handle_, NULL, &VescInterface::rx_thread_helper, this);
         pthread_create(&update_thread_handle_, NULL, &VescInterface::update_thread_helper, this);
+        threads_started_ = true;
     }
 
     void VescInterface::stop() {
@@ -319,8 +326,11 @@ namespace vesc_driver {
         update_thread_run_ = false;
 
         // wait for io thread to actually exit
-        pthread_join(rx_thread_handle_, nullptr);
-        pthread_join(update_thread_handle_, nullptr);
+        if (threads_started_) {
+            pthread_join(rx_thread_handle_, nullptr);
+            pthread_join(update_thread_handle_, nullptr);
+            threads_started_ = false;
+        }
     }
 
     void VescInterface::get_status(VescStatusStruct *status) {

@@ -69,6 +69,16 @@ install(
   DESTINATION include
 )
 
+# N2 (H0 review): the licence travels with the package. This is a vendored third-party
+# library and the install space is where anyone shipping it looks; without this rule the
+# licence text stays in the source tree while the built package carries only the
+# ament package.xml `<license>` tag. Not part of the six blob-set files — a build-rule
+# addition around them, which is what the review asked for (H2 carries it).
+install(
+  FILES LICENSE
+  DESTINATION share/${PROJECT_NAME}
+)
+
 # What a consumer of this package gets: the headers and the library. No ROS runtime
 # dependency is exported, because there is none to export — the package has no
 # `find_package(rclcpp)`, no `ament_target_dependencies`, and no message or node

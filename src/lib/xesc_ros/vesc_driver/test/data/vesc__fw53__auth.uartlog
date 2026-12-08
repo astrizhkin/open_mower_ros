@@ -1,0 +1,2 @@
+# uartlog/v1 session=fw53 iface=vesc port=/dev/ttyAMA4 baud=115200 protocol=xesc_mini fw=na provenance=authored@3993b111f1794cb1ecbf182e660e51f92662dfb4 host=devbox rec_tool=team/tools/fixtures/vesc_author.py tx_tap=na note=FW 5.3 answer -> CONNECTED (the firmware gate's accept branch)
+1000000000	FROM	0203000503cf9603

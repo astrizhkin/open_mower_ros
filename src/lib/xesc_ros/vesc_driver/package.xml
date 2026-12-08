@@ -1,5 +1,6 @@
 <?xml version="1.0"?>
-<package format="2">
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
   <name>vesc_driver</name>
   <version>1.0.0</version>
   <description>
@@ -10,13 +11,33 @@
   <author email="yuki.st16@gmail.com">Yuki Onishi</author>
   <license>Apache 2.0</license>
 
-  <buildtool_depend>catkin</buildtool_depend>
+  <buildtool_depend>ament_cmake</buildtool_depend>
 
+  <depend>rclcpp</depend>
   <depend>xesc_interface</depend>
-  <depend>pluginlib</depend>
-  <depend>roscpp</depend>
-  <depend>std_msgs</depend>
   <depend>xesc_msgs</depend>
-  <depend>serial</depend>
+  <depend>hwcomm_proxy</depend>
 
+  <test_depend>ament_cmake_gtest</test_depend>
+
+  <!-- Dropped on this branch, with the reason recorded rather than left to look like an
+       oversight:
+         * `catkin` (buildtool) -> `ament_cmake`;
+         * `roscpp` -> `rclcpp` (the port itself; no ros::NodeHandle survives);
+         * `pluginlib` — the base package never built a plugin and exports no plugin XML
+           (measured at the base: no pluginlib symbol, no <export><pluginlib> in this manifest),
+           so the dependency was cargo-culted. h2-brief §2 rules it out for both ported
+           packages;
+         * `serial` — this package no longer includes <serial/serial.h>: its serial member
+           became the injected `hwcomm_proxy::ISerialPort&` (design §4 site 1), and the
+           vendored library now arrives through hwcomm_proxy's export. Declaring it here
+           would be a dependency on a header this package does not read.
+         * `std_msgs` — the ROS 1 header included <std_msgs/Float64.h> and never used it
+           (measured: the type appears nowhere in this package's sources); the message this
+           driver produces comes from xesc_msgs.
+       Kept unchanged: name, version, description, maintainers, authors, licence. -->
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
 </package>
