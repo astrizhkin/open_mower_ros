@@ -102,8 +102,8 @@ static bool                 g_rtr_mode { true };  // configurable via param
 // ── Forward declarations ───────────────────────────────────────────────────
 void rx_thread_fn(const std::string& port, uint32_t baudrate);
 void tx_thread_fn();
-void on_serial_write(const std_msgs::msg::UInt8MultiArray::SharedPtr& msg);
-void on_tx_e3_payload(const std_msgs::msg::UInt8MultiArray::SharedPtr& msg);
+void on_serial_write(std_msgs::msg::UInt8MultiArray::SharedPtr msg);
+void on_tx_e3_payload(std_msgs::msg::UInt8MultiArray::SharedPtr msg);
 void on_packet(uint8_t preamble, const uint8_t* frame, size_t length, uint16_t msg_type);
 void scheduleRSSI();
 
@@ -437,13 +437,15 @@ void tx_thread_fn() {
 }
 
 // ── ROS subscriber callback — enqueue raw bytes for TX ─────────────────────
-void on_serial_write(const std_msgs::msg::UInt8MultiArray::SharedPtr msg) {
+// (signatures match the forward declarations exactly — and rclcpp's accepted callback
+// variants take the SharedPtr BY VALUE, so that is the spelling both ends keep)
+void on_serial_write(std_msgs::msg::UInt8MultiArray::SharedPtr msg) {
   if (msg->data.empty()) return;
   enqueue_tx(msg->data.data(), msg->data.size());
 }
 
 // ── ROS subscriber callback — build E3 frame from payload and enqueue ──────
-void on_tx_e3_payload(const std_msgs::msg::UInt8MultiArray::SharedPtr msg) {
+void on_tx_e3_payload(std_msgs::msg::UInt8MultiArray::SharedPtr msg) {
   if (msg->data.empty()) return;
   enqueue_e3_frame(msg->data.data(), msg->data.size());
 }
