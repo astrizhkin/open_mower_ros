@@ -1,5 +1,6 @@
 <?xml version="1.0"?>
-<package format="2">
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
   <name>xesc_msgs</name>
   <version>1.0.0</version>
   <description>
@@ -9,11 +10,26 @@
   <author email="clemens1@familie-elflein.de">Clemens Elflein</author>
   <license>Apache 2.0</license>
 
-  <buildtool_depend>catkin</buildtool_depend>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>rosidl_default_generators</buildtool_depend>
 
   <depend>std_msgs</depend>
 
-  <build_depend>message_generation</build_depend>
+  <exec_depend>rosidl_default_runtime</exec_depend>
 
-  <exec_depend>message_runtime</exec_depend>
+  <!-- Dropped on this branch, with the reason recorded rather than left to look like an
+       oversight: `catkin` (the buildtool), `message_generation` and `message_runtime`
+       (both replaced by rosidl_generate_interfaces + rosidl_default_runtime). Nothing else
+       changed: name, version, license, maintainers and the std_msgs dependency are the ROS 1
+       manifest's, and the two message files are untouched in content except for the one
+       type-qualification edit in XescStateStamped.msg. Field and constant names are the wire
+       contract (hardware-ladder §1 rule 2) that H2's firmware gates and H5's emergency path
+       compare against, so they are not renamed here — plan §2g's rename rule is enforced by
+       rosidl_adapter, and it never trips on these names. -->
+
+  <member_of_group>rosidl_interface_packages</member_of_group>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
 </package>
