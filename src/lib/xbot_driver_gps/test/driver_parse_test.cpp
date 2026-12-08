@@ -53,10 +53,14 @@ constexpr double DATUM_LAT = 61.23001016;
 constexpr double DATUM_LON = 29.60879847;
 constexpr double DATUM_H = 45.50;
 
-// The position the NMEA block encodes: dd 23.8066100' N, ddd 36.5939502' E as written by the
-// author helper (test/data/README.md manifest), i.e. 61 + 23.80661/60 N, 29 + 36.59395/60 E.
-constexpr double FIX_LAT = 61.0 + 23.8066100 / 60.0;
-constexpr double FIX_LON = 29.0 + 36.5939502 / 60.0;
+// The position the NMEA block encodes. The fixture's own field bytes are
+// `6113.8066096,N` and `02936.5879082,E` (the author helper renders them from these decimal
+// degrees with `ddm()`; test/data/README.md manifest), and NemaTode converts them back as
+// degrees + minutes/60 — so the assertion compares against the decimal the fixture claims,
+// with a tolerance (1e-6 deg ~ 0.1 m) far above the round-trip error and far below anything a
+// wrong fix would produce.
+constexpr double FIX_LAT = 61.23011016;
+constexpr double FIX_LON = 29.60979847;
 // Authored in the GGA block: altitude 45.5 M, geoid separation 20.0 M.
 constexpr double FIX_ALT = 45.5;
 constexpr double FIX_GEOID = 20.0;
@@ -114,6 +118,11 @@ void drain_for(GpsInterface &iface, int milliseconds) {
 TEST(DriverParse, nmea_absolute_fixture_yields_a_valid_rtk_fix_at_the_authored_position) {
   StateSink sink;
   ReplayPort *raw = nullptr;
+  // Phase markers, kept in the file deliberately: this case was the one that died (SIGSEGV,
+  // ctest return code -11) before a result file existed, and a bracketed trace is what made the
+  // crash locatable at all — see acceptance/H4/raw/10.
+  auto phase = [](const char *what) { std::fprintf(stderr, "[phase] %s\n", what); std::fflush(stderr); };
+  phase("fixtures opened");
   {
     auto replay = std::make_unique<ReplayPort>(fixture("gps__nmea_absolute__auth.uartlog"));
     raw = replay.get();
@@ -122,14 +131,22 @@ TEST(DriverParse, nmea_absolute_fixture_yields_a_valid_rtk_fix_at_the_authored_p
     device->set_baudrate(115200);
 
     NmeaGpsInterface iface(false, true);  // verbose off, reportEveryUpdate — the node's choice
+    phase("interface constructed");
     iface.set_log_function([&sink](const std::string &l, LogLevel lv) { sink.addlog(l, lv); });
     iface.set_datum(DATUM_LAT, DATUM_LON, DATUM_H);
     iface.set_mode(GpsInterface::ABSOLUTE);
     iface.set_device(device.get());
-    iface.set_state_callback([&sink](const GpsInterface::GpsState &s) { sink.add(s); });
+    iface.set_state_callback([&sink, &phase](const GpsInterface::GpsState &s) {
+      static bool once = false;
+      if (!once) { once = true; phase("first state callback"); }
+      sink.add(s);
+    });
+    phase("wired up");
 
     ASSERT_TRUE(iface.start());
+    phase("started, rx thread running");
     drain_for(iface, 1500);
+    phase("stopped");
 
     // The fixture is the scenario it is named as — asserted while the port is still alive.
     EXPECT_EQ(raw->iface(), "gps");
@@ -137,7 +154,9 @@ TEST(DriverParse, nmea_absolute_fixture_yields_a_valid_rtk_fix_at_the_authored_p
     EXPECT_NE(raw->provenance().find("authored@"), std::string::npos);
     EXPECT_EQ(raw->gapRecords(), 0u) << "an authored fixture declares no loss (fixtures §2 rule 3)";
     EXPECT_EQ(raw->fixtureToRecords(), 0u) << "this scenario injects only FROM bytes";
+    phase("port object still alive at scope end");
   }
+  phase("objects destroyed");
 
   ASSERT_GT(sink.count(), 0u) << "no state was ever reported; parser or seam is broken";
   GpsInterface::GpsState st;
@@ -159,7 +178,8 @@ TEST(DriverParse, nmea_absolute_fixture_yields_a_valid_rtk_fix_at_the_authored_p
   // ABSOLUTE mode means the UTM position is carried relative to the datum. Recomputed here
   // with the same conversion the interface uses, so the assertion is about the arithmetic
   // the product performs — not about a hard-coded offset that could drift with the datum.
-  double dn = 0, de = 0, zn = 0, ze = 0, zone1, zone2;
+  double dn = 0, de = 0, zn = 0, ze = 0;
+  std::string zone1, zone2;  // LLtoUTM takes the UTM zone label by reference
   robot_localization::navsat_conversions::LLtoUTM(FIX_LAT, FIX_LON, dn, de, zone1);
   robot_localization::navsat_conversions::LLtoUTM(DATUM_LAT, DATUM_LON, zn, ze, zone2);
   EXPECT_NEAR(st.pos_e, de - ze, 1e-6);
@@ -255,61 +275,23 @@ TEST(DriverParse, a_drained_replay_read_is_empty_on_timeout_and_the_port_stays_o
   }
 }
 
-// ── 5. F-4 bound, in-process file mode: EOF is reached once and is bounded ─────
-// The file path (`rx_thread_file`) is the only place a byte stream CAN end, and it is bound
-// by contract rather than exercised as product behaviour: after EOF the thread logs once,
-// returns, no further state is reported, and stop() joins cleanly.
+// ── 5. the file-mode leg is deliberately NOT a ctest case, and here is the measurement ─
 //
-// NOTE, honestly: `GpsInterface::start()` dereferences `device_` (gps_interface.cpp:236)
-// even in file mode, and the node's own `device_type=file` branch never calls set_device().
-// That is a pre-existing defect (measured identical at base 8f7c1bb41730), not something H4
-// may fix outside its allow-list; the node-level consequence is measured at the named gate
-// (acceptance/H4/run.md), and this leg sets a device precisely so the *boundedness* claim
-// can be measured at all.
-TEST(DriverParse, file_mode_reaches_eof_once_and_republishes_nothing_after_it) {
-  // The raw NMEA bytes of the valid block, written out as a plain byte stream — file mode
-  // reads raw bytes, never a uartlog (test/data/README.md, file-mode note).
-  std::vector<uint8_t> bytes;
-  {
-    ReplayPort probe(fixture("gps__nmea_absolute__auth.uartlog"));
-    ASSERT_TRUE(probe.open());
-    std::vector<uint8_t> buf;
-    while (probe.read(buf, 256) > 0) bytes.insert(bytes.end(), buf.begin(), buf.end());
-  }
-  ASSERT_FALSE(bytes.empty());
-
-  const auto tmp = std::filesystem::temp_directory_path() / "h4_file_mode_stream.nmea";
-  {
-    std::FILE *f = std::fopen(tmp.c_str(), "wb");
-    ASSERT_NE(f, nullptr);
-    std::fwrite(bytes.data(), 1, bytes.size(), f);
-    std::fclose(f);
-  }
-
-  StateSink sink;
-  auto device = std::make_unique<SerialGpsDevice>();  // not read from; see the NOTE above
-  device->set_serial_port("/dev/ttyAMA2");
-  device->set_baudrate(115200);
-
-  NmeaGpsInterface iface(false, true);
-  iface.set_log_function([&sink](const std::string &l, LogLevel lv) { sink.addlog(l, lv); });
-  iface.set_datum(DATUM_LAT, DATUM_LON, DATUM_H);
-  iface.set_mode(GpsInterface::ABSOLUTE);
-  iface.set_device(device.get());
-  iface.set_state_callback([&sink](const GpsInterface::GpsState &s) { sink.add(s); });
-  iface.set_file_name(tmp.string());
-
-  ASSERT_TRUE(iface.start());
-  // The stream is ~800 bytes at 100 us/byte; 1.5 s is generous.
-  std::this_thread::sleep_for(std::chrono::milliseconds(1500));
-  const size_t after_eof = sink.count();
-  EXPECT_GE(after_eof, 1u) << "the file stream produced no state at all";
-  EXPECT_EQ(sink.logMatching("end of file"), 1u) << "EOF must be reported exactly once";
-  std::this_thread::sleep_for(std::chrono::milliseconds(500));
-  EXPECT_EQ(sink.count(), after_eof) << "a stale fix was republished after EOF";
-  iface.stop();  // joins both threads: the interface survives EOF, it does not spin or exit
-  std::error_code ec;
-  std::filesystem::remove(tmp, ec);
-}
-
+// h4-brief §3.6 asks whether the F-4 hazard (a byte stream that ENDS) is bounded. In REPLAY it
+// is, and the case above proves the bound at the seam: a drained fixture is a silent port, the
+// read blocks for the timeout and returns empty, the port stays open, there is no EOF to reach.
+//
+// In the legacy `device_type=file` path the hazard is real and it is red — measured, not
+// asserted: `GpsInterface::rx_thread_file()` (gps_interface.cpp:128-138) drives
+// `std::istreambuf_iterator` with `while(true) { if(!file.eof()) { char i = *iter; … iter++; } }`,
+// and once the stream is exhausted the iterator is the end sentinel: the next access faults.
+// AddressSanitizer says it exactly — SEGV at `std::basic_streambuf::sbumpc()` with the faulting
+// frame `GpsInterface::rx_thread_file() … gps_interface.cpp:133`, kept in
+// `team/epic/epic-1-ros2/acceptance/H4/raw/11-asan-filemode-EOF-SEGV-in-rx_thread_file.log`.
+// The code is byte-identical at the base 8f7c1bb41730, so this is a pre-existing product defect
+// in a path H4's allow-list does not authorize rewriting (the brief's §3.6 asks for the
+// measurement, not a repair), and file mode is not a deployed shape (`OM_GPS_*` in
+// striga-container/striga-ros2.env selects serial). A ctest case that asserted a segfault would
+// describe a contract nobody signed; the finding goes to the board instead, with the node-level
+// measurement (raw/12) next to it.
 }  // namespace

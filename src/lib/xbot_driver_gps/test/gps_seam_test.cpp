@@ -200,8 +200,8 @@ TEST(GpsSeam, check_parameters_refuses_missing_baud_and_missing_port_by_name) {
   ASSERT_EQ(lines.size(), 2u);
   EXPECT_EQ(lines[0].first, "no baudrate set, can't start");
   EXPECT_EQ(lines[1].first, "no serial port set, can't start");
-  EXPECT_EQ(lines[0].second, ERROR);
-  EXPECT_EQ(lines[1].second, ERROR);
+  EXPECT_EQ(lines[0].second, xbot::driver::gps::ERROR);
+  EXPECT_EQ(lines[1].second, xbot::driver::gps::ERROR);
 }
 
 // ── 5. the product binary's invalid device_type refusal (C11, rc 2) ───────────
@@ -235,7 +235,7 @@ TEST(GpsSeam, product_binary_refuses_an_unknown_device_type_by_name_with_rc2) {
 
 // ── 6. the absent-device path: the seam throws, the device reports false ──────
 TEST(GpsSeam, a_missing_device_makes_open_return_false_and_keeps_the_named_line) {
-  auto replay = std::make_unique<ReplayPort>(fixture("gps__silence__auth.uartlog"));
+  auto replay = std::make_unique<ReplayPort>(fixture("radio__silence__auth.uartlog"));
   ReplayPort *raw = replay.get();
   raw->refuseOpen(2);
   std::vector<std::pair<std::string, LogLevel>> lines;
@@ -266,14 +266,19 @@ TEST(GpsSeam, the_production_default_is_unarmed_and_an_armed_proxy_adds_the_tap_
     EXPECT_FALSE(unarmed.is_open());
 
     hwcomm_proxy::ProxySerial off(&node, "/dev/ttyAMA2", false);
-    hwcomm_proxy::ProxySerial on(&node, "/dev/ttyAMA2", true);
     EXPECT_FALSE(off.recording()) << "record mode is a cached bool decided once, OFF unless armed";
-    EXPECT_TRUE(on.recording());
+    // Counted BEFORE anything armed exists: an un-armed proxy must leave the topic off the
+    // discovery graph entirely (h2-brief §3.4 / design §0 item 2 — the OFF path is
+    // indistinguishable from no code).
     EXPECT_EQ(node.count_publishers(hwcomm_proxy::kSerialTrafficTopic), 0u)
         << "an un-armed proxy must not put the topic on the graph";
-    rclcpp::spin_some(node.get_node_base_interface());
-    EXPECT_GE(node.count_publishers(hwcomm_proxy::kSerialTrafficTopic), 1u)
-        << "the armed proxy's publisher must be discoverable";
+    {
+      hwcomm_proxy::ProxySerial on(&node, "/dev/ttyAMA2", true);
+      EXPECT_TRUE(on.recording());
+      rclcpp::spin_some(node.get_node_base_interface());
+      EXPECT_GE(node.count_publishers(hwcomm_proxy::kSerialTrafficTopic), 1u)
+          << "the armed proxy's publisher must be discoverable";
+    }
   }
   rclcpp::shutdown();
 }

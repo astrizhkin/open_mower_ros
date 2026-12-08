@@ -164,8 +164,11 @@ if(BUILD_TESTING)
     target_include_directories(driver_parse_test PRIVATE ${SOURCE_DIR}/include)
     ament_target_dependencies(driver_parse_test
       rclcpp std_msgs sensor_msgs geometry_msgs robot_localization serial hwcomm_proxy)
+    # GeographicLib because the parse path reaches it: navsat_conversions.h (inlined) calls
+    # UTMUPS::Forward/MGRS::Forward from gps_interface.cpp and nmea_gps_interface.cpp, exactly
+    # as it does for the node target — the test target has to carry the same link line.
     target_link_libraries(driver_parse_test
-      ${BINARY_DIR}/libNemaTode.a Threads::Threads)
+      ${BINARY_DIR}/libNemaTode.a ${GeographicLib_LIBRARIES} Threads::Threads)
     target_compile_definitions(driver_parse_test PRIVATE
       GPS_DRIVER_BINARY="$<TARGET_FILE:driver_gps_node>"
       GPS_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data")

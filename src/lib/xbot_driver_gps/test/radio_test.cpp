@@ -18,9 +18,6 @@
 #include <e3_lib/e3parser.h>
 #include <hwcomm_proxy/replay_port.h>
 
-#include "../src/devices/gps_device.h"
-#include "../src/devices/serial_gps_device.h"
-#include "../src/gps_log.h"
 #include "../src/radio/rtcmparser.h"
 
 #ifndef RADIO_BINARY
@@ -32,8 +29,6 @@
 
 namespace {
 
-using xbot::driver::gps::LogLevel;
-using xbot::driver::gps::SerialGpsDevice;
 using hwcomm_proxy::ReplayPort;
 
 std::string fixture(const char *name) {
@@ -144,13 +139,15 @@ TEST(Radio, crc_corrupt_frame_is_dropped_and_only_the_good_frame_reaches_the_cal
 
 // ── 3. silence: reads are empty and bounded, the scanner never enters a frame ─
 TEST(Radio, silence_gives_empty_bounded_reads_and_leaves_the_parser_idle) {
+  // The radio node holds the seam directly (`g_port = std::make_unique<ProxySerial>(…)`),
+  // so this leg drives the seam itself — no GPS device class is in that node's path.
   auto replay = std::make_unique<ReplayPort>(fixture("radio__silence__auth.uartlog"));
   ReplayPort *raw = replay.get();
-  SerialGpsDevice device(std::move(replay));
-  device.set_serial_port("/dev/ttyAMA0");
-  device.set_baudrate(115200);
-  device.set_log_function([](const std::string &, LogLevel) {});
-  ASSERT_TRUE(device.open());
+  raw->setPort("/dev/ttyAMA0");
+  raw->setBaudrate(115200);
+  raw->setTimeout(serial::Timeout::simpleTimeout(100));  // the same timeout the product sets
+  ASSERT_NO_THROW(raw->open());
+  ASSERT_TRUE(raw->isOpen());
   ASSERT_EQ(raw->fromRecords(), 0u) << "the silence scenario must contain no FROM bytes";
 
   RTCMParser parser;
@@ -160,13 +157,14 @@ TEST(Radio, silence_gives_empty_bounded_reads_and_leaves_the_parser_idle) {
   std::vector<uint8_t> buf;
   for (int i = 0; i < 5; ++i) {
     const auto t0 = std::chrono::steady_clock::now();
-    const size_t n = device.read(buf, 100);
+    const std::vector<uint8_t> chunk = raw->read(100);  // the seam returns the chunk
+    const size_t n = chunk.size();
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                         std::chrono::steady_clock::now() - t0).count();
     EXPECT_EQ(n, 0u);
     EXPECT_GE(ms, 90) << "a quiet port must block for the timeout, not spin the loop";
-    EXPECT_TRUE(device.is_open());
-    if (n) parser.feed(buf.data(), n);
+    EXPECT_TRUE(raw->isOpen());
+    if (n) parser.feed(chunk.data(), n);
   }
   EXPECT_TRUE(parser.is_idle());
   EXPECT_EQ(parser.valid_count(), 0u);

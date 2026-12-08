@@ -41,6 +41,9 @@ Codec labels, named exactly as the code that reads them names them (the C12 less
 |---|---|---|
 | RTCM3 (`0xD3`) and E3 (`0xE3`) framing | **CRC-24Q / RTA**, poly 0x1864CFB reduced, init 0, MSB-first, no reflection, no final xor, 3 bytes big-endian trailer | `src/lib/e3_lib/include/e3_lib/e3parser.h:25-36` (`e3::crc24q`) and `src/radio/rtcmparser.cpp` `CRC_LOOKUP` (cross-checked at generation time, above) |
 | NMEA sentences | **rolling XOR** of the characters between `$` and `*`, hex, after `*` | NemaTode `src/NMEAParser.cpp:310-324` `calculateChecksum`, fetched at the G2 pin `66cc95850cda` into the build tree |
+| NMEA sentence **name** | the five-character `<talker><type>` code, and that is also the dispatch key | NemaTode `GPSService.h:22` (`talkerIds = {GA,GB,GL,GN,GP,GQ}`), `GPSService.cpp:82ff` (`attachToParser` registers per talker), `NMEAParser.cpp:287` (`eventTable[nmea.name]`) — a bare `$GGA` matches nothing and warns `Null event handler for type` |
+| NMEA `$GxGSA` field count | **17 parameters**, with PDOP/HDOP/VDOP at [14]/[15]/[16] — a sentence with stray empty fields puts them at [18..20] and the reader throws `GPS data is missing parameters.` / bad-format | NemaTode `GPSService.cpp read_GxGSA` (`parameters.size() < 17` guard, then `[14]`,`[15]`,`[16]`); the same file's splitter keeps empty fields, it does not collapse them |
+| NMEA `$GxGST` / `$GxGGA` field count | GST **>= 8 parameters**, GGA read through [13] (age, refID included) | NemaTode `GPSService.cpp read_GxGST` (`< 8` guard), `read_GxGGA` |
 | RTCM 1005 payload | 12-bit type, 12-bit station, 6-bit epoch, 4 reserved, then 3 × (38-bit signed 0.0001 m + 2 reserved) | `src/driver_gps_node.cpp` `parse_rtcm1005` bit reader, read at this tip |
 
 > The H4 brief §4 names the NMEA codec "additive-mod-256". Measured at this tip that is **not**
@@ -52,13 +55,22 @@ Codec labels, named exactly as the code that reads them names them (the C12 less
 
 | file | bytes | sha256 | what it is for |
 |---|---:|---|---|
-| `gps__nmea_absolute__auth.uartlog` | 845 | `a13b014362e97e37b3923d9e35b5301a4775443babdb1ea6cf7b5561ff68102e` | RTK-fixed NMEA block (GGA q=4, GSA 3D, RMC A, GST, one epoch) at 61.23011016 N / 29.60979847 E — the parse path of `driver_parse_test` |
-| `gps__short_no_fix__auth.uartlog` | 561 | `e7d1d707aaed404fad530713dc2ff63e75915d92d33db968088d6711e1fe21bb` | no-fix block (GGA q=0, RMC status `V`): a valid state must never come from this stream |
-| `gps__datum_needs_set__auth.uartlog` | 817 | `bc71aedbf7bc2caedef4ce35b30365023b9c7cbf0a85a7e2f4ca8e79cc0365fe` | valid stream for the C11 datum refusal (`mode=absolute` with no datum params → named error, rc 2) |
+| `gps__nmea_absolute__auth.uartlog` | 947 | `eaca09452c95f01418fe0ba7c171a93a06d7af9128d29527760bc9c48895ee51` | RTK-fixed NMEA block (GGA q=4, GSA 3D, RMC A, GST, one epoch) at 61.23011016 N / 29.60979847 E — the parse path of `driver_parse_test` |
+| `gps__short_no_fix__auth.uartlog` | 573 | `c604802635fe1f8aa4471dc4c5716b8875ab094ad36e594a117273226798a6dd` | no-fix block (GGA q=0, RMC status `V`): a valid state must never come from this stream |
+| `gps__datum_needs_set__auth.uartlog` | 919 | `fd0af57863b2f78ab3d13df7125d65c56b57fdf544dc0791e45b5eb42cf304c8` | valid stream for the C11 datum refusal (`mode=absolute` with no datum params → named error, rc 2) |
 | `radio__rtcm_in__auth.uartlog` | 438 | `ab7e4277b6c7bfa6027e54f925e9b16698d01a7efc2b907331f6f6c23ddcb180` | two CRC-valid RTCM3 frames (1005 ARP station 1234, then a 1077 filler) — scanner callback count and byte-exact frame |
 | `radio__tx_e3_roundtrip__auth.uartlog` | 383 | `96162459ebcd907bddd86ac8c4a5959f47dd50372874530d8e72c4a794034570` | E3 frame, sender 0x0001, length field counts payload only, first KV key 0x0900 — the E3 states of the scanner |
 | `radio__crc_corrupt__auth.uartlog` | 447 | `399440fbe2c7070654c97816c1423d12ec783aff62f4b02a1863e5a65474510c` | valid 1005 then the same frame with one payload bit flipped → exactly one valid callback, one `invalid_count` |
 | `radio__silence__auth.uartlog` | 315 | `ee84523f51b49a1146b73102bac97954059006ad956f02fece6d8b7e0ca625ee` | zero records: `read(size)` blocks for the timeout then returns empty, the driver loop survives, `isOpen` stays true |
+
+**Revision note, kept rather than hidden.** The first generation of the three GPS fixtures was
+malformed in two ways and the parse tests caught it: the sentences carried **no talker id** (`$GGA`
+instead of `$GNGGA`, which NemaTode dispatches on — so the whole stream parsed to nothing), and the
+coordinate fields were left as **unsubstituted `%s` placeholders** whose checksum was then computed
+over the placeholder text. Both are fixed in the generator; the radio fixtures' bytes are unchanged
+(their sha256s above are identical across the two generations, which is the check that the fix
+touched only what it claimed to). The failing runs are kept under
+`team/epic/epic-1-ros2/acceptance/H4/raw/`, not deleted.
 
 Provenance header of every file names `provenance=authored@8f7c1bb41730ae70a39014dadeb6b9f212850a57`
 — the tree whose headers (`rtcmparser.cpp`, `e3parser.h`, the NemaTode pin, `driver_gps_node.cpp`)
