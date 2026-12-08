@@ -1,33 +1,47 @@
-cmake_minimum_required(VERSION 3.8)
+cmake_minimum_required(VERSION 3.16)
 project(xbot_driver_gps)
 
-# INTERFACES ONLY ON THE ROS 2 LINE (coordinator ruling, task-263).
+# ROS 2 (Jazzy) port of the GPS driver + radio node — hardware-ladder step H4
+# (h4-brief-2026-12-08.md). This file replaces the task-263 interfaces-only form:
+# the interface stays EXACTLY where it was (same package, same spelling, the
+# `longitute` typo preserved — it is on the wire) and the two node targets the
+# carve-out withheld are now declared and installed: names pinned by the launch
+# tree (`_gps.launch.py:77,:97`) and by EXPECTED_NODES.hardware.txt:20-21.
 #
-# This package owns exactly one interface file, srv/SetDatumSrv.srv, and nothing else:
-# zero .msg, zero .action. `mower_map` includes the generated type at compile time and
-# calls the service at runtime, so the type has to exist for the map service to build.
-#
-# The driver node itself is NOT built here. Its sources stay in src/ untouched, and no
-# add_executable() is declared for them, so colcon configures and generates the interface
-# and stops. This is the same exclusion mechanism task-259 used in mower_utils (exclude by
-# CMake target selection, not by splitting the tree into a second one-file package), and
-# tools/package_state.py already has a word for the result: `interfaces-only`, which the
-# tool defines as "rosidl interfaces only, NO target, unbuilt sources present, therefore
-# NOT a ported package". The ignore generator counts this package as kept, so the built
-# count moves by one while the ported-package count does not.
-#
-# Why no split: a separate *_interfaces package would force the driver, when it is
-# eventually ported, to re-point its include and its Request/Response names into a new
-# namespace. Keeping the interface in its own package means zero source churn then.
-#
-# The driver's real dependencies (serial, NemaTode fetched from GitHub at build time,
-# GeographicLib, rtcm_msgs, e3_lib, nmea_msgs) are deliberately NOT find_package()d here.
-# Declaring them would make this package depend on things nothing in it uses, and would
-# pull the network fetch back into the build. They are recorded in package.xml as a
-# comment for whoever ports the node.
+# NemaTode returns to the build by OWNER decision (ladder G2): the fetch is the
+# pre-port catkin shape at `fbcabca^` — GitHub repo, pinned commit, shallow off,
+# install step skipped, direct static-library link. package README names this
+# hazard ("will return the moment the node target is written"); it returns here.
+# A failed fetch is an environment failure — report it, do not vendor, do not
+# edit this file to dodge it.
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(ament_cmake REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(std_msgs REQUIRED)
+find_package(sensor_msgs REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(rosgraph_msgs REQUIRED)
+find_package(tf2 REQUIRED)
+find_package(tf2_geometry_msgs REQUIRED)
+find_package(xbot_msgs REQUIRED)
+find_package(serial REQUIRED)
+find_package(robot_localization REQUIRED)
+find_package(e3_lib REQUIRED)
+find_package(hwcomm_proxy REQUIRED)
+find_package(rtcm_msgs REQUIRED)
+find_package(nmea_msgs REQUIRED)
+find_package(Boost REQUIRED)
+find_package(Threads REQUIRED)
+
+# Geographiclib installs FindGeographicLib.cmake to this non-standard location
+# (the pre-port catkin file carried the same line; measured still true of the
+# libgeographiclib-dev deb in the pinned dev image).
+set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "/usr/share/cmake/geographiclib/")
+find_package(GeographicLib REQUIRED)
 
 # The field names in srv/SetDatumSrv.srv are reproduced verbatim, including the upstream
 # typo `longitute`. That name is on the wire: a client built against the ROS 1 definition
@@ -37,5 +51,144 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/SetDatumSrv.srv"
 )
 
+# ── NemaTode, fetched at build time (ladder G2 — see file header) ──────────
+include(ExternalProject)
+set(EP_NEMATODE "NemaTode")
+ExternalProject_Add(
+        ${EP_NEMATODE}
+
+        PREFIX ${CMAKE_CURRENT_BINARY_DIR}/${EP_NEMATODE}
+        GIT_REPOSITORY https://github.com/astrizhkin/NemaTode
+        GIT_TAG 66cc95850cda40b4a29e513ba455848217cc900b
+        GIT_SHALLOW OFF
+
+        BUILD_ALWAYS OFF
+
+        INSTALL_COMMAND cmake -E echo "Skipping install step."
+
+        CMAKE_CACHE_ARGS
+        BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --config Release
+)
+ExternalProject_Get_property(${EP_NEMATODE} SOURCE_DIR)
+ExternalProject_Get_property(${EP_NEMATODE} BINARY_DIR)
+
+# ── The GPS driver node ─────────────────────────────────────────────────────
+add_executable(driver_gps_node
+        src/driver_gps_node.cpp
+        src/gps_log.h
+        src/devices/gps_device.cpp
+        src/devices/gps_device.h
+        src/devices/serial_gps_device.cpp
+        src/devices/serial_gps_device.h
+        src/devices/tcp_gps_device.cpp
+        src/devices/tcp_gps_device.h
+        src/interfaces/gps_interface.cpp
+        src/interfaces/gps_interface.h
+        src/interfaces/nmea_gps_interface.cpp
+        src/interfaces/nmea_gps_interface.h
+        src/interfaces/ublox_gps_interface.cpp
+        src/interfaces/ublox_gps_interface.h
+        src/interfaces/ubx_datatypes.h
+)
+target_include_directories(driver_gps_node PRIVATE ${SOURCE_DIR}/include)
+ament_target_dependencies(driver_gps_node
+  rclcpp std_msgs sensor_msgs geometry_msgs rosgraph_msgs tf2 tf2_geometry_msgs
+  xbot_msgs serial robot_localization hwcomm_proxy rtcm_msgs nmea_msgs Boost
+)
+# Own generated interface (the package both generates and uses SetDatumSrv — no
+# include/name churn was needed when the node was ported, which was the point of
+# keeping the interface in this package at task-263): link the C++ typesupport.
+target_link_libraries(driver_gps_node
+  ${PROJECT_NAME}__rosidl_typesupport_cpp
+  ${GeographicLib_LIBRARIES}
+  ${BINARY_DIR}/libNemaTode.a
+  Threads::Threads
+)
+add_dependencies(driver_gps_node ${EP_NEMATODE} ${PROJECT_NAME}__rosidl_typesupport_cpp)
+
+# ── The radio node ──────────────────────────────────────────────────────────
+add_executable(radio_node
+        src/radio_node.cpp
+        src/radio/rtcmparser.cpp
+        src/radio/rtcmparser.h
+)
+ament_target_dependencies(radio_node
+  rclcpp std_msgs rtcm_msgs e3_lib hwcomm_proxy
+)
+target_link_libraries(radio_node Threads::Threads)
+
+install(
+  TARGETS driver_gps_node radio_node
+  DESTINATION lib/${PROJECT_NAME}
+)
+
 ament_export_dependencies(rosidl_default_runtime)
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+
+  # h4-brief §4 suite floors. In-process, no pty, no NET_ADMIN: the unit-level byte
+  # source is the frozen hwcomm_proxy ReplayPort over the authored fixtures in
+  # test/data/ (fixtures grammar: synthetic-fixtures-2026-12-08.md §2). The
+  # pty/graph bring-up legs are deliberately NOT ctest entries — they are the named
+  # gates under team/epic/.../acceptance/H4/ so "could not ask" stays distinguishable
+  # from failure (H3 precedent).
+
+  # gps_seam_test (floor 5): the §3.1 call order incl. the lvalue setTimeout idiom;
+  # read-chunk concatenation == fixture byte-for-byte; write passthrough byte-identical;
+  # invalid device_type -> named refusal rc 2 (the built binary, subprocess).
+  ament_add_gtest(gps_seam_test test/gps_seam_test.cpp
+    src/devices/gps_device.cpp
+    src/devices/serial_gps_device.cpp
+  )
+  if(TARGET gps_seam_test)
+    ament_target_dependencies(gps_seam_test rclcpp serial hwcomm_proxy)
+    target_link_libraries(gps_seam_test Threads::Threads)
+    target_compile_definitions(gps_seam_test PRIVATE
+      GPS_DRIVER_BINARY="$<TARGET_FILE:driver_gps_node>"
+      GPS_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data")
+    add_dependencies(gps_seam_test driver_gps_node)
+  endif()
+
+  # driver_parse_test (floor 4): fixture -> the node's real parser path (NmeaGpsInterface
+  # over the same device + ReplayPort the product uses); NMEA fix -> pose fields match the
+  # fixture's authored lat/lon; short_no_fix -> no fresh valid publish; datum-missing
+  # (absolute mode) -> named refusal rc 2; the F-4 bound assertion for file-mode EOF
+  # (node does not exit; no stale fix republished as fresh).
+  ament_add_gtest(driver_parse_test test/driver_parse_test.cpp
+    src/devices/gps_device.cpp
+    src/devices/serial_gps_device.cpp
+    src/interfaces/gps_interface.cpp
+    src/interfaces/nmea_gps_interface.cpp
+  )
+  if(TARGET driver_parse_test)
+    target_include_directories(driver_parse_test PRIVATE ${SOURCE_DIR}/include)
+    ament_target_dependencies(driver_parse_test
+      rclcpp std_msgs sensor_msgs geometry_msgs robot_localization serial hwcomm_proxy)
+    target_link_libraries(driver_parse_test
+      ${BINARY_DIR}/libNemaTode.a Threads::Threads)
+    target_compile_definitions(driver_parse_test PRIVATE
+      GPS_DRIVER_BINARY="$<TARGET_FILE:driver_gps_node>"
+      GPS_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data")
+    add_dependencies(driver_parse_test driver_gps_node)
+  endif()
+
+  # radio_test (floor 5): fixture -> the node's own scanner (RTCMParser, the real
+  # rtcmparser.cpp): rtcm_in frames byte-equal; crc_corrupt frame dropped (invalid_count,
+  # no callback); silence -> bounded empty reads, loop alive; tx_e3 wire bytes (0xE3 +
+  # 2-byte len + sender + CRC-24Q via the SAME e3_lib::e3::crc24q the node links)
+  # round-trip through the scanner; missing port/baud -> named refusal rc 1 (binary).
+  ament_add_gtest(radio_test test/radio_test.cpp
+    src/radio/rtcmparser.cpp
+  )
+  if(TARGET radio_test)
+    ament_target_dependencies(radio_test rclcpp e3_lib hwcomm_proxy)
+    target_link_libraries(radio_test Threads::Threads)
+    target_compile_definitions(radio_test PRIVATE
+      RADIO_BINARY="$<TARGET_FILE:radio_node>"
+      RADIO_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data")
+    add_dependencies(radio_test radio_node)
+  endif()
+endif()
+
 ament_package()
