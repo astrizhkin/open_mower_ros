@@ -1,60 +1,74 @@
-cmake_minimum_required(VERSION 2.8.3)
+cmake_minimum_required(VERSION 3.16)
 project(xesc_driver)
 
-add_compile_options(-std=c++11)
+# ROS 2 (Jazzy) port of the xesc family façade — hardware-ladder step H2, h2-brief §2/§3.2.
+# Replaces the catkin file. The two variant drivers this used to link (xesc_2040_driver,
+# xesc_yfr4_driver) are NOT dependencies on this branch: they are still catkin packages under
+# a COLCON_IGNORE, so the façade dispatches to one driver and refuses the other two by name.
 
-find_package(catkin REQUIRED COMPONENTS
-  pluginlib
-  roscpp
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+find_package(ament_cmake REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(std_msgs REQUIRED)
+find_package(xesc_interface REQUIRED)
+find_package(xesc_msgs REQUIRED)
+find_package(vesc_driver REQUIRED)
+
+add_library(${PROJECT_NAME}
+  src/xesc_driver.cpp
+)
+target_include_directories(${PROJECT_NAME} PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>
+)
+ament_target_dependencies(${PROJECT_NAME}
+  rclcpp
+  xesc_interface
+  xesc_msgs
+  vesc_driver
+)
+
+# The bench node (h2-brief §3.2). Not a product node: no launch line in this tree starts it,
+# and the product-form commander (mower_comms) is not ported here.
+add_executable(${PROJECT_NAME}_node src/xesc_driver_node.cpp)
+target_link_libraries(${PROJECT_NAME}_node ${PROJECT_NAME})
+ament_target_dependencies(${PROJECT_NAME}_node
+  rclcpp
   std_msgs
-  serial
-        xesc_msgs
-        vesc_driver
-        xesc_2040_driver
-        xesc_yfr4_driver
-        xesc_interface
+  xesc_msgs
 )
 
-catkin_package(
-  INCLUDE_DIRS include
-  LIBRARIES xesc_driver
-  CATKIN_DEPENDS pluginlib roscpp std_msgs xesc_msgs serial xesc_2040_driver vesc_driver xesc_yfr4_driver
+install(
+  TARGETS ${PROJECT_NAME}
+  ARCHIVE DESTINATION lib
+  LIBRARY DESTINATION lib
+  RUNTIME DESTINATION bin
+)
+install(
+  TARGETS ${PROJECT_NAME}_node
+  DESTINATION lib/${PROJECT_NAME}
+)
+install(
+  DIRECTORY include/
+  DESTINATION include
 )
 
-###########
-## Build ##
-###########
+ament_export_include_directories(include)
+ament_export_libraries(${PROJECT_NAME})
+ament_export_dependencies(rclcpp xesc_interface xesc_msgs vesc_driver)
 
-include_directories(
-  include
-  ${Boost_INCLUDE_DIRS}
-  ${catkin_INCLUDE_DIRS}
-)
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
 
-# driver libraries
-add_library(xesc_driver
-        src/xesc_driver.cpp
-        include/xesc_driver/xesc_driver.h)
+  # 5 cases: the two named refusals, the unset-type refusal, "xesc_mini is accepted and
+  # stays up on an absent port", and the delete-through-base call site.
+  ament_add_gtest(facade_test test/facade_test.cpp)
+  if(TARGET facade_test)
+    target_link_libraries(facade_test ${PROJECT_NAME})
+    ament_target_dependencies(facade_test rclcpp xesc_interface xesc_msgs)
+  endif()
+endif()
 
-add_dependencies(xesc_driver ${catkin_EXPORTED_TARGETS})
-
-# node executable
-add_executable(xesc_driver_node src/xesc_driver_node.cpp)
-add_dependencies(xesc_driver_node ${catkin_EXPORTED_TARGETS})
-target_link_libraries(xesc_driver_node
-        xesc_driver
-        ${catkin_LIBRARIES}
-        )
-
-#############
-## Install ##
-#############
-
-install(TARGETS xesc_driver
-  LIBRARY DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
-)
-
-install(DIRECTORY include/${PROJECT_NAME}
-  DESTINATION ${CATKIN_PACKAGE_INCLUDE_DESTINATION}
-)
-
+ament_package()
