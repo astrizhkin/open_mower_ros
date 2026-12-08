@@ -24,7 +24,6 @@ find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
-find_package(rosgraph_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
 find_package(xbot_msgs REQUIRED)
@@ -92,7 +91,7 @@ add_executable(driver_gps_node
 )
 target_include_directories(driver_gps_node PRIVATE ${SOURCE_DIR}/include)
 ament_target_dependencies(driver_gps_node
-  rclcpp std_msgs sensor_msgs geometry_msgs rosgraph_msgs tf2 tf2_geometry_msgs
+  rclcpp std_msgs sensor_msgs geometry_msgs tf2 tf2_geometry_msgs
   xbot_msgs serial robot_localization hwcomm_proxy rtcm_msgs nmea_msgs Boost
 )
 # Own generated interface (the package both generates and uses SetDatumSrv — no

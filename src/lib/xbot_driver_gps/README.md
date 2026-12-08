@@ -10,38 +10,40 @@ Upstream attribution: the driver is Clemens Elflein's, MIT-licensed
 Configuration section still reads *"TODO"* and whose topic list names two topics this node does not publish
 — see [Stale upstream claims](#stale-upstream-claims).
 
-## ROS 2 status on this branch (task-263) — read this before the rest
+## ROS 2 status on this branch — read this before the rest
 
-**On this branch this package builds one file and nothing else.** The manifest is `ament_cmake`, and
-`CMakeLists.txt` contains exactly one build step: `rosidl_generate_interfaces()` over
-`srv/SetDatumSrv.srv`. **There is no `add_executable`, so `driver_gps_node` and `radio_node` are not
-built and not installed.** The 18 sources under `src/` are present in the tree and unbuilt. The
-launch entries in the table below still reference both executables; on this branch they would fail to
-resolve.
+**H4 (task-69) built the two node targets.** The manifest is `ament_cmake`,
+`CMakeLists.txt` generates `srv/SetDatumSrv.srv` **and** declares
+`add_executable(driver_gps_node …)` + `add_executable(radio_node …)`, both installed to `bin`
+(the names the launch tree and `EXPECTED_NODES.hardware.txt:20-21` pin). The package state line
+`tools/package_state.py` writes is no longer `interfaces-only`; read the generated
+`tools/PACKAGE_STATE.txt` rather than this page for the current string.
 
-**The headline of this page — "the clone every build performs" — is no longer true here.** The
-`ExternalProject_Add` of NemaTode is not in the current `CMakeLists.txt`, so a clean build of this
-package no longer needs network access to GitHub. **That is not a fix; it is a consequence of the
-node not being built.** The hazard is intact and will return the moment the node target is written:
-the pin, the full-history clone, and the direct `${BINARY_DIR}/libNemaTode.a` link line are all still
-the only way that dependency is obtained.
+**The headline of this page is true again: every clean build of this package clones NemaTode from
+GitHub.** That returned with the node target, by owner decision (ladder G2 — keep the build-time
+fetch), at the old pin `66cc95850cda40b4a29e513ba455848217cc900b`, `GIT_SHALLOW OFF`, install step
+skipped, direct static-library link — the pre-port shape at `fbcabca^`. **A failed fetch is an
+environment failure: report it, do not vendor the sources, do not edit `CMakeLists.txt` to dodge
+it.**
 
 **Why the shape is what it is:** `mower_map` includes the generated `SetDatumSrv` type at compile
-time, so the type has to exist on the ROS 2 line. The coordinator ruling was to convert this package's
-own manifest and declare **no executable target**, rather than split a one-file package out of it.
-`tools/package_state.py` records the result as **`interfaces-only (18 unbuilt source files)`** —
-"rosidl interfaces only, NO target, unbuilt sources present → **not a ported package**".
+time, so the type had to exist on the ROS 2 line; the coordinator ruling at task-263 converted the
+manifest without a target, and H4 turned the 18 unbuilt sources into built targets while leaving
+that interface exactly where it was (same package, same spelling, the `longitute` typo preserved —
+it is on the wire).
 
 **Two things the port preserved deliberately:**
 
 - The field typo **`longitute`** in `SetDatumSrv.srv` is kept verbatim. It is on the wire: rosidl puts
   the field name into the serialised message, so a client built against the ROS 1 definition sends
   `longitute`. Renaming it is a wire-format break, not a cleanup.
-- The driver's real dependencies (`serial`, `robot_localization`, `tf2`, `tf2_geometry_msgs`,
-  `sensor_msgs`, `rosgraph_msgs`, `e3_lib`, `rtcm_msgs`, `nmea_msgs`, GeographicLib, Boost, NemaTode)
-  are **not** declared in the manifest, because nothing built here uses them and declaring NemaTode
-  would drag the network fetch back in. They are listed as a comment in `package.xml` so the person
-  who ports the node does not have to reconstruct the list from history.
+- The driver's dependencies are now **declared** — `serial`, `robot_localization`, `tf2`,
+  `tf2_geometry_msgs`, `sensor_msgs`, `e3_lib`, `hwcomm_proxy`, `rtcm_msgs`, `nmea_msgs`, plus
+  `libgeographiclib-dev`/Boost as build deps, with NemaTode obtained by the fetch above. The
+  interfaces-only carve-out had deliberately withheld that block (`package.xml` comment, the
+  `CMakeLists.txt` "deliberately not declared" note); H4 lifted it. `rosgraph_msgs` is **not**
+  declared: it was only ever needed by the radio log relay, which does not exist on Jazzy
+  (`ros-jazzy-rosgraph-msgs 2.0.4` ships no `Log` message — measured, `acceptance/H4/run.md`).
 
 **Everything below this section cites line numbers in the pre-port catkin `CMakeLists.txt`** — the
 `ExternalProject_Add` block, `find_package(GeographicLib)` with the forced module path,

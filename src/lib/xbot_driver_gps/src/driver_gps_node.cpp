@@ -466,6 +466,35 @@ int main(int argc, char **argv) {
         RCLCPP_WARN(gnode->get_logger(), "[driver_gps] GPS node has verbose logging enabled");
     }
 
+    // Every other name the ROS 1 main read with `paramNh.param(name, default)` is declared
+    // here, typed, with the ROS 1 default as the default — measured against the base tree
+    // (8f7c1bb41730, driver_gps_node.cpp:425 ubx_mode, :436 device_type, :439 baudrate,
+    // :440 serial_port, :444-445 tcp_host/tcp_port, :449 filename, :455 mode, :491
+    // publish_latency; the `radio_log_levels` row at :419 went with the radio log relay,
+    // 0990f93, and the launch's leftover override of that name is ignored by rclcpp —
+    // proven at the bring-up gate, acceptance/H4/run.md).
+    //
+    // This is not cosmetic and it is the C11 rule doing the work: `get_parameter` on a name
+    // that was never declared throws `rclcpp::exceptions::ParameterNotDeclared`, an escape
+    // through `main` is `std::terminate` (rc 250 on the supervisor), and the node never
+    // reaches its own named refusals. Declaring with a default is what makes a MISSING
+    // parameter the ordinary case and a bad value the only exceptional one.
+    //
+    // Types are what the launch tree hands: `split_gps_params.yaml` / `radio_params.yaml`
+    // carry `baudrate: 115200` (INT) and `serial_port: "…"` (STRING); `_gps.launch.py` hands
+    // `ubx_mode` as a BOOL and `mode`/`device_type` as STRINGs. A declared type that
+    // disagrees with an override is a throw at construction, so the declared types below are
+    // the launch's types, not the node's preference.
+    gnode->declare_parameter("ubx_mode", true);
+    gnode->declare_parameter("device_type", std::string("serial"));
+    gnode->declare_parameter("baudrate", 38400);
+    gnode->declare_parameter("serial_port", std::string("/dev/ttyACM0"));
+    gnode->declare_parameter("tcp_host", std::string(""));
+    gnode->declare_parameter("tcp_port", std::string(""));
+    gnode->declare_parameter("filename", std::string("/dev/null"));
+    gnode->declare_parameter("mode", std::string("absolute"));
+    gnode->declare_parameter("publish_latency", true);
+
     isUbxInterface = gnode->get_parameter("ubx_mode").as_bool();
     if(isUbxInterface) {
         RCLCPP_INFO_STREAM(gnode->get_logger(), "[driver_gps] Using UBX mode for GPS");
