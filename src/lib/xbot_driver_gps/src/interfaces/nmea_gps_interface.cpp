@@ -31,9 +31,10 @@ xbot::driver::gps::NmeaGpsInterface::NmeaGpsInterface(bool verboseLogging, bool 
     //enable/disable NMEA parser logging
     parser.logWarn = true;
     parser.logInfo = verboseLogging;
-    uint64_t last_GSA_ms = 0;
+    // No ctor-local here any more: the witness the GSA test compares against is a member
+    // (nmea_gps_interface.h), because this lambda outlives the constructor by design.
     
-    gps.onUpdate += [this, reportEveryUpdate, &last_GSA_ms](NMEASentence::MessageID messageId) {
+    gps.onUpdate += [this, reportEveryUpdate](NMEASentence::MessageID messageId) {
         //we skip updates for messages not involed in gps status calucaltions
         if(messageId == NMEASentence::MessageID::VTG || messageId == NMEASentence::MessageID::GSV) {
             return;
@@ -48,10 +49,10 @@ xbot::driver::gps::NmeaGpsInterface::NmeaGpsInterface(bool verboseLogging, bool 
 
         if(messageId == NMEASentence::MessageID::GSA) {
             //we skip repating GSA messages as they are not involed in gps status calucaltions
-            if(GSA_ms == last_GSA_ms) {
+            if(GSA_ms == last_GSA_ms_) {
                 return;
             }
-            last_GSA_ms = GSA_ms;
+            last_GSA_ms_ = GSA_ms;
         }
 
         //GSA/type

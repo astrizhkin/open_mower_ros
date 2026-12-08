@@ -67,6 +67,31 @@ rclcpp::Publisher<xbot_msgs::msg::GNSSInfo>::SharedPtr gnss_info_pub;
 
 rclcpp::Node::SharedPtr gnode;
 
+namespace {
+// Release the rclcpp objects the context owns before the context goes away.
+//
+// The node lives in a file-scope shared_ptr — the shape this file came with, and the reason a
+// refusal used to reach the supervisor as a signal rather than a code: if the node is still
+// alive when the context is finalized, its destructor runs during static destruction, AFTER
+// rclcpp::shutdown(), and throws std::system_error("Invalid argument"). A throw escaping a
+// destructor is std::terminate, so `return 2` from the named refusal below arrived as SIGABRT
+// (rc 134). Measured in both directions at this tip: acceptance/H4/raw/08 — probe E (the
+// file-scope node, shutdown, return 2) rc 134 with exactly that throw; probe F, identical plus
+// the reset, rc 2. C11 preserves the refusal's code, so the release happens here rather than
+// the contract being weakened.
+void releaseNodeAndEndpoints() {
+    vrs_nmea_pub.reset();
+    pose_pub.reset();
+    xbot_pose_pub.reset();
+    imu_pub.reset();
+    gnss_info_pub.reset();
+    latency_pub1.reset();
+    latency_pub2.reset();
+    latency_pub3.reset();
+    gnode.reset();
+}
+}  // namespace
+
 bool isUbxInterface = false;
 GpsInterface *gpsInterface;
 
@@ -399,9 +424,21 @@ namespace {
         // Old idiom: `paramNh.getParam(name, value)` returned false when the parameter was
         // absent (driver_gps_node.cpp:460-462 at the pre-port tip). Typed declaration above,
         // presence test here — the refusal stays in main, named, with rc 2 (C11: no throw
-        // escaping main, no std::terminate; the rclcpp Parameter API's own throws are not
-        // invited because get_type() is checked first).
-        rclcpp::Parameter p = node.get_parameter(name);
+        // escaping main, no std::terminate).
+        //
+        // The out-arg form is not a style choice, it is the C11 requirement. Measured at this
+        // tip (acceptance/H4/raw/09, one process per candidate): `node.get_parameter(name)`
+        // THROWS rclcpp::exceptions::ParameterUninitializedException for a parameter declared
+        // BY TYPE and never given a value — the datum trio's exact shape — and
+        // `get_parameters({…})` throws the same way, so an absent datum became a throw out of
+        // main (SIGABRT, rc 134) and the named refusal never printed. The out-arg overload
+        // answers without throwing: false and a PARAMETER_NOT_SET value when unset, true and the
+        // value when set (`set_one` 1.5 read back exactly). `get_parameter_or(name, out, dflt)`
+        // is equally non-throwing but hides the type test, so the out-arg form is what is used.
+        rclcpp::Parameter p;
+        if (!node.get_parameter(name, p)) {
+            return false;
+        }
         if (p.get_type() != rclcpp::PARAMETER_DOUBLE) {
             return false;
         }
@@ -530,6 +567,7 @@ int main(int argc, char **argv) {
         // tip): log the named line and RETURN 2. Under respawn=True the supervisor will
         // respawn a refusing node — today's behavior for every product node (brief §3.5).
         RCLCPP_ERROR_STREAM(gnode->get_logger(), "[driver_gps] Invalid device type");
+        releaseNodeAndEndpoints();
         rclcpp::shutdown();
         return 2;
     }
@@ -550,6 +588,7 @@ int main(int argc, char **argv) {
             RCLCPP_ERROR_STREAM(
                     gnode->get_logger(),
                     "[driver_gps] You need to provide datum_lat and datum_long and datum_height in order to use the absolute mode");
+            releaseNodeAndEndpoints();
             rclcpp::shutdown();
             return 2;
         }
@@ -589,6 +628,11 @@ int main(int argc, char **argv) {
     gpsInterface->set_imu_callback(imu_received);
 
     if (!gpsInterface->start()) {
+        // The interface never started, so nothing is reading the device; the endpoints that do
+        // exist are released before the context for the rc-preservation reason above.
+        rtcm_sub.reset();
+        set_datum_srv.reset();
+        releaseNodeAndEndpoints();
         rclcpp::shutdown();
         return 1;
     }
@@ -597,6 +641,12 @@ int main(int argc, char **argv) {
 
     gpsInterface->stop();
     delete gpsInterface;
+    // Same reason as the refusals, and this is the path a `respawn=True` supervisor takes every
+    // time it restarts the node: spin() returned, the context is about to be finalized, and the
+    // endpoints (two of them main owns by hand) must go first or the exit becomes a signal.
+    rtcm_sub.reset();
+    set_datum_srv.reset();
+    releaseNodeAndEndpoints();
     rclcpp::shutdown();
     return 0;
 }

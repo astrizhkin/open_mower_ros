@@ -47,6 +47,7 @@ static constexpr int     RECONNECT_DELAY_S = 1;   ///< pause between reconnect a
 
 static rclcpp::Node::SharedPtr gnode;
 
+
 // RSSI query command: C0 C1 C2 C3 + start_addr(0x00) + read_length(0x02)
 // reads two registers: 0x00 = ambient noise RSSI, 0x01 = last-packet RSSI
 //static constexpr uint8_t RSSI_CMD[] = { 0xC0, 0xC1, 0xC2, 0xC3, 0x00, 0x02 };
@@ -73,6 +74,19 @@ static uint32_t g_tx_air_baudrate;
 static rclcpp::Publisher<rtcm_msgs::msg::Message>::SharedPtr        g_rtcm_pub;
 static rclcpp::Publisher<std_msgs::msg::UInt8MultiArray>::SharedPtr g_e3_payload_pub;
 static rclcpp::Publisher<std_msgs::msg::Float32>::SharedPtr         g_rssi_pub;
+
+// Release the rclcpp objects the context owns before the context is finalized. The node is a
+// file-scope shared_ptr (the shape this file came with); left alive past rclcpp::shutdown(), it
+// is destroyed during static destruction and its destructor throws std::system_error("Invalid
+// argument") — a throw from a destructor is std::terminate, so the named refusal's preserved
+// rc 1 arrived as SIGABRT (rc 134). Measured both ways at this tip:
+// acceptance/H4/raw/08 (probe E rc 134 / probe F, identical plus the reset, rc 2).
+void releaseNodeAndEndpoints() {
+  g_rtcm_pub.reset();
+  g_e3_payload_pub.reset();
+  g_rssi_pub.reset();
+  gnode.reset();
+}
 
 // Design §4 site 4. Pre-port form: `static serial::Serial          g_serial;` (:48,
 // multi-space). The seam type carries the optional tap; the vendored library stays
@@ -494,6 +508,7 @@ int main(int argc, char** argv) {
     // C11 named refusal preserved verbatim (radio_node.cpp:449-452 at the pre-port tip):
     // named FATAL + return 1. No parameter throw escapes main; respawn=True stays.
     RCLCPP_FATAL(gnode->get_logger(), "[radio] serial_port and baudrate must be set");
+    releaseNodeAndEndpoints();
     rclcpp::shutdown();
     return 1;
   }
@@ -556,6 +571,11 @@ int main(int argc, char** argv) {
   tx_thread.join();
 
   RCLCPP_INFO(gnode->get_logger(), "[radio] Stopped");
+  // After the joins, so nothing can still be using the seam, and before the context goes away.
+  g_port.reset();
+  write_sub.reset();
+  e3_payload_sub.reset();
+  releaseNodeAndEndpoints();
   rclcpp::shutdown();
   return 0;
 }
