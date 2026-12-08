@@ -17,7 +17,7 @@
 #include <unistd.h>
 #include <deque>
 #include "ubx_datatypes.h"
-#include "robot_localization/navsat_conversions.h"
+#include "robot_localization/navsat_conversions.hpp"  // Jazzy spelling (.hpp)
 #include "gps_interface.h"
 
 namespace xbot {

@@ -1,11 +1,14 @@
 #pragma once
 
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
 #include <initializer_list>
+#include <list>
+#include <map>
 #include <string>
-#include <ros/ros.h>
 
 //#define PARSER_DEBUG_TIMING
 
@@ -151,19 +154,25 @@ private:
   #endif
 
   void set_parser_state(State new_state) {
+    // ROS 1 `ros::Time` replaced by `std::chrono::steady_clock` (H4 port): this field only
+    // ever measures an idle/parse *duration* in ms, which is exactly what a monotonic clock
+    // is for; the ROS 1 clock here was the system clock anyway (no use_sim_time anywhere in
+    // this node). The debug-timing blocks keep compiling against the new type.
     if(state_ == State::WAIT_PREAMBLE && new_state != State::WAIT_PREAMBLE){
-      ros::Time now = ros::Time::now();
+      auto now = std::chrono::steady_clock::now();
       #ifdef PARSER_DEBUG_TIMING
-        record_idle_time((now - switch_state_time_).toSec()*1000.0);
+        record_idle_time(std::chrono::duration<double>(now - switch_state_time_).count()*1000.0);
       #endif
       switch_state_time_ = now;
+      have_switch_time_ = true;
     }
     if(state_ != State::WAIT_PREAMBLE && new_state == State::WAIT_PREAMBLE) {
-      ros::Time now = ros::Time::now();
+      auto now = std::chrono::steady_clock::now();
       #ifdef PARSER_DEBUG_TIMING
-        record_parse_time((now - switch_state_time_).toSec()*1000.0);
+        record_parse_time(std::chrono::duration<double>(now - switch_state_time_).count()*1000.0);
       #endif
       switch_state_time_ = now;
+      have_switch_time_ = true;
     }
     state_ = new_state;
   }
@@ -194,7 +203,10 @@ private:
   size_t  preamble_count_ { 0 };
 
   PacketCallback callback_;
-  ros::Time switch_state_time_;
+  // Was `ros::Time switch_state_time_` (ROS 1). Monotonic since the H4 port — see
+  // set_parser_state above; `have_switch_time_` replaces the `== ros::Time::ZERO` test.
+  std::chrono::time_point<std::chrono::steady_clock> switch_state_time_;
+  bool have_switch_time_ { false };
 
   static const uint32_t CRC_LOOKUP[256];
 };

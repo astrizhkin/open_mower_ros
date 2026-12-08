@@ -11,7 +11,7 @@
 #include <pthread.h>
 #include <mutex>
 #include <unistd.h>
-#include "robot_localization/navsat_conversions.h"
+#include "robot_localization/navsat_conversions.hpp"  // Jazzy spelling (.hpp); same RobotLocalization::NavsatConversions API
 #include <condition_variable>
 #include "deque"
 #include <filesystem>
