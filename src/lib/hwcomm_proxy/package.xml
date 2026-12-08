@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>hwcomm_proxy</name>
+  <version>1.0.0</version>
+  <description>
+    The serial seam every ported hardware driver sits on: one interface, a real-device
+    backend that can tap its traffic to /hwcomm/serial_traffic, and a fixture backend for
+    device-free driver tests.
+  </description>
+  <maintainer email="clemens.elflein@gmail.com">Clemens Elflein</maintainer>
+  <license>Apache 2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>rclcpp</depend>
+  <depend>hwcomm_msgs</depend>
+  <depend>serial</depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
+
+  <!-- Why `serial` is a dependency of a ROS package when the vendored library itself has no
+       ROS dependency: this package composes serial::Serial (never edits it — design §0 item 12
+       keeps the H0 blob-identity table green), and it links it with
+       ament_target_dependencies because that library exports include + library the legacy way,
+       with no namespaced target to link (H0 review N1). The ROS part is only the tap: reading
+       hwcomm_publish and publishing SerialTraffic. Design:
+       team/epic/epic-1-ros2/hwcomm-proxy-design-2026-12-08.md §1, brief §2/§6.4. -->
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
