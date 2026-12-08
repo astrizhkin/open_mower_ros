@@ -1,27 +1,44 @@
 <?xml version="1.0"?>
-<package format="2">
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
   <name>odrive_ros_control</name>
   <version>0.0.1</version>
   <description>ODrive Hardware Interface for ros_control</description>
   <maintainer email="astrizhkin@biarum.com">root</maintainer>
   <license>MIT</license>
-  <buildtool_depend>catkin</buildtool_depend>
 
-  <build_depend>roscpp</build_depend>
-  <build_depend>hardware_interface</build_depend>
-  <build_depend>controller_manager</build_depend>
-  <build_depend>odrive_can</build_depend><!-- for messages -->
-  <build_depend>pluginlib</build_depend>
-  <build_depend>message_generation</build_depend>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>rosidl_default_generators</buildtool_depend>
 
-  <exec_depend>roscpp</exec_depend>
-  <exec_depend>hardware_interface</exec_depend>
-  <exec_depend>controller_manager</exec_depend>
-  <exec_depend>odrive_can</exec_depend><!-- for messages -->
-  <exec_depend>pluginlib</exec_depend>
-  <exec_depend>message_runtime</exec_depend>
+  <!-- The brief's §2 list for this package. `rclcpp`, `hardware_interface`,
+       `controller_manager` and `pluginlib` are what the 4.50.0 plugin and its host actually
+       compile against; `odrive_can` supplies the two status messages (the ROS 1 manifest said
+       the same, with the comment "for messages"). `lifecycle_msgs` and `ament_index_cpp` are
+       used by the executable, not by the plugin. -->
+  <depend>rclcpp</depend>
+  <depend>hardware_interface</depend>
+  <depend>controller_manager</depend>
+  <depend>pluginlib</depend>
+  <depend>odrive_can</depend>
+  <depend>lifecycle_msgs</depend>
+  <depend>ament_index_cpp</depend>
+
+  <exec_depend>rosidl_default_runtime</exec_depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
+
+  <!-- Dropped on this branch with the reason recorded rather than left to look like an
+       oversight (hardware-ladder §5 step H3, brief h3-brief-2026-12-08.md §2): `catkin` as the
+       buildtool, `roscpp`, and `message_generation`/`message_runtime` (replaced by
+       rosidl_generate_interfaces + rosidl_default_runtime for `srv/SDO.srv`). The `<export>`
+       block keeps its pluginlib description file — under ROS 2 that is emitted by
+       `pluginlib_export_plugin_description_file()` in CMake, which writes the same resource
+       entry the hand-written block used to provide, so nothing is lost by not hand-writing it.
+       Kept unchanged: package name, version, description, maintainer, license. -->
+
+  <member_of_group>rosidl_interface_packages</member_of_group>
 
   <export>
-    <hardware_interface plugin="${prefix}/odrive_hardware_interface.xml"/>
+    <build_type>ament_cmake</build_type>
   </export>
 </package>

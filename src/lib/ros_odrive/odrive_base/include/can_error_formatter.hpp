@@ -3,6 +3,14 @@
 
 #include <linux/can.h>
 #include <linux/can/error.h>
+
+// Added on the ROS 2 port: this header uses uint8_t/uint32_t but never included <cstdint>. It
+// compiled only because the translation unit that included it happened to pull the fixed-width
+// types in first; a test that includes this header on its own fails to compile. Same class of
+// finding as the missing `inline` on the function defined here (see
+// odrive_ros_control/test/can_error_formatter_test.cpp).
+#include <cstdint>
+
 #include <string>
 #include <sstream>
 

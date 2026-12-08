@@ -30,11 +30,24 @@ public:
 
     bool run_until_empty();
 
+    // H3 addition, with the reason at the call sites in the two mains: `run_until_empty()` only
+    // notices that its event set is empty when an event fires, so a thread running it cannot be
+    // joined after the owner deregisters the events — it stays blocked in epoll_wait. Leaving
+    // that thread joinable is what calls std::terminate at scope exit (review C11 carry-in), so
+    // the mains join instead, and joining needs a wake-up. `stop()` requests the exit and wakes
+    // the blocked epoll_wait; the wake-up fd is registered by run_until_empty() itself and torn
+    // down by it, so an owner that never calls stop() behaves exactly as before.
+    bool stop();
+
     void drop_event(EvtId evt);
 
 private:
+    bool ensure_wake_event();
+
     static constexpr size_t kMaxEventsPerIteration = 16;
     int epollfd = -1;
+    int wake_fd_ = -1;
+    EvtId wake_evt_ = nullptr;
     size_t n_events_ = 0;
     int n_triggered_events_ = 0;
     struct epoll_event triggered_events_[kMaxEventsPerIteration];

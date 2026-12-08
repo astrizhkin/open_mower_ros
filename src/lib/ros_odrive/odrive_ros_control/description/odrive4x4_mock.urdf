@@ -1,0 +1,80 @@
+<?xml version="1.0"?>
+<!--
+  Mock-hardware twin of `odrive4x4.urdf` in this directory, for the H3 tier-2 runtime gate
+  (brief h3-brief-1208 §4/§5 row "runtime"): the same four joints, the same joint names and the
+  same velocity interfaces, with `mock_components/GenericSystem` in place of the ODrive plugin,
+  so the gate can show the ros_control seam (description parses, component configures and
+  activates, the interface set exists, the node is up, joint_states is live) without a CAN link
+  or an ODrive on the other end.
+
+  The two files are kept equal except inside the `<hardware>` block, and
+  `test/description_test.cpp` asserts that — if a joint is added, renamed or retyped in one, the
+  other has to change with it or the L-C gate fails. The node-id params are kept on the mock side
+  as well even though GenericSystem ignores them, because that is what makes the diff be only
+  the hardware block.
+
+  GenericSystem's defaults mirror each commanded interface to its state interface, which is what
+  the gate's assertions rely on.
+-->
+<robot name="striga_odrive4x4_mock">
+
+  <link name="base_link"/>
+
+  <link name="front_left_wheel_link"/>
+  <link name="front_right_wheel_link"/>
+  <link name="rear_left_wheel_link"/>
+  <link name="rear_right_wheel_link"/>
+
+  <joint name="front_left_wheel" type="continuous">
+    <parent link="base_link"/>
+    <child link="front_left_wheel_link"/>
+    <origin xyz="0.14 0.17 0.0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+  <joint name="front_right_wheel" type="continuous">
+    <parent link="base_link"/>
+    <child link="front_right_wheel_link"/>
+    <origin xyz="0.14 -0.17 0.0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+  <joint name="rear_left_wheel" type="continuous">
+    <parent link="base_link"/>
+    <child link="rear_left_wheel_link"/>
+    <origin xyz="-0.14 0.17 0.0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+  <joint name="rear_right_wheel" type="continuous">
+    <parent link="base_link"/>
+    <child link="rear_right_wheel_link"/>
+    <origin xyz="-0.14 -0.17 0.0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+
+  <ros2_control name="odrive_driver" type="system">
+    <hardware>
+      <plugin>mock_components/GenericSystem</plugin>
+    </hardware>
+
+    <joint name="front_left_wheel">
+      <command_interface name="velocity"/>
+      <state_interface name="velocity"/>
+      <param name="node_id">2</param>
+    </joint>
+    <joint name="front_right_wheel">
+      <command_interface name="velocity"/>
+      <state_interface name="velocity"/>
+      <param name="node_id">3</param>
+    </joint>
+    <joint name="rear_left_wheel">
+      <command_interface name="velocity"/>
+      <state_interface name="velocity"/>
+      <param name="node_id">0</param>
+    </joint>
+    <joint name="rear_right_wheel">
+      <command_interface name="velocity"/>
+      <state_interface name="velocity"/>
+      <param name="node_id">1</param>
+    </joint>
+  </ros2_control>
+
+</robot>

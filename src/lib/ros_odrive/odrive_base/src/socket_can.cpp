@@ -54,14 +54,18 @@ bool SocketCanIntf::init(const std::string& interface, EpollEventLoop* event_loo
     int retcode = recvmsg(socket_id_, &message, 0);
     if (retcode < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
         close(socket_id_);
-        socket_id_ = 0;
+        // Base assigned 0 here and at the register failure below. 0 is a perfectly valid file
+        // descriptor (stdin), and every later send/deinit keys off `socket_id_`, so a failed
+        // init left the object able to write() to fd 0. -1 is the class's own "no socket"
+        // value (the member's initialiser, `socket_can.hpp:24` at base).
+        socket_id_ = -1;
         return false;
     }
 
     if (!event_loop_->register_event(&socket_evt_id_, socket_id_, EPOLLIN, [this](uint32_t mask) { on_socket_event(mask); })) {
         std::cerr << "Failed to register socket with event loop" << std::endl;
         close(socket_id_);
-        socket_id_ = 0;
+        socket_id_ = -1;
         return false;
     }
 
@@ -69,15 +73,25 @@ bool SocketCanIntf::init(const std::string& interface, EpollEventLoop* event_loo
 }
 
 void SocketCanIntf::deinit() {
-    if (!broken_) {
+    // Guarded so a failed init (socket never registered, `event_loop_` possibly null) and a
+    // second deinit() are both no-ops instead of a close of a foreign descriptor. The EPOLLERR
+    // path (`on_socket_event`) calls this, and the mains call it on shutdown, so both orders
+    // happen in one run.
+    if (!broken_ && event_loop_ != nullptr) {
         event_loop_->deregister_event(socket_evt_id_);
     }
-    close(socket_id_);
+    if (socket_id_ >= 0) {
+        close(socket_id_);
+        socket_id_ = -1;
+    }
     broken_ = true;
 }
 
 bool SocketCanIntf::send_can_frame(const can_frame& frame) {
     if (broken_) {
+        return false;
+    }
+    if (socket_id_ < 0) {
         return false;
     }
     ssize_t nbytes = write(socket_id_, &frame, sizeof(frame));
@@ -86,7 +100,7 @@ bool SocketCanIntf::send_can_frame(const can_frame& frame) {
         //    // TX queue full (CAN interface error-passive/bus-off) — return false
         //    return false;
         //}
-        send_fail_last_time_ = ros::Time::now();
+        send_fail_last_time_ = std::chrono::steady_clock::now();
         std::cerr << "Failed to send CAN frame id=0x" << std::hex << frame.can_id
                   << " errno=" << errno << " (" << strerror(errno) << ")" << std::endl;
         return false;
@@ -97,8 +111,10 @@ bool SocketCanIntf::send_can_frame(const can_frame& frame) {
 }
 
 bool SocketCanIntf::is_send_cooldown_active(double cooldown_sec) const {
-    return !send_fail_last_time_.isZero() &&
-           (ros::Time::now() - send_fail_last_time_).toSec() < cooldown_sec;
+    // isZero() equivalent for a time_point: the epoch sentinel means "no failure recorded".
+    return send_fail_last_time_.time_since_epoch().count() != 0 &&
+           std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                         send_fail_last_time_).count() < cooldown_sec;
 }
 
 void SocketCanIntf::on_socket_event(uint32_t mask) {
@@ -126,12 +142,12 @@ bool SocketCanIntf::read_nonblocking() {
     struct msghdr message = {
         .msg_name = nullptr,
         .msg_namelen = 0,
-        .msg_iov = &vec, 
+        .msg_iov = &vec,
         .msg_iovlen = 1,
         .msg_control = &ctrlmsg,
         .msg_controllen = sizeof(ctrlmsg),
         .msg_flags = 0
-        };
+    };
 
     ssize_t n_received = recvmsg(socket_id_, &message, MSG_DONTWAIT);
     if (n_received < 0) {

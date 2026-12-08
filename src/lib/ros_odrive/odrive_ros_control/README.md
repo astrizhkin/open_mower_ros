@@ -7,9 +7,32 @@ than paraphrasing: the package *"assumes that the ODrive is already configured a
 ([`README.md:5`](README.md#L5)) and is marked *"This is a work in progress"*
 ([`:7`](README.md#L7)).
 
+## What the ROS 2 port changed (task H3), and how to read the sections below
+
+The body of this page is the **survey of the ROS 1 package as it stood at `619748de`**, kept because it
+is the map the port was written against. Where it says "as this repo ships it", read it as *before the
+port* unless the line is marked otherwise. What is true of this package now:
+
+| ROS 1 (described below) | now, on ros2_control 4.50.0 |
+|---|---|
+| `base_class_type="hardware_interface::RobotHW"` | `hardware_interface::SystemInterface` ([`odrive_hardware_interface.xml`](odrive_hardware_interface.xml)) |
+| `main.cpp` constructs the class and hands it to `ControllerManager cm(&odrive, nh)`; the plugin XML is installed but unused | the class is **loaded by pluginlib from the XML** — the executable builds a `ResourceManager` from a robot description and the manager loads the plugin |
+| `AsyncSpinner(2)` + `ros::Rate(50)`, `period` ignored by `read`/`write` | `SingleThreadedExecutor` spun on its own thread + `rclcpp::WallRate`; `read(time, period)`/`write(time, period)` return `hardware_interface::return_type`, and the rate is the manager's (`update_rate`, handed over as a node parameter — `ResourceManagerParams.update_rate` alone does **not** set it) |
+| parameters on the node's private handle: `can`, `joints`, `joint_node_ids/<joint>` | the **robot description** is the parameter home: `<param name="can">can0</param>` on the hardware block, `<param name="node_id">2</param>` per joint ([`description/odrive4x4.urdf`](description/odrive4x4.urdf)). No path folds ControllerManager node parameters into hardware parameters (measured), so there is nothing left on a node handle to fold |
+| `init()` registers 3 command + 1 state interface per axis unconditionally | the **description declares** them; this port declares `velocity` in and out on all four joints (the joints and ids come from [`odrive4x4.yaml`](../../../open_mower/params/hardware_specific/STRIGA/odrive4x4.yaml)). Values move through `set_state`/`get_state`/`set_command`/`get_command` keyed `"<joint>/<interface>"`; `export_state_interfaces()`/`export_command_interfaces()` still exist in 4.50.0 but are `[[deprecated]]` and are not used |
+| `doSwitch` over `ControllerInfo`, matched against ROS 1 C++ type-name strings | `prepare_command_mode_switch()` / `perform_command_mode_switch()` over the interface-name vectors; the enable flags are set from the interface names the manager hands over |
+| `~sdo` service on the plugin's private handle | `/<component-name>/sdo` — the prefix is re-derived from the component node's own name, because a bare relative name in rcl resolves against the node's **namespace**, not its name (measured: the first port published `/odrive_status` with the node listed as `/odrive_driver`) |
+| failure mode: missing params → `init()` false → exit 1 → respawn loop | unchanged in shape, now two-stage: a missing `<param>` in the description aborts `on_init` (the parser reports it), and a CAN interface that cannot be opened returns `CallbackReturn::FAILURE` from `on_configure` and the host exits 1 for `respawn=True` (brief §3.1 D5) |
+
+Two behaviours carried over **unchanged**, deliberately, because they are the ROS 1 semantics the
+surviving consumer (`mower_comms::ODriveDrive`, inert today) reads: the completeness masks that gate
+the two status publishers (`ODriveStatus` `0b111`, `ControllerStatus` `0b0111`) and the init ladder with
+its retry budget. Both are exercised on a real CAN link by
+[`test/vcan_tier3_test.cpp`](test/vcan_tier3_test.cpp).
+
 ## This is the ODrive stack the shipped launch starts
 
-[`_odrive_can4x4.launch:12-16`](../../../open_mower/launch/include/_odrive_can4x4.launch#L12) starts
+[`_odrive_can4x4.launch.py:30-35`](../../../open_mower/launch/ros2/include/_odrive_can4x4.launch.py#L30) starts
 `odrive_ros_control_node` under the node name **`odrive_driver`**, and
 [`_odrive_can4x4.launch:18-21`](../../../open_mower/launch/include/_odrive_can4x4.launch#L18) spawns
 `/front/joint_publisher /front/velocity_controller /rear/joint_publisher /rear/velocity_controller`. The sibling

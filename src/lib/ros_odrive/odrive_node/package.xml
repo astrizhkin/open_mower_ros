@@ -1,21 +1,33 @@
 <?xml version="1.0"?>
-<package format="2">
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
   <name>odrive_can</name>
   <version>0.0.1</version>
   <description>example package to complement odrive_can</description>
   <maintainer email="astrizhkin@biarum.com">root</maintainer>
   <license>MIT</license>
-  <buildtool_depend>catkin</buildtool_depend>
-  <build_depend>roscpp</build_depend>
-  <build_depend>std_msgs</build_depend>
-  <build_depend>std_srvs</build_depend>
-  <build_depend>message_generation</build_depend>
-  
-  <exec_depend>roscpp</exec_depend>
-  <exec_depend>std_msgs</exec_depend>
-  <exec_depend>std_srvs</exec_depend>
-  <exec_depend>message_runtime</exec_depend>
-  
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>rosidl_default_generators</buildtool_depend>
+
+  <depend>rclcpp</depend>
+  <depend>std_msgs</depend>
+  <depend>std_srvs</depend>
+
+  <exec_depend>rosidl_default_runtime</exec_depend>
+
+  <!-- Dropped on this branch with the reason recorded rather than left to look like an
+       oversight (hardware-ladder §5 step H3, brief h3-brief-2026-12-08.md §2): `catkin` as the
+       buildtool, `roscpp` (this package's only ROS 1 graph layer, replaced by rclcpp), and
+       `message_generation`/`message_runtime` (both replaced by rosidl_generate_interfaces +
+       rosidl_default_runtime). Unchanged: package name, version, description, maintainer,
+       license, the std_msgs/std_srvs dependencies, and the four interface files themselves.
+       The manifest name stays `odrive_can` while the directory stays `odrive_node` — that is
+       the upstream shape, and `tools/PACKAGE_STATE.txt` keys its rows on the manifest name. -->
+
+  <member_of_group>rosidl_interface_packages</member_of_group>
+
   <export>
+    <build_type>ament_cmake</build_type>
   </export>
 </package>
