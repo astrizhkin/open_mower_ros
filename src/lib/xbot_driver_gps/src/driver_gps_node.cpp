@@ -79,18 +79,18 @@ sensor_msgs::msg::Imu imu_msg;
 double datum_lat, datum_long, datum_height;
 bool has_datum;
 
-rclcpp::Time last_vrs_feedback { std::chrono::nanoseconds(0), RCL_ROS_TIME };
+rclcpp::Time last_vrs_feedback (0LL, RCL_ROS_TIME);
 nmea_msgs::msg::Sentence vrs_msg;
 
 static std::map<std::string, rclcpp::Time> g_rtcm_last_stamp;
-rclcpp::Time g_last_rtcm { std::chrono::nanoseconds(0), RCL_ROS_TIME };
+rclcpp::Time g_last_rtcm (0LL, RCL_ROS_TIME);
 
 struct RtcM1005State {
     uint32_t  station_id  = 0;
     double    base_lat    = 0.0;
     double    base_lon    = 0.0;
     double    base_height = 0.0;
-    rclcpp::Time received_at { std::chrono::nanoseconds(0), RCL_ROS_TIME };
+    rclcpp::Time received_at = rclcpp::Time(0LL, RCL_ROS_TIME);
 } g_rtcm1005;
 
 // ── RTCM 1005 parser (RTCM 3.2/3.3 Stationary ARP) ─────────────────────────
@@ -177,7 +177,7 @@ void generate_nmea(double lat_in, double lon_in) {
     // only send every 10 seconds, this will be more than needed
     auto now = gnode->get_clock()->now();
     if (last_vrs_feedback.nanoseconds() != 0 &&
-        (now - last_vrs_feedback).to_seconds() < 10.0) {
+        (now - last_vrs_feedback).nanoseconds() / 1e9 < 10.0) {
         return;
     }
     last_vrs_feedback = now;
@@ -202,7 +202,7 @@ void generate_nmea(double lat_in, double lon_in) {
     message_ss.imbue(std::locale(message_ss.getloc(), time_facet));
     // ROS 1 `ros::Time::now().toBoost()` → same wall-clock ptime from the node clock.
     message_ss << boost::posix_time::from_time_t(now.seconds())
-               + boost::posix_time::nanosec(static_cast<long>(now.nanoseconds() % 1000000000LL)) << "," <<
+               + boost::posix_time::microseconds(now.nanoseconds() / 1000LL) << "," <<
                lat.substr(0, lat.length() - 1) << "," <<
                lat_hemisphere << "," <<
                lon.substr(0, lon.length() - 1) << "," <<
@@ -327,7 +327,7 @@ void gps_state_received(const GpsInterface::GpsState &state) {
     xbot_pose_pub->publish(pose_result);
     pose_pub->publish(pose_result.pose);
     auto now = gnode->get_clock()->now();
-    double rtcm_age = (now - g_last_rtcm).to_seconds();
+    double rtcm_age = (now - g_last_rtcm).nanoseconds() / 1e9;
     RCLCPP_INFO_THROTTLE(gnode->get_logger(), *gnode->get_clock(), 10000,
         "[driver_gps] GNSS: fix %d, rtk %d, (GSV %d/%d, avgSNR %f) (PUBX %d/%d, avgSNR %f/%f), RTCM received age %fs, DGNSS age %fs",
         state.fix_type,state.rtk_type,
@@ -343,7 +343,7 @@ void gps_state_received(const GpsInterface::GpsState &state) {
     gnss_info.header.stamp = now;
 
     gnss_info.rtcm1005_age_sec = g_rtcm1005.received_at.nanoseconds() != 0
-        ? (now - g_rtcm1005.received_at).to_seconds()
+        ? (now - g_rtcm1005.received_at).nanoseconds() / 1e9
         : 0.0;
     gnss_info.base_station_id = g_rtcm1005.station_id;
     gnss_info.base_lat_deg  = g_rtcm1005.base_lat;
@@ -355,7 +355,7 @@ void gps_state_received(const GpsInterface::GpsState &state) {
     gnss_info.avg_used_snr        = state.pubx_average_used_snr;
     gnss_info.avg_tracking_snr    = state.pubx_average_tracking_snr;
 
-    gnss_info.rtcm_age_sec  = (now - g_last_rtcm).to_seconds();
+    gnss_info.rtcm_age_sec  = (now - g_last_rtcm).nanoseconds() / 1e9;
     gnss_info.dgnss_age_sec = state.diff_age;
 
     gnss_info_pub->publish(gnss_info);
