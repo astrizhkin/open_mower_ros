@@ -1,0 +1,1 @@
+# uartlog/v1 session=radio__silence__auth iface=radio port=fixture protocol=rtcm fw=na provenance=authored@8f7c1bb41730ae70a39014dadeb6b9f212850a57 host=devbox rec_tool=team/tools/fixtures/gps_radio_author.py tx_tap=na note=zero records: read(size) returns empty after the timeout, loop survives, isOpen stays true
