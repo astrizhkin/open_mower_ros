@@ -8,6 +8,24 @@ sitting on top of it.
 Note the two spellings: the **directory** is `hoverboard-driver`, the **ROS package** is `hoverboard_driver`.
 Cite each by its own.
 
+**What this package builds on the ROS 2 branch (H5, h5-brief §0.4): the two `msg/` interfaces only.**
+The `COLCON_IGNORE` marker is gone and the package is `ament_cmake`, but it is a **msgs-only
+carve-out**: `HoverboardState.msg` / `HoverboardStateStamped.msg` build under the unchanged package
+name (the wire type token is record contract), while the **driver executable stays deferred, at the
+target, with the reason** (CMakeLists comment quoting ladder §7: it breaks only hoverboard4x4 bodies,
+and the STRIGA selection is `odrive_can4x4`). Every other sentence on this page describes the ROS 1
+line — on `ros2_dev` no `hoverboard_driver` node can start, so its topic/parameter surface is inert
+(`tools/PACKAGE_STATE.txt` says which state it is actually in).
+
+**Msg field names moved to snake_case at the H5 port.** The Jazzy rosidl adapter refuses
+camelCase fields (`'cmdR' is an invalid field name`, measured — see acceptance/H5/raw/11 at
+the epic), and h5-brief §0.4 pre-authorized this branch: rename with a review flag. Types,
+units, order and the UPPER constants are untouched; the wire type token is unchanged. The
+driver that fills these fields is the deferred part of the carve-out, so no product consumer
+sees the old spellings on this branch — when the driver is ported, its access sites follow the
+twelve renamed fields (named in msg/HoverboardState.msg's comment); `mower_comms`'s
+`HoverboardDrive.hpp` view already does.
+
 ## Where it runs
 
 `_comms.launch:46` includes `_$(env OM_DRIVE_ESC_TYPE).launch`, so `OM_DRIVE_ESC_TYPE=hoverboard4x4` selects

@@ -145,8 +145,12 @@ FILES = {
         ],
     },
     "src/lib/hoverboard-driver/config/Hoverboard.cfg": {
-        "state": LIVE_DR,
-        "port": None,
+        "state": MIGRATED,
+        "port": (
+            "task-77 (H5) - hoverboard_driver carved to a msgs-only ament package: the "
+            "generate_dynamic_reconfigure_options() block went with the catkin node build; "
+            "the .cfg stays in the tree as the record of the 7 names"
+        ),
         "names": [
             "antiwindup", "d", "f", "i", "i_clamp_max", "i_clamp_min", "p",
         ],

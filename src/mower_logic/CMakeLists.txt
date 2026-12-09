@@ -168,5 +168,16 @@ install(TARGETS mower_logic_node
         DESTINATION lib/${PROJECT_NAME}
 )
 
+# H5 enabling edit (coordinator authorization 2026-12-09): export include/ so the config plane's
+# single source — the 61-name cfg table in mower_logic/MowerLogicConfig.h — can be consumed by
+# mower_comms' parameter client instead of a duplicated name list. The directory holds SIX headers
+# (measured at this tip: MowerLogicConfig.h, checkpoint_store.h, nav_adapters.h, node_state.h,
+# plan_digest.h, service_call.h); all six are inline/static/template-only (grep of top-level
+# definitions at this tip: none non-inline), and no library is exported, so a consumer that used a
+# would-be out-of-line symbol would get a link error, not a silent ABI mismatch. No library is
+# installed; mower_logic's own targets keep compiling from the src-tree include/ unchanged.
+install(DIRECTORY include/ DESTINATION include/mower_logic)
+ament_export_include_directories(include/mower_logic)
+
 ament_export_dependencies(rosidl_default_runtime)
 ament_package()

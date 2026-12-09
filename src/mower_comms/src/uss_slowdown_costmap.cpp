@@ -34,22 +34,40 @@
 //
 // Modeled on uss_slowdown.cpp (same package).
 
-#include "ros/ros.h"
-#include <nav_msgs/OccupancyGrid.h>
-#include <geometry_msgs/Twist.h>
-#include <geometry_msgs/TwistStamped.h>
-#include <geometry_msgs/PolygonStamped.h>
-#include <std_msgs/Float32.h>
-#include <mower_msgs/HighLevelStatus.h>
-#include <dynamic_reconfigure/client.h>
+// ── ROS 2 port (H5, h5-brief §3.3 + coordinator config-plane ruling 2026-12-09) ──
+// The one non-mechanical change is the config gate source: the ROS 1
+// dynamic_reconfigure::Client(:434 at the pre-port file) is replaced by an rclcpp
+// AsyncParametersClient on /mower_logic plus a /parameter_events subscription — the same
+// H1-blessed shape as mower_comms.cpp (single-sourced 61-name table via the now-exported
+// mower_logic include/), async-only per mower_logic README:265-273. The gate logic
+// (sensor_behavior == 2) is untouched. This node reads no other parameters from the store;
+// reconfigCB keeps only the cfg copy, as in the original.
+
+#include <rclcpp/rclcpp.hpp>
+#include <rclcpp/parameter_client.hpp>
+#include <rcl_interfaces/msg/parameter_event.hpp>
+#include <nav_msgs/msg/occupancy_grid.hpp>
+#include <geometry_msgs/msg/twist.hpp>
+#include <geometry_msgs/msg/twist_stamped.hpp>
+#include <geometry_msgs/msg/polygon_stamped.hpp>
+#include <std_msgs/msg/float32.hpp>
+#include <mower_msgs/msg/high_level_status.hpp>
 #include "mower_logic/MowerLogicConfig.h"
 
 #include <tf2_ros/transform_listener.h>
 #include <tf2_ros/buffer.h>
 #include <tf2/utils.h>
+// Jazzy split (measured at acceptance/H5/raw/19: undefined reference tf2::fromMsg(…Quaternion…)
+// when only tf2/tf2_ros are imported): tf2::getYaw's impl/utils.hpp only DECLARES
+// fromMsg(geometry_msgs::msg::Quaternion, tf2::Quaternion); the inline definition lives in
+// tf2_geometry_msgs. Including it is the port's mechanical requirement, not a design choice.
+#include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <future>
+#include <string>
 #include <vector>
 
 // ---- tuning params (private) ----
@@ -77,38 +95,53 @@ static std::string base_frame   = "base_link";
 static const double CLEAR_SENTINEL = 1000.0;  // "no obstacle in front"
 
 // ---- state ----
-static nav_msgs::OccupancyGrid grid;          // latest grid
-static ros::Time grid_time;
+static nav_msgs::msg::OccupancyGrid grid;      // latest grid
+static rclcpp::Time grid_time(0, 0, RCL_ROS_TIME);
 
 static double meas_vx = 0.0;
-static ros::Time measured_vel_time;
+static rclcpp::Time measured_vel_time(0, 0, RCL_ROS_TIME);
 static bool measured_vel_valid = false;
 
-static geometry_msgs::Twist last_nav_vel;
-static ros::Time last_nav_vel_time;
+static geometry_msgs::msg::Twist last_nav_vel;
+static rclcpp::Time last_nav_vel_time(0, 0, RCL_ROS_TIME);
 
-static geometry_msgs::PolygonStamped footprint_msg;  // latest costmap footprint (map frame)
-static ros::Time footprint_time;
+static geometry_msgs::msg::PolygonStamped footprint_msg;  // latest costmap footprint (map frame)
+static rclcpp::Time footprint_time(0, 0, RCL_ROS_TIME);
 static bool have_footprint = false;
 
-static uint8_t hl_state = mower_msgs::HighLevelStatus::HIGH_LEVEL_STATE_NULL;
+static uint8_t hl_state = mower_msgs::msg::HighLevelStatus::HIGH_LEVEL_STATE_NULL;
 static mower_logic::MowerLogicConfig cfg;
-static dynamic_reconfigure::Client<mower_logic::MowerLogicConfig> *reconfigClient;
+static rclcpp::Node::SharedPtr node;
 
-static tf2_ros::Buffer *tf_buffer;
-static tf2_ros::TransformListener *tf_listener;
+// config plane (ruling): same shape as mower_comms.cpp — async client + /parameter_events
+// filter; kept in-file (no new header) so the package's file set stays on the §1 allow-list.
+static std::shared_ptr<rclcpp::AsyncParametersClient> reconfigClient;
+static rclcpp::Subscription<rcl_interfaces::msg::ParameterEvent>::SharedPtr logic_param_events_sub;
+static rclcpp::TimerBase::SharedPtr config_retry_timer;
+static std::atomic<bool> logic_config_fetched{false};
 
-static ros::Publisher uss_vel_pub;
-static ros::Publisher ttc_pub;
-static ros::Publisher front_dist_pub;
-static ros::Publisher local_footprint_pub;
+static tf2_ros::Buffer::SharedPtr tf_buffer;
+static std::shared_ptr<tf2_ros::TransformListener> tf_listener;
+
+static rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr uss_vel_pub;
+static rclcpp::Publisher<std_msgs::msg::Float32>::SharedPtr ttc_pub;
+static rclcpp::Publisher<std_msgs::msg::Float32>::SharedPtr front_dist_pub;
+static rclcpp::Publisher<geometry_msgs::msg::PolygonStamped>::SharedPtr local_footprint_pub;
+
+// handles hoisted so every exit path can release before rclcpp::shutdown() (H4 rc-134).
+static rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr grid_sub;
+static rclcpp::Subscription<geometry_msgs::msg::PolygonStamped>::SharedPtr foot_sub;
+static rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr meas_sub;
+static rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr nav_sub;
+static rclcpp::Subscription<mower_msgs::msg::HighLevelStatus>::SharedPtr state_sub;
+static rclcpp::TimerBase::SharedPtr footprint_timer;
 
 struct Pt { double x, y; };
 
 // Distance from the footprint to the nearest occupied cell in front of motion,
 // or CLEAR_SENTINEL if none. `corners` = footprint corners in the global frame,
 // `motion` = unit direction of travel in the global frame.
-static double frontDistance(const nav_msgs::OccupancyGrid &g,
+static double frontDistance(const nav_msgs::msg::OccupancyGrid &g,
                             const std::vector<Pt> &corners,
                             double ux, double uy)
 {
@@ -185,37 +218,37 @@ static void localFootprintCorners(double px, double py, double yaw,
 // grid-rate decision compute below.
 static void publishLocalFootprint()
 {
-  ros::Time now = ros::Time::now();
-  if (now == ros::Time(0)) return;  // sim time not started yet
-  geometry_msgs::TransformStamped t;
+  rclcpp::Time now = node->get_clock()->now();
+  if (now.nanoseconds() == 0) return;  // sim time not started yet
+  geometry_msgs::msg::TransformStamped t;
   try {
-    t = tf_buffer->lookupTransform(global_frame, base_frame, ros::Time(0));
+    t = tf_buffer->lookupTransform(global_frame, base_frame, tf2::TimePointZero);
   } catch (std::exception &) {
     return;
   }
   std::vector<Pt> corners;
   localFootprintCorners(t.transform.translation.x, t.transform.translation.y,
                         tf2::getYaw(t.transform.rotation), corners);
-  geometry_msgs::PolygonStamped local_fp;
+  geometry_msgs::msg::PolygonStamped local_fp;
   local_fp.header.stamp = now;
   local_fp.header.frame_id = global_frame;
   for (const auto &p : corners) {
-    geometry_msgs::Point32 pt;
+    geometry_msgs::msg::Point32 pt;
     pt.x = p.x; pt.y = p.y;
     local_fp.polygon.points.push_back(pt);
   }
-  local_footprint_pub.publish(local_fp);
+  local_footprint_pub->publish(local_fp);
 }
 
 static void computeAndMaybeOverride()
 {
-  ros::Time now = ros::Time::now();
-  if (now == ros::Time(0)) return;  // sim time not started yet
+  rclcpp::Time now = node->get_clock()->now();
+  if (now.nanoseconds() == 0) return;  // sim time not started yet
 
   // measured velocity (base_link). Differential drive: the publisher fills
   // linear.x and angular.z only. The slowdown acts on forward motion only.
   double vx = 0.0;
-  if (measured_vel_valid && (now - measured_vel_time).toSec() <= measured_vel_timeout) {
+  if (measured_vel_valid && (now - measured_vel_time).seconds() <= measured_vel_timeout) {
     vx = meas_vx;
   }
 
@@ -223,8 +256,8 @@ static void computeAndMaybeOverride()
   double px = 0.0, py = 0.0, yaw = 0.0;
   bool have_tf = false;
   try {
-    geometry_msgs::TransformStamped t =
-        tf_buffer->lookupTransform(global_frame, base_frame, ros::Time(0));
+    geometry_msgs::msg::TransformStamped t =
+        tf_buffer->lookupTransform(global_frame, base_frame, tf2::TimePointZero);
     px = t.transform.translation.x; py = t.transform.translation.y;
     yaw = tf2::getYaw(t.transform.rotation);
     have_tf = true;
@@ -244,7 +277,7 @@ static void computeAndMaybeOverride()
   std::vector<Pt> corners;
   bool from_topic = false;
   if (have_footprint &&
-      (now - footprint_time).toSec() <= footprint_timeout &&
+      (now - rclcpp::Time(footprint_msg.header.stamp)).seconds() <= footprint_timeout &&
       footprint_msg.header.frame_id == global_frame &&
       footprint_msg.polygon.points.size() >= 3) {
     // a zero-area polygon (all points collapsed) would give a degenerate
@@ -267,15 +300,15 @@ static void computeAndMaybeOverride()
   // flapping at the timeout edge) — a silently running fallback is bad
   static bool src_logged = false;
   static bool last_from_topic = false;
-  static ros::Time last_src_log;
+  static rclcpp::Time last_src_log(0, 0, RCL_ROS_TIME);
   if ((!src_logged || from_topic != last_from_topic) &&
-      now - last_src_log > ros::Duration(1.0)) {
+      now - last_src_log > rclcpp::Duration::from_seconds(1.0)) {
     if (from_topic)
-      ROS_INFO("[uss_slowdown_costmap] footprint source: costmap topic (%zu points)",
-               footprint_msg.polygon.points.size());
+      RCLCPP_INFO(node->get_logger(), "[uss_slowdown_costmap] footprint source: costmap topic (%zu points)",
+                  footprint_msg.polygon.points.size());
     else
-      ROS_INFO("[uss_slowdown_costmap] footprint source: local params (topic %s)",
-               have_footprint ? "stale/degenerate" : "not received");
+      RCLCPP_INFO(node->get_logger(), "[uss_slowdown_costmap] footprint source: local params (topic %s)",
+                  have_footprint ? "stale/degenerate" : "not received");
     src_logged = true;
     last_from_topic = from_topic;
     last_src_log = now;
@@ -294,27 +327,27 @@ static void computeAndMaybeOverride()
   }
 
   // diagnostics (always, so bags carry the trace)
-  std_msgs::Float32 ttc_msg;   ttc_msg.data = static_cast<float>(ttc);
-  std_msgs::Float32 dist_msg;  dist_msg.data = static_cast<float>(dist);
-  ttc_pub.publish(ttc_msg);
-  front_dist_pub.publish(dist_msg);
+  std_msgs::msg::Float32 ttc_msg;   ttc_msg.data = static_cast<float>(ttc);
+  std_msgs::msg::Float32 dist_msg;  dist_msg.data = static_cast<float>(dist);
+  ttc_pub->publish(ttc_msg);
+  front_dist_pub->publish(dist_msg);
 
   bool run_comand = true;
 
   // gate: only override the autonomous command (same as uss_slowdown)
-  if ((now - grid_time).toSec() > grid_timeout) return;                 // grid stale
-  if (hl_state != mower_msgs::HighLevelStatus::HIGH_LEVEL_STATE_AUTONOMOUS) run_comand = false;
+  if ((now - grid_time).seconds() > grid_timeout) return;              // grid stale
+  if (hl_state != mower_msgs::msg::HighLevelStatus::HIGH_LEVEL_STATE_AUTONOMOUS) run_comand = false;
   if (cfg.sensor_behavior != 2) run_comand = false;
-  if ((now - last_nav_vel_time).toSec() > NAV_VEL_TIMEOUT) return;  // nav stale
+  if ((now - last_nav_vel_time).seconds() > NAV_VEL_TIMEOUT) return;   // nav stale
 
   if (dist < stop_distance) {
     // HARD STOP — keep publishing so the mux holds it
     if(run_comand) {
-      geometry_msgs::Twist stop;
-      uss_vel_pub.publish(stop);
+      geometry_msgs::msg::Twist stop;
+      uss_vel_pub->publish(stop);
     }
-    ROS_INFO_THROTTLE(0.5, "[uss_slowdown_costmap] %sSTOP: in-front dist %.2f m < %.2f m",
-                      run_comand ? "" : "SIM ", dist, stop_distance);
+    RCLCPP_INFO_THROTTLE(node->get_logger(), *node->get_clock(), 500, "[uss_slowdown_costmap] %sSTOP: in-front dist %.2f m < %.2f m",
+                         run_comand ? "" : "SIM ", dist, stop_distance);
     return;
   }
 
@@ -324,47 +357,47 @@ static void computeAndMaybeOverride()
     // GRADED TAPER — scale the nav command so TTC is brought back to the threshold
     double target = dist / ttc_threshold;
     double s = std::min(1.0, target / std::max(std::fabs(last_nav_vel.linear.x), 1e-3));
-    geometry_msgs::Twist out = last_nav_vel;
+    geometry_msgs::msg::Twist out = last_nav_vel;
     out.linear.x  *= s;
     out.angular.z *= s;
     if(run_comand) {
-      uss_vel_pub.publish(out);
+      uss_vel_pub->publish(out);
     }
-    ROS_INFO_THROTTLE(0.5, "[uss_slowdown_costmap] %staper: dist %.2f m ttc %.2f s -> scale %.2f",
-                      run_comand ? "" : "SIM ", dist, ttc, s);
+    RCLCPP_INFO_THROTTLE(node->get_logger(), *node->get_clock(), 500, "[uss_slowdown_costmap] %staper: dist %.2f m ttc %.2f s -> scale %.2f",
+                         run_comand ? "" : "SIM ", dist, ttc, s);
   }
   // else clear: publish nothing -> twist_mux timeout releases /uss_vel
 }
 
-static void onGrid(const nav_msgs::OccupancyGrid::ConstPtr &msg)
+static void onGrid(nav_msgs::msg::OccupancyGrid::SharedPtr msg)
 {
   grid = *msg;
-  grid_time = msg->header.stamp;
+  grid_time = rclcpp::Time(msg->header.stamp);
   computeAndMaybeOverride();  // the decision runs on grid updates
 }
 
-static void onMeasuredVel(const geometry_msgs::TwistStamped::ConstPtr &msg)
+static void onMeasuredVel(geometry_msgs::msg::TwistStamped::SharedPtr msg)
 {
   // differential drive: only linear.x (and angular.z) are ever filled
   meas_vx = msg->twist.linear.x;
-  measured_vel_time = msg->header.stamp;
+  measured_vel_time = rclcpp::Time(msg->header.stamp);
   measured_vel_valid = true;
 }
 
-static void onNavVel(const geometry_msgs::Twist::ConstPtr &msg)
+static void onNavVel(geometry_msgs::msg::Twist::SharedPtr msg)
 {
   last_nav_vel = *msg;
-  last_nav_vel_time = ros::Time::now();  // Twist has no header
+  last_nav_vel_time = node->get_clock()->now();  // Twist has no header
 }
 
-static void onFootprint(const geometry_msgs::PolygonStamped::ConstPtr &msg)
+static void onFootprint(geometry_msgs::msg::PolygonStamped::SharedPtr msg)
 {
   footprint_msg = *msg;
-  footprint_time = msg->header.stamp;
+  footprint_time = rclcpp::Time(msg->header.stamp);
   have_footprint = true;
 }
 
-static void onState(const mower_msgs::HighLevelStatus::ConstPtr &msg)
+static void onState(mower_msgs::msg::HighLevelStatus::SharedPtr msg)
 {
   hl_state = msg->state;
 }
@@ -374,80 +407,160 @@ static void reconfigCB(const mower_logic::MowerLogicConfig &c)
   cfg = c;
 }
 
+// Fetch the cfg names from /mower_logic (async; the executor runs the reply) — the gate only
+// consumes sensor_behavior, but the batch mirrors the ruling's shape and keeps the cfg whole in
+// case the gate grows. Empty answer = store not up yet; the retry timer tries again, no blocking.
+static void requestLogicConfig() {
+  std::vector<std::string> names;
+  names.reserve(mower_logic::parameterCount());
+  for (const auto &p : mower_logic::intParams()) names.push_back(p.name);
+  for (const auto &p : mower_logic::dblParams()) names.push_back(p.name);
+  for (const auto &p : mower_logic::boolParams()) names.push_back(p.name);
+  for (const auto &p : mower_logic::strParams()) names.push_back(p.name);
+  reconfigClient->get_parameters(names, [](std::shared_future<std::vector<rclcpp::Parameter>> fut) {
+    // the async client hands the ANSWER as a future (rclcpp GetParametersCallback — measured
+    // at compile: the const-vector& form does not bind); .get() here runs on the executor thread
+    // after the service reply, never on the caller — the shape stays async-only (README:265-273).
+    const std::vector<rclcpp::Parameter> params = fut.get();
+    if (params.empty()) {
+      RCLCPP_WARN_STREAM_THROTTLE(node->get_logger(), *node->get_clock(), 10000,
+          "[uss_slowdown_costmap] /mower_logic parameter service answered empty — config not fetched yet");
+      return;
+    }
+    mower_logic::MowerLogicConfig next;  // in-class defaults
+    for (const auto &v : params) {
+      if (v.get_name() == "sensor_behavior" && v.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER)
+        next.sensor_behavior = static_cast<int>(v.as_int());
+      // (the remaining 60 names ride along unused; only the gate field is consumed here, the
+      // same as the ROS 1 client which also delivered the whole config to a one-field consumer)
+    }
+    logic_config_fetched.store(true);
+    reconfigCB(next);
+  });
+}
+
 int main(int argc, char **argv)
 {
-  ros::init(argc, argv, "uss_slowdown_costmap");
+  rclcpp::init(argc, argv);
+  node = std::make_shared<rclcpp::Node>("uss_slowdown_costmap");
 
-  ros::NodeHandle n;
-  ros::NodeHandle paramNh("~");
+  rclcpp::Node &paramNh = *node;  // the ROS 1 private handle maps to the node itself
 
-  if (paramNh.param("ttc_threshold", ttc_threshold, 1.0))
-    ROS_INFO_STREAM("[uss_slowdown_costmap] ttc_threshold sec = " << ttc_threshold);
-  if (paramNh.param("stop_distance", stop_distance, 0.30))
-    ROS_INFO_STREAM("[uss_slowdown_costmap] stop_distance = " << stop_distance);
-  if (paramNh.param("min_speed", min_speed, 0.05))
-    ROS_INFO_STREAM("[uss_slowdown_costmap] min_speed = " << min_speed);
-  if (paramNh.param("occupied_threshold", occupied_threshold, 90))
-    ROS_INFO_STREAM("[uss_slowdown_costmap] occupied_threshold = " << occupied_threshold);
-  if (paramNh.param("corridor_margin", corridor_margin, 0.05))
-    ROS_INFO_STREAM("[uss_slowdown_costmap] corridor_margin = " << corridor_margin);
-  if (paramNh.param("grid_timeout", grid_timeout, 0.5))
-    ROS_INFO_STREAM("[uss_slowdown_costmap] grid_timeout = " << grid_timeout);
-  if (paramNh.param("local_footprint_rate", local_footprint_rate, 20.0))
-    ROS_INFO_STREAM("[uss_slowdown_costmap] local_footprint_rate = " << local_footprint_rate);
-  if (paramNh.param("footprint_timeout", footprint_timeout, 0.5))
-    ROS_INFO_STREAM("[uss_slowdown_costmap] footprint_timeout = " << footprint_timeout);
-  if (paramNh.param("measured_vel_timeout", measured_vel_timeout, 0.3))
-    ROS_INFO_STREAM("[uss_slowdown_costmap] measured_vel_timeout = " << measured_vel_timeout);
-  if (paramNh.param("robot_front", robot_front, 0.39))
-    ROS_INFO_STREAM("[uss_slowdown_costmap] robot_front = " << robot_front);
-  if (paramNh.param("robot_rear", robot_rear, 0.33))
-    ROS_INFO_STREAM("[uss_slowdown_costmap] robot_rear = " << robot_rear);
-  if (paramNh.param("robot_width", robot_width, 0.66))
-    ROS_INFO_STREAM("[uss_slowdown_costmap] robot_width = " << robot_width);
-  if (paramNh.param("grid_topic", grid_topic, std::string("/uss_costmap/costmap/costmap")))
-    ROS_INFO_STREAM("[uss_slowdown_costmap] grid_topic = " << grid_topic);
-  if (paramNh.param("footprint_topic", footprint_topic, std::string("/uss_costmap/costmap/footprint")))
-    ROS_INFO_STREAM("[uss_slowdown_costmap] footprint_topic = " << footprint_topic);
-  if (paramNh.param("measured_vel_topic", measured_vel_topic, std::string("/mower/measured_vel")))
-    ROS_INFO_STREAM("[uss_slowdown_costmap] measured_vel_topic = " << measured_vel_topic);
-  if (paramNh.param("nav_vel_topic", nav_vel_topic, std::string("/nav_vel")))
-    ROS_INFO_STREAM("[uss_slowdown_costmap] nav_vel_topic = " << nav_vel_topic);
-  if (paramNh.param("global_frame", global_frame, std::string("map")))
-    ROS_INFO_STREAM("[uss_slowdown_costmap] global_frame = " << global_frame);
-  if (paramNh.param("base_frame", base_frame, std::string("base_link")))
-    ROS_INFO_STREAM("[uss_slowdown_costmap] base_frame = " << base_frame);
+  node->declare_parameter("ttc_threshold", 1.0);
+  ttc_threshold = node->get_parameter("ttc_threshold").as_double();
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] ttc_threshold sec = " << ttc_threshold);
+  node->declare_parameter("stop_distance", 0.30);
+  stop_distance = node->get_parameter("stop_distance").as_double();
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] stop_distance = " << stop_distance);
+  node->declare_parameter("min_speed", 0.05);
+  min_speed = node->get_parameter("min_speed").as_double();
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] min_speed = " << min_speed);
+  node->declare_parameter("occupied_threshold", 90);
+  occupied_threshold = static_cast<int>(node->get_parameter("occupied_threshold").as_int());
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] occupied_threshold = " << occupied_threshold);
+  node->declare_parameter("corridor_margin", 0.05);
+  corridor_margin = node->get_parameter("corridor_margin").as_double();
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] corridor_margin = " << corridor_margin);
+  node->declare_parameter("grid_timeout", 0.5);
+  grid_timeout = node->get_parameter("grid_timeout").as_double();
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] grid_timeout = " << grid_timeout);
+  node->declare_parameter("local_footprint_rate", 20.0);
+  local_footprint_rate = node->get_parameter("local_footprint_rate").as_double();
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] local_footprint_rate = " << local_footprint_rate);
+  node->declare_parameter("footprint_timeout", 0.5);
+  footprint_timeout = node->get_parameter("footprint_timeout").as_double();
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] footprint_timeout = " << footprint_timeout);
+  node->declare_parameter("measured_vel_timeout", 0.3);
+  measured_vel_timeout = node->get_parameter("measured_vel_timeout").as_double();
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] measured_vel_timeout = " << measured_vel_timeout);
+  node->declare_parameter("robot_front", 0.39);
+  robot_front = node->get_parameter("robot_front").as_double();
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] robot_front = " << robot_front);
+  node->declare_parameter("robot_rear", 0.33);
+  robot_rear = node->get_parameter("robot_rear").as_double();
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] robot_rear = " << robot_rear);
+  node->declare_parameter("robot_width", 0.66);
+  robot_width = node->get_parameter("robot_width").as_double();
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] robot_width = " << robot_width);
+  node->declare_parameter("grid_topic", std::string("/uss_costmap/costmap/costmap"));
+  grid_topic = node->get_parameter("grid_topic").as_string();
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] grid_topic = " << grid_topic);
+  node->declare_parameter("footprint_topic", std::string("/uss_costmap/costmap/footprint"));
+  footprint_topic = node->get_parameter("footprint_topic").as_string();
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] footprint_topic = " << footprint_topic);
+  node->declare_parameter("measured_vel_topic", std::string("/mower/measured_vel"));
+  measured_vel_topic = node->get_parameter("measured_vel_topic").as_string();
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] measured_vel_topic = " << measured_vel_topic);
+  node->declare_parameter("nav_vel_topic", std::string("/nav_vel"));
+  nav_vel_topic = node->get_parameter("nav_vel_topic").as_string();
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] nav_vel_topic = " << nav_vel_topic);
+  node->declare_parameter("global_frame", std::string("map"));
+  global_frame = node->get_parameter("global_frame").as_string();
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] global_frame = " << global_frame);
+  node->declare_parameter("base_frame", std::string("base_link"));
+  base_frame = node->get_parameter("base_frame").as_string();
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] base_frame = " << base_frame);
 
-  uss_vel_pub       = n.advertise<geometry_msgs::Twist>("/uss_vel", 1);
-  ttc_pub           = n.advertise<std_msgs::Float32>("/uss_costmap_ttc", 10);
-  front_dist_pub    = n.advertise<std_msgs::Float32>("/uss_costmap_front_dist", 10);
-  local_footprint_pub = n.advertise<geometry_msgs::PolygonStamped>("/uss_slowdown_costmap/local_footprint", 10);
+  uss_vel_pub       = node->create_publisher<geometry_msgs::msg::Twist>("/uss_vel", 1);
+  ttc_pub           = node->create_publisher<std_msgs::msg::Float32>("/uss_costmap_ttc", 10);
+  front_dist_pub    = node->create_publisher<std_msgs::msg::Float32>("/uss_costmap_front_dist", 10);
+  local_footprint_pub = node->create_publisher<geometry_msgs::msg::PolygonStamped>("/uss_slowdown_costmap/local_footprint", 10);
 
-  ros::Subscriber grid_sub   = n.subscribe(grid_topic, 1, onGrid);
-  ros::Subscriber foot_sub   = n.subscribe(footprint_topic, 1, onFootprint);
-  ros::Subscriber meas_sub   = n.subscribe(measured_vel_topic, 5, onMeasuredVel);
-  ros::Subscriber nav_sub    = n.subscribe(nav_vel_topic, 10, onNavVel);
-  ros::Subscriber state_sub  = n.subscribe("/mower_logic/current_state", 10, onState);
+  grid_sub   = node->create_subscription<nav_msgs::msg::OccupancyGrid>(grid_topic, 1, onGrid);
+  foot_sub   = node->create_subscription<geometry_msgs::msg::PolygonStamped>(footprint_topic, 1, onFootprint);
+  meas_sub   = node->create_subscription<geometry_msgs::msg::TwistStamped>(measured_vel_topic, 5, onMeasuredVel);
+  nav_sub    = node->create_subscription<geometry_msgs::msg::Twist>(nav_vel_topic, 10, onNavVel);
+  state_sub  = node->create_subscription<mower_msgs::msg::HighLevelStatus>("/mower_logic/current_state", 10, onState);
 
-  // mower_logic config (sensor_behavior gate), same as uss_slowdown
-  cfg = mower_logic::MowerLogicConfig::__getDefault__();
-  reconfigClient = new dynamic_reconfigure::Client<mower_logic::MowerLogicConfig>("/mower_logic", reconfigCB);
+  // mower_logic config (sensor_behavior gate): the parameter-client form of the same surface
+  // (ruling 2026-12-09). cfg starts from the struct's in-class defaults — the __getDefault__()
+  // equivalent — until the store answers.
+  reconfigClient = std::make_shared<rclcpp::AsyncParametersClient>(node, "/mower_logic");
+  logic_param_events_sub = node->create_subscription<rcl_interfaces::msg::ParameterEvent>(
+      "/parameter_events", rclcpp::QoS(rclcpp::QoSInitialization::from_rmw(rmw_qos_profile_parameter_events)),
+      [](const rcl_interfaces::msg::ParameterEvent &event) {
+        if (event.node != "/mower_logic") return;
+        for (const auto &p : event.changed_parameters) {
+          if (p.name == "sensor_behavior") { requestLogicConfig(); break; }
+        }
+      });
+  requestLogicConfig();
+  config_retry_timer = node->create_wall_timer(std::chrono::seconds(5), []() {
+    if (!logic_config_fetched.load()) requestLogicConfig();
+  });
 
-  tf_buffer  = new tf2_ros::Buffer(ros::Duration(10.0));
-  tf_listener = new tf2_ros::TransformListener(*tf_buffer);
+  tf_buffer  = std::make_shared<tf2_ros::Buffer>(node->get_clock(), tf2::durationFromSec(10.0));
+  tf_listener = std::make_shared<tf2_ros::TransformListener>(*tf_buffer);
 
-  ROS_INFO("[uss_slowdown_costmap] started (waiting for grid + measured vel + TF)");
+  RCLCPP_INFO(node->get_logger(), "[uss_slowdown_costmap] started (waiting for grid + measured vel + TF)");
 
   // republish the local footprint at the current TF pose at ~20 Hz so it
   // tracks the robot in RViz between the 5 Hz grid updates; the decision
   // compute itself stays on the grid updates (onGrid)
-  ros::Timer footprint_timer = n.createTimer(ros::Duration(1.0 / local_footprint_rate),
-                                             [](const ros::TimerEvent &) {
-                                               publishLocalFootprint();
-                                             });
-  (void)footprint_timer;
+  footprint_timer = node->create_wall_timer(
+      std::chrono::milliseconds(static_cast<int>(1000.0 / local_footprint_rate)),
+      publishLocalFootprint);
 
-  ros::spin();
+  rclcpp::spin(node);
+
+  // H4 rc-134 discipline: release every endpoint, then the node, before shutdown.
+  footprint_timer->cancel();
+  config_retry_timer->cancel();
+  logic_param_events_sub.reset();
+  state_sub.reset();
+  nav_sub.reset();
+  meas_sub.reset();
+  foot_sub.reset();
+  grid_sub.reset();
+  tf_listener.reset();
+  tf_buffer.reset();
+  reconfigClient.reset();
+  local_footprint_pub.reset();
+  front_dist_pub.reset();
+  ttc_pub.reset();
+  uss_vel_pub.reset();
+  node.reset();
+  rclcpp::shutdown();
 
   return 0;
 }

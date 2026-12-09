@@ -1,31 +1,32 @@
 <?xml version="1.0"?>
-<package format="2">
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
   <name>hoverboard_driver</name>
   <version>0.0.1</version>
-  <description>Driver for hoverboard motors</description>
+  <description>Driver for hoverboard motors — on this branch the message surface ONLY (see CMakeLists.txt)</description>
   <maintainer email="road.and.track@gmail.com">road.and.track@gmail.com</maintainer>
   <license>BSD</license>
-  <buildtool_depend>catkin</buildtool_depend>
-  <build_depend>roscpp</build_depend>
-  <build_depend>std_msgs</build_depend>
-  <build_depend>hardware_interface</build_depend>
-  <build_depend>controller_manager</build_depend>
-  <build_depend>control_toolbox</build_depend>
-  <build_depend>rosparam_shortcuts</build_depend>
-  <build_depend>serial</build_depend>
-  <build_depend>message_generation</build_depend>
-  <build_export_depend>roscpp</build_export_depend>
-  <build_export_depend>std_msgs</build_export_depend>
-  <build_export_depend>serial</build_export_depend>
-  <exec_depend>roscpp</exec_depend>
-  <exec_depend>std_msgs</exec_depend>
-  <exec_depend>hardware_interface</exec_depend>
-  <exec_depend>controller_manager</exec_depend>
-  <exec_depend>rosparam_shortcuts</exec_depend>
-  <exec_depend>control_toolbox</exec_depend>
-  <exec_depend>serial</exec_depend>
-  <exec_depend>message_runtime</exec_depend>
-  <depend>dynamic_reconfigure</depend>
+
+  <!-- H5 carve-out (h5-brief §0.4): this package flipped from a catkin exclusion to an
+       ament msgs-only build. What comes across is msg/HoverboardState.msg and
+       msg/HoverboardStateStamped.msg — the wire type token hoverboard_driver/msg/HoverboardState*
+       is part of the record/off-branch contract, so the package name did not move.
+       Everything the DRIVER needed stays declared here is NOT: the ROS 1
+       roscpp/hardware_interface/controller_manager/control_toolbox/rosparam_shortcuts/serial/
+       dynamic_reconfigure dependency set belongs to the withheld executable (reason at the
+       target in CMakeLists.txt), and declaring it here would be a claim this build does not
+       support — same dead-dep discipline as the ublox_msgs sweep (H4 2cc3afd class). -->
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>rosidl_default_generators</buildtool_depend>
+
+  <!-- HoverboardStateStamped.header is a std_msgs/Header, so the dependency is real. -->
+  <depend>std_msgs</depend>
+
+  <exec_depend>rosidl_default_runtime</exec_depend>
+
+  <member_of_group>rosidl_interface_packages</member_of_group>
+
   <export>
+    <build_type>ament_cmake</build_type>
   </export>
 </package>

@@ -1478,8 +1478,8 @@
         "i_clamp_min",
         "p"
       ],
-      "port": null,
-      "state": "live-dr"
+      "port": "task-77 (H5) - hoverboard_driver carved to a msgs-only ament package: the generate_dynamic_reconfigure_options() block went with the catkin node build; the .cfg stays in the tree as the record of the 7 names",
+      "state": "migrated"
     },
     "src/lib/navigation_layers/contact_sensor_layer/cfg/ContactSensorLayer.cfg": {
       "names": [
@@ -1618,11 +1618,11 @@
   "total_parameters": 134,
   "totals_are_reported_not_asserted": true,
   "totals_reported": {
-    "live_files": 2,
-    "live_parameters": 13,
+    "live_files": 1,
+    "live_parameters": 6,
     "pinned_absent_files": 0,
-    "pinned_live_dr_files": 2,
-    "pinned_migrated_files": 5,
+    "pinned_live_dr_files": 1,
+    "pinned_migrated_files": 6,
     "record_files": 7,
     "record_parameters": 134
   }

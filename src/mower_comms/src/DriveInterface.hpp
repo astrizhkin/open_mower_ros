@@ -1,7 +1,14 @@
 #pragma once
-#include <ros/ros.h>
-#include <mower_msgs/ESCStatus.h>
-#include <geometry_msgs/Twist.h>
+// ROS 2 (rclcpp) translation of the wheel-drive interface (H5, h5-brief §3.4).
+// The interface surface is unchanged; `ros::NodeHandle&` becomes the node the
+// implementation subscribes on, and `ros::Time`/`mower_msgs::ESCStatus` take their
+// Jazzy spellings.
+#include <map>
+#include <string>
+
+#include <rclcpp/rclcpp.hpp>
+#include <mower_msgs/msg/esc_status.hpp>
+#include <geometry_msgs/msg/twist.hpp>
 
 enum class WheelId {
     FRONT_LEFT,
@@ -14,12 +21,12 @@ class DriveInterface {
 public:
     virtual ~DriveInterface() = default;
 
-    virtual bool init(ros::NodeHandle& nh) = 0;
+    virtual bool init(rclcpp::Node::SharedPtr node) = 0;
 
     // Fill all ESCStatus fields including status code
     virtual void getESCStatus(WheelId wheel, bool esc_power,
-                              const ros::Time& esc_enabled_time,
-                              mower_msgs::ESCStatus& status) = 0;
+                              const rclcpp::Time& esc_enabled_time,
+                              mower_msgs::msg::ESCStatus& status) = 0;
 
     // Wheel position in radians for odometry delta
     virtual double getWheelPosition(WheelId wheel) = 0;
@@ -28,6 +35,10 @@ public:
 
     // Reset velocity PID integrators on all wheels (no-op for drives that don't need it)
     virtual void resetVelocityIntegrators() {}
+
+    // Release this drive's endpoints before rclcpp::shutdown() (H4 rc-134 discipline).
+    // No-op base default; implementations reset their handles.
+    virtual void release() {}
 
     // Shared wheel helpers available to all implementations and callers
     static bool isLeft(WheelId wheel) {

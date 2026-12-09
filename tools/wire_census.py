@@ -76,6 +76,77 @@ from gitlinks import gitlinks, line as gitlinks_line, prune
 # profile when the mower_comms graph gets a capture; nothing else here changes.
 # ---------------------------------------------------------------------------
 PROFILES = {
+    # H5 profile (h5-brief §4/§5): the three nodes the comms launch starts, plus the tap they
+    # pull in. The names were re-derived for the port (private-handle prefixes are now literals
+    # or launch remaps — see the consumer-literal tables in acceptance/H5/run.md); this pin is
+    # the machine-checkable form of that table, and the OFF/ON pair below is the seam condition.
+    "mower-comms": {
+        "launch": [
+            "src/open_mower/launch/ros2/include/_comms.launch.py",
+        ],
+        "packages": {
+            "mower_comms": {
+                "dir": "src/mower_comms",
+                "node_of": {
+                    "mower_comms.cpp": "mower_comms",
+                    "antislip.cpp": "antislip",
+                    "uss_slowdown_costmap.cpp": "uss_slowdown_costmap",
+                },
+            },
+            "hwcomm_proxy": {
+                "dir": "src/lib/hwcomm_proxy",
+                # ProxySerial's tap publisher: literal absolute, gate is hwcomm_publish;
+                # shared name attributes to "*" (same treatment as the gps-radio profile).
+                "node_of": {"proxy_serial.cpp": "*"},
+            },
+        },
+        "conditions": {
+            # hook site 7's tap: armed at startup from hwcomm_publish (OM_HWCOMMPUB) — the
+            # OFF/ON pair the G7 legs show. The node's own hwcomm parameter pair is shared
+            # across blade/GPS sites; per-site declare-if-unset, same gate semantics.
+            "/hwcomm/serial_traffic": "OM_HWCOMMPUB=on",
+            # /imu/mag is published only when the publish_mag parameter is true
+            # (mower_comms.cpp:1553 declare :1414, publish guard :1157/:1553); the G7 graph
+            # runs the deployed value (false).
+            "/imu/mag": "PUBLISH_MAG=on",
+            # the hoverboard odom subscriptions are created only when drive_type selects
+            # the hoverboard drive (mower_comms.cpp:1625-1627); the deployed STRIGA value
+            # — and the G7 graph — run drive_type=odrive.
+            "/front/velocity_controller/odom": "OM_DRIVETYPE=hoverboard",
+            "/rear/velocity_controller/odom": "OM_DRIVETYPE=hoverboard",
+        },
+        "param_nameable": {
+            "/hwcomm/serial_traffic": "hwcomm_topic",
+            # uss_slowdown_costmap's crossing names are declared params (the AGENTS.md
+            # "prefer a parameter" rule; the port kept the ROS 1 param names):
+            "/uss_costmap/costmap/costmap": "grid_topic",
+            "/uss_costmap/costmap/footprint": "footprint_topic",
+            "/mower/measured_vel": "measured_vel_topic",
+            "/nav_vel": "nav_vel_topic",
+        },
+        "allow": {
+            "live-not-declared": {
+                "/rosout":
+                    "rclcpp built-in topic: every node creates a rosout publisher at construction; no tree literal",
+                "regex:^/(mower_comms|slip_detector|uss_slowdown_costmap)/(describe_parameters|get_parameter_types|get_parameters|list_parameters|set_parameters|set_parameters_atomically|get_type_descriptions?)$":
+                    "per-node parameter/type-description services created by rclcpp for every node; no product literal declares them. NOTE slip_detector is antislip.cpp's node name (:161) — the launch/executor name differs from the node name",
+                "regex:^/transform_listener_impl_[0-9a-f]+/get_type_description$":
+                    "tf2 TransformListener's internal node (uss_slowdown_costmap's listener) registers a get_type_description service; no product literal",
+                "regex:^/mower_logic/(describe_parameters|get_parameter_types|get_parameters|list_parameters|set_parameters|set_parameters_atomically)$":
+                    "CLIENT-side parameter endpoints: mower_comms' AsyncParametersClient (config-plane fetch) creates them for /mower_logic even when that node is not part of this profile's launch",
+                "/tf":
+                    "rclcpp/tf2 built-in topic: the transform graph transport; every broadcaster/listener uses it; no tree literal",
+                "/tf_static":
+                    "rclcpp/tf2 built-in topic: the latched transform transport; no tree literal",
+            },
+            "declared-not-live": {
+                "/front/hoverboard_driver/state":
+                    "HoverboardDrive's subscription — built only when drive_type selects hoverboard; the G7 graph runs drive_type=odrive (the deployed STRIGA value)",
+                "/rear/hoverboard_driver/state":
+                    "same as /front: hoverboard drive object not constructed under drive_type=odrive",
+            },
+        },
+    },
     "gps-radio": {
         "launch": [
             "src/open_mower/launch/ros2/include/_gps.launch.py",
@@ -121,6 +192,14 @@ PROFILES = {
             "live-not-declared": {
                 # rclcpp creates these on every node; no product literal declares them. They are
                 # exactly the "comments that lie" risk if unlisted, so they are stated.
+                # RESTORED (H5 review B1): commit 2c6a669 deleted this row while tidying the
+                # NEW mower-comms profile's allow list, calling it "stale" on the strength of
+                # THIS profile's captures — where /parameter_events indeed never appears (no
+                # node in that graph publishes a parameter event during the capture window).
+                # The gps-radio capture shows it live in BOTH tap states (T65 capture-off/-on;
+                # H5 review-raw/R8 pair went RED both states, drift 1, exactly this row), and
+                # the 12-step runner never invokes this tool, so nothing on the branch could
+                # see the regression. H5 re-fired both captures itself: acceptance/H5/raw/103.
                 "/parameter_events":
                     "rclcpp built-in topic: every context publishes parameter events; no tree literal",
                 "/rosout":
@@ -149,6 +228,14 @@ STR_LIT_RE = re.compile(r'"((?:[^"\\]|\\.)*)"')
 IDENT_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\b")
 CONST_CHAR_RE = re.compile(r'\bconstexpr\s+char\s+([A-Za-z_][A-Za-z0-9_]*)\s*\[\s*\]\s*=\s*"([^"]*)"')
 DEFAULT_ARG_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([A-Za-z_][A-Za-z0-9_]*)\s*[,)]")
+# the AGENTS.md "prefer a parameter" pattern, as coded: declare_parameter("name", "default")
+# later read into an identifier with the two-argument get_parameter("name", var). The var
+# resolves to the DEFAULT literal — the wire name when no launch/params-file overrides it.
+PARAM_DECLARE_STR_RE = re.compile(
+    r'declare_parameter(?:<[^>]*>)?\(\s*"([^"]+)"\s*,\s*(?:"([^"]+)"|std::string\(\s*"([^"]+)"\s*\))\s*\)')
+PARAM_GET_VAR_RE = re.compile(r'get_parameter\(\s*"([^"]+)"\s*,\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)')
+PARAM_ASSIGN_RE = re.compile(
+    r'\b([A-Za-z_][A-Za-z0-9_]*)\s*=\s*[A-Za-z_][A-Za-z0-9_:>-]*get_parameter\(\s*"([^"]+)"\s*\)\s*\.as_(?:string|double|int\w*|bool)\(\)')
 NODE_OPEN_RE = re.compile(r"(?<![A-Za-z0-9_])(?:Lifecycle)?Node\(")
 NODE_NAME_RE = re.compile(r'\bname="([^"]+)"')
 REMAPPINGS_RE = re.compile(r"remappings\s*=\s*\[")
@@ -203,6 +290,15 @@ def build_const_map(paths):
             k, v = m.group(1), m.group(2)
             if k != v and v in consts and k not in consts:
                 defaults.setdefault(k, set()).add(v)
+        paramdefs = {}
+        for m in PARAM_DECLARE_STR_RE.finditer(text):
+            paramdefs.setdefault(m.group(1), m.group(2) or m.group(3))
+        for m in PARAM_GET_VAR_RE.finditer(text):
+            if m.group(1) in paramdefs:
+                consts.setdefault(m.group(2), paramdefs[m.group(1)])
+        for m in PARAM_ASSIGN_RE.finditer(text):
+            if m.group(2) in paramdefs:
+                consts.setdefault(m.group(1), paramdefs[m.group(2)])
     return consts, defaults
 
 

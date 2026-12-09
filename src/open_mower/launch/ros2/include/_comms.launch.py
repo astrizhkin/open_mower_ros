@@ -49,6 +49,7 @@ def generate_launch_description():
                     "wheel_separation_m", om_env.required("OM_WHEEL_SEPARATION_M")),
                 "mower_esc_enabled": om_env.boolean(
                     "mower_esc_enabled", om_env.required("OM_ENABLE_MOWER")),
+                "hwcomm_publish": om_env.boolean("hwcomm_publish", om_env.defaulted("OM_HWCOMMPUB", "False")),
             }],
         ))
 
