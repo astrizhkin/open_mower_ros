@@ -1,0 +1,3 @@
+# uartlog/v1 session=radio__rtcm_in__auth iface=radio port=fixture protocol=rtcm fw=na provenance=authored@8f7c1bb41730ae70a39014dadeb6b9f212850a57 host=devbox rec_tool=team/tools/fixtures/gps_radio_author.py tx_tap=na note=two CRC-24Q-valid RTCM3 frames (1005 ARP station 1234 + 1077 filler); CRC over preamble+len+payload
+1000000	FROM	D300143ED4D2A80B2A0AEF80034D31A100095D4C7F000033BF52
+2000000	FROM	D3000B435FF00000000000000000058FBE

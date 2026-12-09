@@ -1,0 +1,2 @@
+# uartlog/v1 session=radio__tx_e3_roundtrip__auth iface=radio port=fixture protocol=e3 fw=na provenance=authored@8f7c1bb41730ae70a39014dadeb6b9f212850a57 host=devbox rec_tool=team/tools/fixtures/gps_radio_author.py tx_tap=na note=E3 frame sender 0x0001, len counts payload only (0x0900 RTR SET); CRC-24Q; round-trip through the node's own scanner
+1000000	FROM	E30003000109000061ACA8

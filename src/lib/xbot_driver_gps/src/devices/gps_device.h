@@ -2,6 +2,9 @@
 #define OPEN_MOWER_ROS_GPS_DEVICE_H
 
 #include "../gps_log.h"
+#include <cstdint>   // uint8_t: used here but not included pre-port; the ROS 1 build only
+                     // compiled because a catkin header dragged it in transitively. Made
+                     // self-contained as part of the H4 port (first compile under ament).
 #include <vector>
 
 namespace xbot {

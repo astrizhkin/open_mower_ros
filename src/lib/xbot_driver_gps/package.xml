@@ -4,10 +4,14 @@
   <name>xbot_driver_gps</name>
   <version>0.0.0</version>
   <description>
-    GPS driver package. On the ROS 2 line this package is INTERFACES ONLY: it generates
-    srv/SetDatumSrv.srv and declares no executable target, so the driver node in src/ is
-    present in the tree but not built. See CMakeLists.txt for why, and
-    tools/PACKAGE_STATE.txt for the state the instrument records for this shape.
+    GPS driver package (h4-brief, 2026-12-08): builds the two product nodes —
+    `driver_gps_node` (serial/tcp/file GPS device, UBX or NMEA parser, SetDatumSrv
+    server) and `radio_node` (E22/E3 radio over serial, RTCM plumbing). Both serial
+    sites go through `hwcomm_proxy`'s seam (design §4 sites 4-5); record mode is an
+    `hwcomm_publish` parameter the launch tree forwards from `OM_HWCOMMPUB`. The
+    package also owns srv/SetDatumSrv.srv (field names verbatim, upstream typo
+    included — it is on the wire). NemaTode is fetched at build time by CMake at a
+    pinned commit (ladder G2, owner decision).
   </description>
   <maintainer email="clemens.elflein@googlemail.com">Clemens Elflein</maintainer>
   <license>MIT</license>
@@ -21,17 +25,39 @@
   <member_of_group>rosidl_interface_packages</member_of_group>
 
   <!--
-    The driver node is not built on this branch, so its dependencies are deliberately NOT
-    declared: declaring them would make an interfaces-only package depend on packages
-    nothing in it uses, and one of them (NemaTode) was fetched from GitHub by the old
-    catkin build. They are listed here as a comment so the person who ports the node does
-    not have to rediscover the list from the catkin manifest's history:
-      roscpp, serial, robot_localization, tf2, tf2_geometry_msgs, sensor_msgs,
-      rosgraph_msgs, e3_lib, rtcm_msgs, nmea_msgs, GeographicLib, Boost,
-      and the ExternalProject NemaTode at commit 66cc95850cda40b4a29e513ba455848217cc900b.
-    Converting those to ament dependencies is part of porting the node, not part of this
-    carve-out.
+    The dependency list the interfaces-only carve-out withheld (its comment block
+    named it; converting it to ament rows is part of porting the node — that comment
+    said — and H4 is the port). Everything except NemaTode is a package or an apt
+    name in this tree or the dev image; NemaTode stays an ExternalProject at the
+    pinned commit (ladder G2: "keep the build-time fetch at pin 66cc95850cda..."),
+    declared nowhere here because nothing outside this package depends on it.
+
+    rtcm_msgs / nmea_msgs: declared here as the sources use them; BOTH are in the
+    pinned dev image this ladder runs on — measured 2026-12-09 on the D6c pin
+    (sha256:083bd87e1a35...: ros-jazzy-rtcm-msgs 1.1.6, ros-jazzy-nmea-msgs 2.1.0,
+    acceptance/H4/raw/48a). The older sentence claiming they were NOT in the dev
+    image was true of the pre-D6c image only (H4 step-0 probe 2026-12-08,
+    acceptance/H4/raw/00 — the gap brief §0.5(d) found and D6c closed by image
+    content); review.md C6 flagged the stale claim, this row fixes it.
+    open_mower already exec_depends rtcm_msgs (open_mower/package.xml:64).
   -->
+  <depend>rclcpp</depend>
+  <depend>std_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>tf2</depend>
+  <depend>tf2_geometry_msgs</depend>
+  <depend>xbot_msgs</depend>
+  <depend>serial</depend>
+  <depend>robot_localization</depend>
+  <depend>e3_lib</depend>
+  <depend>hwcomm_proxy</depend>
+  <depend>rtcm_msgs</depend>
+  <depend>nmea_msgs</depend>
+  <build_depend>boost</build_depend>
+  <build_depend>libgeographiclib-dev</build_depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

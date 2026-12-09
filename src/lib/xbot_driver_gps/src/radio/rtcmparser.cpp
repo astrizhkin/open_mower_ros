@@ -3,6 +3,13 @@
 #include <algorithm>
 #include <cstring>
 
+#include <rclcpp/rclcpp.hpp>
+
+// ROS 1 macros (ROS_WARN) became rclcpp logging on a named logger (H4 port). The parser
+// is a standalone class with no node handle; `rclcpp::get_logger` works with or without
+// an init'ed context, which keeps it usable from gtest too.
+#define PARSER_LOG rclcpp::get_logger("RTCMParser")
+
 // ---------------------------------------------------------------------------
 // CRC-24Q lookup table
 // ---------------------------------------------------------------------------
@@ -44,7 +51,8 @@ const uint32_t RTCMParser::CRC_LOOKUP[256] = {
 void RTCMParser::init(std::initializer_list<uint8_t> preambles, PacketCallback callback)
 {
   callback_ = std::move(callback);
-  switch_state_time_ = ros::Time::now();
+  switch_state_time_ = std::chrono::steady_clock::now();
+  have_switch_time_ = true;
   preamble_count_ = 0;
   for (uint8_t p : preambles)
   {
@@ -54,7 +62,7 @@ void RTCMParser::init(std::initializer_list<uint8_t> preambles, PacketCallback c
     }
     else
     {
-      ROS_WARN("[RTCMParser] too many preambles, ignoring 0x%02X (max %zu)", p, MAX_PREAMBLES);
+      RCLCPP_WARN(PARSER_LOG, "[RTCMParser] too many preambles, ignoring 0x%02X (max %zu)", p, MAX_PREAMBLES);
     }
   }
 }
@@ -128,7 +136,7 @@ void RTCMParser::process_byte(uint8_t byte)
       set_parser_state( State::E22_RSSI2);
       break;
     case State::E22_RSSI2:
-      ROS_WARN("[RTCMParser] got RSSI request magic, skip it");
+      RCLCPP_WARN(PARSER_LOG, "[RTCMParser] got RSSI request magic, skip it");
       set_parser_state( State::WAIT_PREAMBLE);
       break;
     // ── High byte of 10-bit length ─────────────────────────────────────────
@@ -201,7 +209,7 @@ void RTCMParser::process_byte(uint8_t byte)
         }
       } else {
         ++invalid_count_;
-        ROS_WARN("[RTCMParser] CRC mismatch: preamble=0x%02X calc=0x%06X recv=0x%06X type=%u payload_len=%u",
+        RCLCPP_WARN(PARSER_LOG, "[RTCMParser] CRC mismatch: preamble=0x%02X calc=0x%06X recv=0x%06X type=%u payload_len=%u",
                  active_preamble_, calc_crc_, recv_crc_, msg_type_, msg_length_);
       }
 
@@ -279,6 +287,6 @@ void RTCMParser::process_byte(uint8_t byte)
 
 uint32_t RTCMParser::in_idle_ms() const {
   if (state_ != State::WAIT_PREAMBLE) return 0;
-  if (switch_state_time_ == ros::Time::ZERO) return 0;
-  return (ros::Time::now() - switch_state_time_).toSec() * 1000.0;
+  if (!have_switch_time_) return 0;
+  return std::chrono::duration<double>(std::chrono::steady_clock::now() - switch_state_time_).count() * 1000.0;
 }

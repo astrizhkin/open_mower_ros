@@ -13,7 +13,7 @@
 # (--evaluate), so it cannot name a node no variant starts and cannot miss a node
 # one does. The old text-scan generator is gone for exactly that reason.
 # Variants evaluated: hardware (OM_HW_SIMULATION=False), simulation (OM_HW_SIMULATION=True)
-# Environment this list describes: hard-required names came from --env-file striga.env (37),
+# Environment this list describes: hard-required names came from --env-file striga-ros2.env (37),
 #   --env/--variant (0), the inherited process environment (0), and this generator's
 #   synthetic defaults (7). Per-name sources are printed on stderr.
 #   A list whose required names are mostly synthetic describes a graph the deployment does
@@ -35,7 +35,6 @@ odrive_driver	odrive_ros_control	odrive_ros_control_node			2	hardware
 controller_spawner	controller_manager	spawner			0	hardware
 xbot_driver_gps	xbot_driver_gps	driver_gps_node		/xbot_driver_gps/xb_pose	2	hardware
 xbot_radio	xbot_driver_gps	radio_node			2	hardware
-radio_bridge	e3_lib	radio_bridge_node			0	hardware
 rob_st_pub	robot_state_publisher	robot_state_publisher			1	hardware+simulation
 controller_server	nav2_controller	controller_server		/nav_vel	4	hardware+simulation
 planner_server	nav2_planner	planner_server		/plan	2	hardware+simulation

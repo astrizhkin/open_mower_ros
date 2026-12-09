@@ -1,0 +1,4 @@
+# uartlog/v1 session=gps__short_no_fix__auth iface=gps port=fixture protocol=nmea fw=na provenance=authored@8f7c1bb41730ae70a39014dadeb6b9f212850a57 host=devbox rec_tool=team/tools/fixtures/gps_radio_author.py tx_tap=na note=no-fix block (RMC status V): a valid fix must NEVER be published from this stream
+1000000	FROM	24474E4747412C3139353935372E3030302C2C2C2C302C30302C39392E392C2C2C2C2C2C2A35420D0A
+2000000	FROM	24474E524D432C3139353935372E3030302C562C2C2C2C2C2C2C3038313232362C2C2C2A31340D0A
+3000000	FROM	24474E4753542C3139353935372E3030302C2C2C2C2C2C2C2C302A34440D0A

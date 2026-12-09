@@ -39,7 +39,7 @@ namespace xbot {
                 if(std::isnan(datum_lat) || std::isnan(datum_long)) {
                     datum_n_ = datum_e_ = datum_u_ = NAN;
                 } else {
-                    RobotLocalization::NavsatConversions::LLtoUTM(datum_lat, datum_long, datum_n_, datum_e_, datum_zone_);
+                    robot_localization::navsat_conversions::LLtoUTM(datum_lat, datum_long, datum_n_, datum_e_, datum_zone_);
                 }
             }
 
