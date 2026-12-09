@@ -58,6 +58,8 @@
        * catkin -> ament_cmake, roscpp -> rclcpp.
      Kept unchanged: name, version, description, maintainer, licence, website URL. -->
 
+  <test_depend>ament_cmake_gtest</test_depend>
+
   <export>
     <build_type>ament_cmake</build_type>
   </export>

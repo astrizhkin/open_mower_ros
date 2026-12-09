@@ -136,4 +136,36 @@ install(DIRECTORY test/data/
 # Tests (h5-brief §4): L-C unit suites + the L-B pty gate suite. The unit suites link the
 # package's own COBS/ll_datatypes headers and the hwcomm_proxy library directly — the monolithic
 # main is never linked into a unit test (§4 rule).
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+
+  ament_add_gtest(cobs_crc_test test/cobs_crc_test.cpp)
+  target_include_directories(cobs_crc_test PRIVATE src)
+  ament_target_dependencies(cobs_crc_test Boost)
+
+  ament_add_gtest(ll_frame_test test/ll_frame_test.cpp)
+  target_include_directories(ll_frame_test PRIVATE src)
+  ament_target_dependencies(ll_frame_test Boost)
+  target_compile_definitions(ll_frame_test PRIVATE
+      MOWER_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data")
+
+  ament_add_gtest(replay_send_guard_test test/replay_send_guard_test.cpp TIMEOUT 120)
+  target_include_directories(replay_send_guard_test PRIVATE src)
+  ament_target_dependencies(replay_send_guard_test hwcomm_proxy rclcpp Boost)
+  target_compile_definitions(replay_send_guard_test PRIVATE
+      MOWER_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data")
+
+  # L-B node-level gate suite: forks the built binary against a stdlib pty emitter on its
+  # own ROS_DOMAIN_ID (§4). Generous timeout: it is a graph, not a unit.
+  ament_add_gtest(comms_gates_pty_test test/comms_gates_pty_test.cpp TIMEOUT 300)
+  target_include_directories(comms_gates_pty_test PRIVATE src)
+  ament_target_dependencies(comms_gates_pty_test rclcpp hwcomm_msgs mower_msgs geometry_msgs
+        sensor_msgs std_msgs Boost mower_logic)
+  target_compile_definitions(comms_gates_pty_test PRIVATE
+      MOWER_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data")
+  # the forked node binary is addressed as ./mower_comms: ctest (and standalone runs) execute
+  # each test from the package BUILD directory, where the node target was just compiled.
+  # install/lib/<pkg> is NOT on PATH — no ament hook puts executables there (raw/32).
+endif()
+
 ament_package()
