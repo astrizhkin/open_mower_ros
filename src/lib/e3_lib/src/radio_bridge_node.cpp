@@ -338,9 +338,9 @@ int main(int argc, char** argv) {
     // Relative literals (the ~-handle class; the wire prefix comes from the launch remaps).
     // QoS 10 — the ROS 1 queue sizes, one-to-one.
     g_tx_e3_payload_pub = gnode->create_publisher<std_msgs::msg::UInt8MultiArray>("tx_e3_payload", 10);
-    g_rx_e3kv_pub       = gnode->create_publisher<E3KVInput>("rx_e3kv", 10);
+    g_rx_e3kv_pub       = gnode->create_publisher<e3_lib::msg::E3KVInput>("rx_e3kv", 10);
 
-    auto schedule_srv = gnode->create_service<ScheduleE3KV>("schedule_e3kv", schedule_e3kv);
+    auto schedule_srv = gnode->create_service<e3_lib::srv::ScheduleE3KV>("schedule_e3kv", schedule_e3kv);
     auto rx_e3_payload_sub = gnode->create_subscription<std_msgs::msg::UInt8MultiArray>(
         "rx_e3_payload", 10, rx_e3_payload);
 
