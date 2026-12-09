@@ -3,6 +3,7 @@
 # the check fails PINNED-STALE and this command is the fix.
 # columns: kind<TAB>name<TAB>type<TAB>condition<TAB>source(s)
 # state conditions come from the profile (hwcomm-proxy-design §2 + H4 gates 2/3).
+service	/radio_bridge/schedule_e3kv	e3_lib/srv/ScheduleE3KV	always	e3_lib:src/radio_bridge_node.cpp(literal)
 service	/xbot_driver_gps/set_datum	xbot_driver_gps/srv/SetDatumSrv	always	xbot_driver_gps:src/driver_gps_node.cpp(literal)
 topic	/hwcomm/serial_traffic	hwcomm_msgs/msg/SerialTraffic	OM_HWCOMMPUB=on	hwcomm_proxy:src/serial_tap.cpp(resolved:topic) [param-nameable: hwcomm_topic]
 topic	/nmea	nmea_msgs/msg/Sentence	always	xbot_driver_gps:src/driver_gps_node.cpp(literal)
@@ -16,5 +17,6 @@ topic	/xbot_driver_gps/xb_pose	xbot_msgs/msg/AbsolutePose	always	xbot_driver_gps
 topic	/xbot_radio/radio_write	std_msgs/msg/UInt8MultiArray	always	xbot_driver_gps:src/radio_node.cpp(literal)
 topic	/xbot_radio/rssi	std_msgs/msg/Float32	always	xbot_driver_gps:src/radio_node.cpp(literal)
 topic	/xbot_radio/rtcm	rtcm_msgs/msg/Message	always	xbot_driver_gps:src/driver_gps_node.cpp(literal);xbot_driver_gps:src/radio_node.cpp(literal)
-topic	/xbot_radio/rx_e3_payload	std_msgs/msg/UInt8MultiArray	always	xbot_driver_gps:src/radio_node.cpp(literal)
-topic	/xbot_radio/tx_e3_payload	std_msgs/msg/UInt8MultiArray	always	xbot_driver_gps:src/radio_node.cpp(literal)
+topic	/xbot_radio/rx_e3_payload	std_msgs/msg/UInt8MultiArray	always	e3_lib:src/radio_bridge_node.cpp(literal);xbot_driver_gps:src/radio_node.cpp(literal)
+topic	/xbot_radio/rx_e3kv	e3_lib/msg/E3KVInput	always	e3_lib:src/radio_bridge_node.cpp(literal)
+topic	/xbot_radio/tx_e3_payload	std_msgs/msg/UInt8MultiArray	always	e3_lib:src/radio_bridge_node.cpp(literal);xbot_driver_gps:src/radio_node.cpp(literal)

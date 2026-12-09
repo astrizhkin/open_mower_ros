@@ -4,11 +4,12 @@
   <name>e3_lib</name>
   <version>0.0.0</version>
   <description>
-    E3 radio protocol parser/builder and bridge node. On the ROS 2 line this package is
-    INTERFACES ONLY: it generates msg/E3KVInput.msg and srv/ScheduleE3KV.srv and exports the
-    header-only codec in include/e3_lib/, and declares no executable target, so
-    src/radio_bridge_node.cpp is present in the tree but not built. See CMakeLists.txt for
-    why, and tools/PACKAGE_STATE.txt for the state the instrument records for this shape.
+    E3 radio protocol parser/builder and bridge node. On the ROS 2 line the package generates
+    msg/E3KVInput.msg and srv/ScheduleE3KV.srv, exports the header-only codec in include/e3_lib/,
+    and — since the H6 port (task-79, 2026-12-09) — also builds the radio_bridge_node
+    executable. (Dated history: from the task-281 ruling until H6 the package was INTERFACES
+    ONLY on this branch, with src/radio_bridge_node.cpp present but not built; see
+    CMakeLists.txt.) tools/PACKAGE_STATE.txt records the state the instrument sees.
   </description>
   <maintainer email="astrizhkin@example.com">astrizhkin</maintainer>
   <license>MIT</license>
@@ -20,15 +21,19 @@
   <member_of_group>rosidl_interface_packages</member_of_group>
 
   <!--
-    The bridge node is not built on this branch, so its dependencies are deliberately NOT
-    declared: an interfaces-only package that declares roscpp would state a dependency on a
-    package that does not exist on this line at all, and the production recipe treats an
-    unresolvable rosdep key as fatal. Recorded here so whoever ports the node does not have to
-    rediscover the list from the catkin manifest's history:
-      roscpp, std_msgs, message_generation/message_runtime (all three replaced by rosidl),
-      plus the serial device and the ESPHome/radio side of the protocol.
-    Converting those is part of porting the node, not part of this carve-out.
+    H6 (task-79, 2026-12-09) landed the node's real dependencies. The prior block here listed
+    "roscpp, std_msgs, message_generation/message_runtime … plus the serial device and the
+    ESPHome/radio side of the protocol" as withheld deps; that list measured FALSE for the
+    node's sources — the bridge contains zero serial usage (the device and the E3 framing are
+    radio_node's, ported at H4; H6 brief ⚑3) — and the rosidl trio is already provided by the
+    buildtool/exec depends above. What actually had to be declared is exactly rclcpp and
+    std_msgs; both keys are already installed in the pinned dev image and already in the
+    production rosdep closure through other packages (closure-neutral, per the H6 brief §0.4).
   -->
+  <depend>rclcpp</depend>
+  <depend>std_msgs</depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>
