@@ -2,7 +2,7 @@
 """Does a production recipe delete a source path a package of this repository needs at configure time?
 
 **Why this instrument exists (task-276, 2026-12-05).** The runner's recipe check
-(`image_recipe_check.py`, step 5) compares the **dev** recipe against the dev image. The
+(`image_recipe_check.py`, step 6) compares the **dev** recipe against the dev image. The
 **production** recipes — `docker/Dockerfile` and `docker/Dockerfile.proxy` — were covered by
 nothing, and at `ros2_dev` both were broken in ways no gate could see:
 
