@@ -136,6 +136,12 @@ if(BUILD_TESTING)
   # gps_seam_test (floor 5): the §3.1 call order incl. the lvalue setTimeout idiom;
   # read-chunk concatenation == fixture byte-for-byte; write passthrough byte-identical;
   # invalid device_type -> named refusal rc 2 (the built binary, subprocess).
+  #
+  # The "deliberately NOT ctest entries" sentence above owns the fixture BYTE-source legs
+  # (all four suites feed fixtures, never live devices, into in-process parsers). The
+  # datum_service_test block below is the one §4 leg whose subject is a running product
+  # node + service pair, where a ctest failure is already loud — that distinction, not a
+  # reversal of the H3 precedent.
   ament_add_gtest(gps_seam_test test/gps_seam_test.cpp
     src/devices/gps_device.cpp
     src/devices/serial_gps_device.cpp
@@ -190,6 +196,30 @@ if(BUILD_TESTING)
       RADIO_BINARY="$<TARGET_FILE:radio_node>"
       RADIO_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data")
     add_dependencies(radio_test radio_node)
+  endif()
+
+  # datum_service_test — the §4 `gps__datum_needs_set__auth` leg, closed on the H4 review
+  # fix round (review.md note 2 / task-72): the set_datum CALL proof. The built
+  # driver_gps_node runs as a subprocess over a fixture-fed pty (never device_type=file —
+  # task-71, raw/11-12), and an in-process rclcpp client carries the frozen mower_map
+  # literal `xbot_driver_gps/set_datum` verbatim, joining at the launch file's remapped
+  # wire name. The round trip is asserted for real (the empty Response arrives) and each
+  # branch is pinned by effect + named line, because on Jazzy the inherited `return
+  # false` channel is DEAD — rclcpp always sends (raw/45a measured it failing the ROS 1
+  # expectation; the test header cites the image's own rclcpp). TIMEOUT 300 because two
+  # subprocess nodes + DDS discovery are in the leg, not because the arithmetic is slow.
+  # The pty here is the running-node service contract, not a unit byte source — the
+  # ReplayPort-only ruling above still owns the three suites (why this leg is
+  # nevertheless ctest: test/datum_service_test.cpp header).
+  ament_add_gtest(datum_service_test test/datum_service_test.cpp TIMEOUT 300)
+  if(TARGET datum_service_test)
+    ament_target_dependencies(datum_service_test rclcpp xbot_msgs)
+    target_link_libraries(datum_service_test
+      ${PROJECT_NAME}__rosidl_typesupport_cpp Threads::Threads util)  # util: openpty
+    target_compile_definitions(datum_service_test PRIVATE
+      GPS_DRIVER_BINARY="$<TARGET_FILE:driver_gps_node>"
+      GPS_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data")
+    add_dependencies(datum_service_test driver_gps_node)
   endif()
 endif()
 
