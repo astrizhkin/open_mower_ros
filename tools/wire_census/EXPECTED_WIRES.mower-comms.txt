@@ -11,20 +11,23 @@ topic	/antislip_vel	geometry_msgs/msg/Twist	always	mower_comms:src/antislip.cpp(
 topic	/cmd_vel	geometry_msgs/msg/Twist	always	mower_comms:src/mower_comms.cpp(literal)
 topic	/cmd_vel_safe	geometry_msgs/msg/Twist	always	mower_comms:src/mower_comms.cpp(literal)
 topic	/front/hoverboard_driver/state	hoverboard_driver/msg/HoverboardStateStamped	always	mower_comms:src/HoverboardDrive.hpp(literal)
-topic	/front/velocity_controller/odom	nav_msgs/msg/Odometry	always	mower_comms:src/mower_comms.cpp(literal)
+topic	/front/velocity_controller/odom	nav_msgs/msg/Odometry	OM_DRIVETYPE=hoverboard	mower_comms:src/mower_comms.cpp(literal)
 topic	/hwcomm/serial_traffic	hwcomm_msgs/msg/SerialTraffic	OM_HWCOMMPUB=on	hwcomm_proxy:src/serial_tap.cpp(resolved:topic) [param-nameable: hwcomm_topic]
 topic	/imu/data_raw	sensor_msgs/msg/Imu	always	mower_comms:src/antislip.cpp(literal);mower_comms:src/mower_comms.cpp(literal)
-topic	/imu/mag	sensor_msgs/msg/MagneticField	always	mower_comms:src/mower_comms.cpp(literal)
+topic	/imu/mag	sensor_msgs/msg/MagneticField	PUBLISH_MAG=on	mower_comms:src/mower_comms.cpp(literal)
 topic	/mower/bumper	contact_sensor_layer/msg/Contact	always	mower_comms:src/mower_comms.cpp(literal)
-topic	/mower/measured_vel	geometry_msgs/msg/TwistStamped	always	mower_comms:src/antislip.cpp(literal);mower_comms:src/mower_comms.cpp(literal) [param-nameable: measured_vel_topic]
+topic	/mower/measured_vel	geometry_msgs/msg/TwistStamped	always	mower_comms:src/antislip.cpp(literal);mower_comms:src/mower_comms.cpp(literal);mower_comms:src/uss_slowdown_costmap.cpp(resolved:measured_vel_topic) [param-nameable: measured_vel_topic]
 topic	/mower/status	mower_msgs/msg/Status	always	mower_comms:src/mower_comms.cpp(literal)
 topic	/mower/uss	sensor_msgs/msg/Range	always	mower_comms:src/mower_comms.cpp(literal)
 topic	/mower_logic/current_state	mower_msgs/msg/HighLevelStatus	always	mower_comms:src/mower_comms.cpp(literal);mower_comms:src/uss_slowdown_costmap.cpp(literal)
+topic	/nav_vel	geometry_msgs/msg/Twist	always	mower_comms:src/uss_slowdown_costmap.cpp(resolved:nav_vel_topic) [param-nameable: nav_vel_topic]
 topic	/odrive_driver/controller_status	odrive_can/msg/ControllerStatus	always	mower_comms:src/ODriveDrive.hpp(literal)
 topic	/odrive_driver/odrive_status	odrive_can/msg/ODriveStatus	always	mower_comms:src/ODriveDrive.hpp(literal)
 topic	/parameter_events	rcl_interfaces/msg/ParameterEvent	always	mower_comms:src/mower_comms.cpp(literal);mower_comms:src/uss_slowdown_costmap.cpp(literal)
 topic	/rear/hoverboard_driver/state	hoverboard_driver/msg/HoverboardStateStamped	always	mower_comms:src/HoverboardDrive.hpp(literal)
-topic	/rear/velocity_controller/odom	nav_msgs/msg/Odometry	always	mower_comms:src/mower_comms.cpp(literal)
+topic	/rear/velocity_controller/odom	nav_msgs/msg/Odometry	OM_DRIVETYPE=hoverboard	mower_comms:src/mower_comms.cpp(literal)
+topic	/uss_costmap/costmap/costmap	nav_msgs/msg/OccupancyGrid	always	mower_comms:src/uss_slowdown_costmap.cpp(resolved:grid_topic) [param-nameable: grid_topic]
+topic	/uss_costmap/costmap/footprint	geometry_msgs/msg/PolygonStamped	always	mower_comms:src/uss_slowdown_costmap.cpp(resolved:footprint_topic) [param-nameable: footprint_topic]
 topic	/uss_costmap_front_dist	std_msgs/msg/Float32	always	mower_comms:src/uss_slowdown_costmap.cpp(literal)
 topic	/uss_costmap_ttc	std_msgs/msg/Float32	always	mower_comms:src/uss_slowdown_costmap.cpp(literal)
 topic	/uss_slowdown_costmap/local_footprint	geometry_msgs/msg/PolygonStamped	always	mower_comms:src/uss_slowdown_costmap.cpp(literal)
