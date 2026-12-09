@@ -20,6 +20,7 @@
 // the throw itself is task-80's question, not this branch's fix.
 
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
@@ -30,6 +31,7 @@
 
 #include <fcntl.h>
 #include <signal.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -67,8 +69,16 @@ struct BridgeProc {
     pid_t pid = -1;
     std::string log_path;
 
+    // RAII: an ASSERT_* early-return must not leak a live second radio_bridge into the
+    // next test (measured at H6 raw/13: leaked nodes polluted every later leg).
+    ~BridgeProc() { stop(); }
+
     bool start(const std::string& tag, const std::vector<std::string>& params) {
-        log_path = std::string("/tmp/bridge_bringup_test_") + tag + ".log";
+        // Child stdout/stderr lands next to the test binary (build dir, bind-mounted and
+        // host-readable after the run) — /tmp inside a --rm container is evidence that dies
+        // with the container.
+        log_path = std::string(TEST_LOG_DIR) + "/bridge_bringup_test_" + tag + ".log";
+        ::mkdir(TEST_LOG_DIR, 0755);   // one level under the (existing) build dir
         pid = ::fork();
         if (pid < 0) return false;
         if (pid == 0) {
@@ -98,6 +108,21 @@ struct BridgeProc {
         }
     }
 
+    // Ruled leg (6) helper (lead ruling 2026-12-09, option a): wait for the child to die
+    // by itself (the preserved throw hazard) and report the wait status.
+    bool wait_exit(int& status_out, std::chrono::milliseconds timeout) {
+        if (pid <= 0) return false;
+        auto end = std::chrono::steady_clock::now() + timeout;
+        while (std::chrono::steady_clock::now() < end) {
+            int st = 0;
+            pid_t r = ::waitpid(pid, &st, WNOHANG);
+            if (r == pid) { pid = -1; status_out = st; return true; }
+            if (r < 0) return false;
+            std::this_thread::sleep_for(50ms);
+        }
+        return false;
+    }
+
     std::string log() {
         std::string out;
         int fd = ::open(log_path.c_str(), O_RDONLY);
@@ -115,13 +140,13 @@ class Probe {
 public:
     explicit Probe(rclcpp::NodeOptions o = rclcpp::NodeOptions{})
         : node_(std::make_shared<rclcpp::Node>("h6_bridge_probe", o)) {
-        tx_ = node_->create_subscription<std_msgs::msg::UInt8MultiArray>(
+        tx_sub_ = node_->create_subscription<std_msgs::msg::UInt8MultiArray>(
             "/xbot_radio/tx_e3_payload", 10,
             [this](std_msgs::msg::UInt8MultiArray::SharedPtr m) {
                 std::lock_guard<std::mutex> lk(m_);
                 tx_.msgs.push_back(*m);
             });
-        kv_ = node_->create_subscription<e3_lib::msg::E3KVInput>(
+        kv_sub_ = node_->create_subscription<e3_lib::msg::E3KVInput>(
             "/xbot_radio/rx_e3kv", 10,
             [this](e3_lib::msg::E3KVInput::SharedPtr m) {
                 std::lock_guard<std::mutex> lk(m_);
@@ -160,7 +185,12 @@ public:
         req->kvs = kvs;
         if (!cli_->service_is_ready()) return nullptr;
         auto f = cli_->async_send_request(req);
-        if (f.wait_for(timeout) != std::future_status::ready) return nullptr;
+        // The response is only PROCESSED while the node spins (measured at H6 raw/13:
+        // f.wait_for() without spinning the client node = guaranteed timeout even though
+        // the live node answers correctly — the manual CLI join in raw/14e proves it).
+        if (rclcpp::spin_until_future_complete(node_, f, timeout) !=
+            rclcpp::FutureReturnCode::SUCCESS)
+            return nullptr;
         return f.get();
     }
 
@@ -168,6 +198,19 @@ public:
         std_msgs::msg::UInt8MultiArray m;
         m.data = bytes;
         pub_->publish(m);
+    }
+
+    // DIAG (rx flake hunt): self-echo of what the bridge actually receives.
+    void start_self_echo() {
+        echo_sub_ = node_->create_subscription<std_msgs::msg::UInt8MultiArray>(
+            "/xbot_radio/rx_e3_payload", 10,
+            [this](std_msgs::msg::UInt8MultiArray::SharedPtr m) {
+                std::lock_guard<std::mutex> lk(m_);
+                echo_.msgs.push_back(*m);
+            });
+    }
+    std::vector<std_msgs::msg::UInt8MultiArray> echo_msgs() {
+        std::lock_guard<std::mutex> lk(m_); return echo_.msgs;
     }
 
     size_t tx_count()  { std::lock_guard<std::mutex> lk(m_); return tx_.msgs.size(); }
@@ -184,6 +227,10 @@ private:
     struct KVBucket { std::vector<e3_lib::msg::E3KVInput> msgs; };
     Bucket tx_;
     KVBucket kv_;
+    Bucket echo_;
+    rclcpp::Subscription<std_msgs::msg::UInt8MultiArray>::SharedPtr echo_sub_;
+    rclcpp::Subscription<std_msgs::msg::UInt8MultiArray>::SharedPtr tx_sub_;
+    rclcpp::Subscription<e3_lib::msg::E3KVInput>::SharedPtr kv_sub_;
     rclcpp::Client<e3_lib::srv::ScheduleE3KV>::SharedPtr cli_;
     rclcpp::Publisher<std_msgs::msg::UInt8MultiArray>::SharedPtr pub_;
     std::mutex m_;
@@ -274,6 +321,7 @@ TEST(bridge_bringup_test, rx_forward_and_ack) {
     BridgeProc b;
     ASSERT_TRUE(b.start("rx", {}));
     Probe p;
+    p.start_self_echo();   // DIAG (rx hunt): what bytes does the bridge side actually see?
     // Warm first: the node prints its Started line; wait for discovery by waiting on the
     // service pair (same graph), then publish.
     ASSERT_TRUE(p.wait_service(30s));
@@ -284,9 +332,21 @@ TEST(bridge_bringup_test, rx_forward_and_ack) {
     inbound.payload = {0x11, 0x22};
     auto payload = e3::split_into_payloads({inbound});
     ASSERT_EQ(payload.size(), 1u);
+    auto self_expect = payload[0];
     p.publish_payload(payload[0]);
     ASSERT_TRUE(p.until([&]{ return !p.kv_msgs().empty(); }, 10s));
-    const auto& fwd = p.kv_msgs()[0];
+    std::string hexb;
+    for (const auto& e : p.echo_msgs())
+        for (auto by : e.data) { char buf[8]; std::snprintf(buf, sizeof buf, "%02X ", by); hexb += buf; }
+    std::string want;
+    for (auto by : self_expect) { char buf[8]; std::snprintf(buf, sizeof buf, "%02X ", by); want += buf; }
+    EXPECT_EQ(p.echo_msgs().size(), 1u);
+    EXPECT_EQ(hexb, want) << "bridge-side view of my publish (self-echo)";
+    // COPY, not `const auto&`: kv_msgs() returns a temporary vector — binding a reference
+    // to its element leaves it dangling at the end of the statement. That is the measured
+    // root cause of the raw/18-19 "garbage fields + empty payload" failures (the bridge
+    // parsed correctly all along: its ACK leg fired and the self-echo bytes were exact).
+    const auto fwd = p.kv_msgs()[0];
     EXPECT_EQ(fwd.key, 0x0123);
     EXPECT_EQ(fwd.cmd_type, uint8_t(e3::SET));
     EXPECT_EQ(fwd.data_unit, uint8_t(e3::INT16));
@@ -321,25 +381,34 @@ TEST(bridge_bringup_test, retry_then_evict_at_max_retries) {
     b.stop();
 }
 
-// (6) The PRESERVED throw hazard (brief §0.9/Ⓥ2): an oversized KV through the service handler
-// makes split_into_payloads throw; the single-threaded executor catches and prints, and the
-// node SURVIVES — a later call still answers. The throw is recorded, not hot-fixed (task-80).
-TEST(bridge_bringup_test, oversized_kv_throws_node_survives) {
+// (6) The PRESERVED throw hazard, pinned at its MEASURED shape (lead ruling 2026-12-09,
+// option (a), superseding the brief's unverified "survives" sentence — §0.9/§4 leg 6):
+// an oversized KV through the service handler makes split_into_payloads throw; Jazzy rclcpp
+// does NOT catch user service-handler throws (audited: the only catch in service.hpp wraps
+// the on-new-request middleware hook, any_service_callback.hpp has none), so it propagates
+// through rclcpp::spin → std::terminate → SIGABRT: the node process DIES and the service
+// stops answering. This is faithful to ROS 1 (roscpp does not catch them either) — Ⓥ2
+// stands: no guard added; the hazard and its audit signature go to task-80. Pre-ruling
+// reds kept as evidence: raw/15/17; child signature: build/e3_lib/bridge_logs/.
+TEST(bridge_bringup_test, oversized_kv_handler_throw_aborts_node) {
     BridgeProc b;
     ASSERT_TRUE(b.start("oversize", {}));
     Probe p;
     ASSERT_TRUE(p.wait_service(30s));
-    // No response expected within a short window (the handler threw before answering); the
-    // assertion is what happens AFTER.
-    p.call({mk(0x0200, e3::SET, e3::BYTE, std::vector<uint8_t>(0x400, 0x00))}, 2s);
-    auto res = p.call({}, 10s);                  // empty request → named refusal still works
-    ASSERT_NE(res, nullptr) << "node died or stopped answering after the throw";
-    EXPECT_FALSE(res->success);
-    EXPECT_EQ(res->message, "empty request");
+    p.call({mk(0x0200, e3::SET, e3::BYTE, std::vector<uint8_t>(0x400, 0x00))}, 3s);
+    // The measured consequence: the process aborts.
+    int status = 0;
+    ASSERT_TRUE(b.wait_exit(status, 10s)) << "child did not die — expectation moved again; re-measure";
+    EXPECT_TRUE(WIFSIGNALED(status)) << "raw status " << status;
+    if (WIFSIGNALED(status))
+        EXPECT_EQ(WTERMSIG(status), SIGABRT) << "terminate must reach abort()";
     const std::string log = b.log();
-    EXPECT_NE(log.find("Single KV wire size exceeds 0x3FF"), std::string::npos)
-        << "the executor must print the caught throw: " << log;
-    b.stop();
+    EXPECT_NE(log.find("terminate called after throwing an instance of 'std::invalid_argument'"),
+              std::string::npos) << log;
+    EXPECT_NE(log.find("Single KV wire size exceeds 0x3FF"), std::string::npos) << log;
+    // Bounded, not forever: the service never answers again.
+    auto res = p.call({}, 3s);
+    EXPECT_EQ(res, nullptr) << "dead node answering is impossible; if it answers the hazard moved";
 }
 
 // Own-main pattern (comms_gates_pty_test, H5): pin the suite's own ROS_DOMAIN_ID at process

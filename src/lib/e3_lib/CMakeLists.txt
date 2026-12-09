@@ -98,7 +98,8 @@ if(BUILD_TESTING)
     target_link_libraries(bridge_bringup_test ${PROJECT_NAME}__rosidl_typesupport_cpp)
     add_dependencies(bridge_bringup_test ${PROJECT_NAME}__rosidl_typesupport_cpp radio_bridge_node)
     target_compile_definitions(bridge_bringup_test PRIVATE
-        BRIDGE_BINARY="$<TARGET_FILE:radio_bridge_node>")
+        BRIDGE_BINARY="$<TARGET_FILE:radio_bridge_node>"
+        TEST_LOG_DIR="$<TARGET_FILE_DIR:radio_bridge_node>/bridge_logs")
   endif()
 endif()
 

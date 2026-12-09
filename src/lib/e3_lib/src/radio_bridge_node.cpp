@@ -346,10 +346,17 @@ int main(int argc, char** argv) {
 
     // Node clock timers (ROS 1 ros::Timer followed the time source; use_sim_time applies the
     // same way — no wall timers).
+    // Jazzy create_timer takes a std::chrono::duration (measured: an rclcpp::Duration argument
+    // fails template deduction at node.hpp:255 — compile error, raw/12). duration<double> then
+    // cast preserves the ROS 1 ros::Duration(double) period semantics.
     auto batch_timer = gnode->create_timer(
-        rclcpp::Duration::from_seconds(g_batch_interval), on_batch_timer);
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::duration<double>(g_batch_interval)),
+        on_batch_timer);
     auto retry_timer = gnode->create_timer(
-        rclcpp::Duration::from_seconds(g_retry_interval), on_retry_timer);
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::duration<double>(g_retry_interval)),
+        on_retry_timer);
 
     (void)schedule_srv; (void)rx_e3_payload_sub;   // handles live for the process, like ROS 1
 
