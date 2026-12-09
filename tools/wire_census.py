@@ -166,6 +166,11 @@ PROFILES = {
                 # absolute, so no remap attribution is needed; shared names attribute to "*".
                 "node_of": {"serial_tap.cpp": "*"},
             },
+            # H6 (task-79, 2026-12-09): the split graph gained its third node — the bridge.
+            "e3_lib": {
+                "dir": "src/lib/e3_lib",
+                "node_of": {"radio_bridge_node.cpp": "radio_bridge"},
+            },
         },
         # condition of existence, from the design (hwcomm-proxy-design §2) and measured at H4
         # (gate2 OFF: 0 hwcomm topics; gate3 ON: endpoint present). The names come from the scan;
@@ -204,14 +209,15 @@ PROFILES = {
                     "rclcpp built-in topic: every context publishes parameter events; no tree literal",
                 "/rosout":
                     "rclcpp built-in topic: every node creates a rosout publisher at construction; no tree literal",
-                "regex:^/(xbot_driver_gps|xbot_radio)/(describe_parameters|get_parameter_types|get_parameters|list_parameters|set_parameters|set_parameters_atomically|get_type_descriptions?)$":
-                    "per-node parameter/type-description services created by rclcpp for every node (the two graph nodes; Jazzy spells the last one get_type_description, type_description_interfaces); no product literal declares them — H5 must widen the alternation as the graph gains nodes or list them per node",
+                "regex:^/(xbot_driver_gps|xbot_radio|radio_bridge)/(describe_parameters|get_parameter_types|get_parameters|list_parameters|set_parameters|set_parameters_atomically|get_type_descriptions?)$":
+                    "per-node parameter/type-description services created by rclcpp for every node (the three graph nodes since H6 added radio_bridge — the widening this entry's own text prescribed at T65; Jazzy spells the last one get_type_description, type_description_interfaces); no product literal declares them — widen the alternation as the graph gains nodes or list them per node",
             },
             "declared-not-live": {
-                # Empty on this profile: every declared endpoint of the two launched nodes and the
-                # tap exists on a graph that started them. H5's graph will need entries (the H2
-                # review's `duty_cycle` case: declared by a ported package whose node is not yet
-                # launched); an entry going stale is how that node's launch landing gets noticed.
+                # Empty on this profile: every declared endpoint of the three launched nodes and
+                # the tap exists on a graph that started them. H5's graph went to its own profile
+                # (mower-comms); an entry going stale is how a node's launch landing gets
+                # noticed — at H6 the bridge's names went live with the re-added action, which
+                # is why no entry here was needed or added.
             },
         },
     },
