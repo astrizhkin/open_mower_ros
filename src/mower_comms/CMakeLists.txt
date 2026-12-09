@@ -1,251 +1,139 @@
-cmake_minimum_required(VERSION 3.0.2)
+cmake_minimum_required(VERSION 3.16)
 project(mower_comms)
 
-## Compile as C++11, supported in ROS Kinetic and newer
-# add_compile_options(-std=c++11)
+# The tree's C++ standard convention (xbot_driver_gps/CMakeLists.txt, hwcomm_proxy,
+# vesc_driver all carry these two lines; the catkin original's commented C++11 note
+# is history). C++17, not C++20: the tree stays on the Jazzy default floor.
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-## Find catkin macros and libraries
-## if COMPONENTS list like find_package(catkin REQUIRED COMPONENTS xyz)
-## is used, also find other catkin packages
-find_package(catkin REQUIRED COMPONENTS
-  dynamic_reconfigure
-  mower_msgs
-        sensor_msgs
-        roscpp
-        serial
-        xesc_driver
-        xesc_msgs
-        xesc_interface
-        hoverboard_driver
-        odrive_can
-        odrive_ros_control
-        xbot_msgs
-        contact_sensor_layer
-        nav_msgs
-        geometry_msgs
-        std_msgs
-        tf2_ros
-)
+find_package(ament_cmake REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(serial REQUIRED)
+find_package(hwcomm_proxy REQUIRED)
+find_package(hwcomm_msgs REQUIRED)
+find_package(mower_msgs REQUIRED)
+find_package(mower_logic REQUIRED)
+find_package(xbot_msgs REQUIRED)
+find_package(sensor_msgs REQUIRED)
+find_package(nav_msgs REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(std_msgs REQUIRED)
+find_package(tf2 REQUIRED)
+find_package(tf2_ros REQUIRED)
+find_package(tf2_geometry_msgs REQUIRED)
+find_package(contact_sensor_layer REQUIRED)
+find_package(xesc_msgs REQUIRED)
+find_package(xesc_driver REQUIRED)
+find_package(xesc_interface REQUIRED)
+find_package(odrive_can REQUIRED)
+find_package(odrive_ros_control REQUIRED)
+find_package(hoverboard_driver REQUIRED)
 
-find_package(
-        Boost
-)
+# boost/crc.hpp at sendLLMessage(:154)/the LL read loop — same find as the catkin original
+# (`find_package(Boost)`, bare); the vendored serial library already puts Boost headers on
+# the include path, the explicit find keeps that honest.
+find_package(Boost REQUIRED)
 
-## System dependencies are found with CMake's conventions
-# find_package(Boost REQUIRED COMPONENTS system)
+# mower_logic's exported include/ (the enabling export at mower_logic/CMakeLists.txt) is what
+# puts mower_logic/MowerLogicConfig.h — the single-source 61-name cfg table — on this target's
+# include path; the dependency below is what carries it.
 
-
-## Uncomment this if the package has a setup.py. This macro ensures
-## modules and global scripts declared therein get installed
-## See http://ros.org/doc/api/catkin/html/user_guide/setup_dot_py.html
-# catkin_python_setup()
-
-################################################
-## Declare ROS messages, services and actions ##
-################################################
-
-## To declare and build messages, services or actions from within this
-## package, follow these steps:
-## * Let MSG_DEP_SET be the set of packages whose message types you use in
-##   your messages/services/actions (e.g. std_msgs, actionlib_msgs, ...).
-## * In the file package.xml:
-##   * add a build_depend tag for "message_generation"
-##   * add a build_depend and a exec_depend tag for each package in MSG_DEP_SET
-##   * If MSG_DEP_SET isn't empty the following dependency has been pulled in
-##     but can be declared for certainty nonetheless:
-##     * add a exec_depend tag for "message_runtime"
-## * In this file (CMakeLists.txt):
-##   * add "message_generation" and every package in MSG_DEP_SET to
-##     find_package(catkin REQUIRED COMPONENTS ...)
-##   * add "message_runtime" and every package in MSG_DEP_SET to
-##     catkin_package(CATKIN_DEPENDS ...)
-##   * uncomment the add_*_files sections below as needed
-##     and list every .msg/.srv/.action file to be processed
-##   * uncomment the generate_messages entry below
-##   * add every package in MSG_DEP_SET to generate_messages(DEPENDENCIES ...)
-
-## Generate messages in the 'msg' folder
-# add_message_files(
-#   FILES
-#   Message1.msg
-#   Message2.msg
-# )
-
-## Generate services in the 'srv' folder
-# add_service_files(
-#   FILES
-#   Service1.srv
-#   Service2.srv
-# )
-
-## Generate actions in the 'action' folder
-# add_action_files(
-#   FILES
-#   Action1.action
-#   Action2.action
-# )
-
-## Generate added messages and services with any dependencies listed here
-# generate_messages(
-#   DEPENDENCIES
-#   mower_msgs
-# )
-
-################################################
-## Declare ROS dynamic reconfigure parameters ##
-################################################
-
-## To declare and build dynamic reconfigure parameters within this
-## package, follow these steps:
-## * In the file package.xml:
-##   * add a build_depend and a exec_depend tag for "dynamic_reconfigure"
-## * In this file (CMakeLists.txt):
-##   * add "dynamic_reconfigure" to
-##     find_package(catkin REQUIRED COMPONENTS ...)
-##   * uncomment the "generate_dynamic_reconfigure_options" section below
-##     and list every .cfg file to be processed
-
-## Generate dynamic reconfigure parameters in the 'cfg' folder
-# generate_dynamic_reconfigure_options(
-#   cfg/DynReconf1.cfg
-#   cfg/DynReconf2.cfg
-# )
-
-###################################
-## catkin specific configuration ##
-###################################
-## The catkin_package macro generates cmake config files for your package
-## Declare things to be passed to dependent projects
-## INCLUDE_DIRS: uncomment this if your package contains header files
-## LIBRARIES: libraries you create in this project that dependent projects also need
-## CATKIN_DEPENDS: catkin_packages dependent projects also need
-## DEPENDS: system dependencies of this project that dependent projects also need
-catkin_package(
-#  INCLUDE_DIRS include
-#  LIBRARIES mower_comms
-#  CATKIN_DEPENDS mower_msgs roscpp serial
-#  DEPENDS system_lib
-)
-
-###########
-## Build ##
-###########
-
-## Specify additional locations of header files
-## Your package locations should be listed before other locations
-include_directories(
-# include
-  ${catkin_INCLUDE_DIRS}
-)
-
-## Declare a C++ library
-# add_library(${PROJECT_NAME}
-#   src/${PROJECT_NAME}/mower_comms.cpp
-# )
-
-## Add cmake target dependencies of the library
-## as an example, code may need to be generated before libraries
-## either from message generation or dynamic reconfigure
-# add_dependencies(${PROJECT_NAME} ${${PROJECT_NAME}_EXPORTED_TARGETS} ${catkin_EXPORTED_TARGETS})
-
-## Declare a C++ executable
-## With catkin_make all packages are built within a single CMake context
-## The recommended prefix ensures that target names across packages don't collide
-# add_executable(${PROJECT_NAME}_node src/mower_comms_node.cpp)
-
-## Rename C++ executable without prefix
-## The above recommended prefix causes long target names, the following renames the
-## target back to the shorter version for ease of user use
-## e.g. "rosrun someones_pkg node" instead of "rosrun someones_pkg someones_pkg_node"
-# set_target_properties(${PROJECT_NAME}_node PROPERTIES OUTPUT_NAME node PREFIX "")
-
-## Add cmake target dependencies of the executable
-## same as for the library above
-# add_dependencies(${PROJECT_NAME}_node ${${PROJECT_NAME}_EXPORTED_TARGETS} ${catkin_EXPORTED_TARGETS})
-
-## Specify libraries to link a library or executable target against
-# target_link_libraries(${PROJECT_NAME}_node
-#   ${catkin_LIBRARIES}
-# )
-
+# ── Four add_executable sites from the catkin original (:171, :179, :185, :191): three build,
+#    one is withheld AT THE TARGET with its reason (§0.2). uss_slowdown is not ported by H5 and
+#    not built; its source stays untouched on disk (a ported uss_slowdown would double-drive
+#    /uss_vel against uss_slowdown_costmap — the two are mutually exclusive by priority design,
+#    and the pair's port order is a ladder decision, not an H5 one). The uss_slowdown.cpp file
+#    is left in src/ exactly as the ROS 1 original wrote it.
 add_executable(mower_comms
         src/mower_comms.cpp
         src/COBS.h
         src/ll_datatypes.h
         )
-add_dependencies(mower_comms ${catkin_EXPORTED_TARGETS} ${${PROJECT_NAME}_EXPORTED_TARGETS})
-target_link_libraries(mower_comms ${catkin_LIBRARIES})
+# odrive_enums.h (the AXIS_*/MOTOR_* fault enums ODriveDrive.hpp's mapToXescStatus reads) lives
+# in `src/lib/ros_odrive/odrive_base/include/`, which H3 left NON-PACKAGED by decision
+# (odrive_node/CMakeLists.txt:13: "stays NON-PACKAGED by decision (brief §1: no manifest…)" —
+# its transport sources are re-compiled into each ros_odrive target PRIVATEly). The header is
+# enum-only, nothing to link; the include-path hop mirrors how the ros_odrive packages reach it.
+# Not in h5-brief §1 row 2's dep set — recorded as a brief correction in acceptance/H5/run.md.
+target_include_directories(mower_comms PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../lib/ros_odrive/odrive_base/include"
+)
+
+ament_target_dependencies(mower_comms
+        rclcpp
+        serial
+        hwcomm_proxy
+        hwcomm_msgs
+        mower_msgs
+        mower_logic
+        xbot_msgs
+        sensor_msgs
+        nav_msgs
+        geometry_msgs
+        std_msgs
+        contact_sensor_layer
+        xesc_msgs
+        xesc_driver
+        xesc_interface
+        odrive_can
+        odrive_ros_control
+        hoverboard_driver
+)
 
 add_executable(antislip
         src/antislip.cpp
         )
-add_dependencies(antislip ${catkin_EXPORTED_TARGETS} ${${PROJECT_NAME}_EXPORTED_TARGETS})
-target_link_libraries(antislip ${catkin_LIBRARIES})
+ament_target_dependencies(antislip
+        rclcpp
+        tf2
+        sensor_msgs
+        nav_msgs
+        geometry_msgs
+        std_msgs
+)
 
-add_executable(uss_slowdown
-        src/uss_slowdown.cpp
-        )
-add_dependencies(uss_slowdown ${catkin_EXPORTED_TARGETS} ${${PROJECT_NAME}_EXPORTED_TARGETS})
-target_link_libraries(uss_slowdown ${catkin_LIBRARIES})
+# WITHHELD (h5-brief §0.2): the old site
+#   add_executable(uss_slowdown src/uss_slowdown.cpp)
+# is deliberately NOT re-created. Reason carried at the target's old position: uss_slowdown is
+# not ported by H5 — it still reads dynamic_reconfigure and the costmap client of ROS 1, and its
+# replacement on this branch is the costmap-TTC node below (launch already names
+# _uss_slowdown_costmap; the brief's build set is mower_comms, antislip, uss_slowdown_costmap).
+# src/uss_slowdown.cpp remains on disk unedited for the record; it belongs to the audit of
+# whether the two slowdown modes merge or both get ported (ladder §5.H5 deferral row).
 
 add_executable(uss_slowdown_costmap
         src/uss_slowdown_costmap.cpp
         )
-add_dependencies(uss_slowdown_costmap ${catkin_EXPORTED_TARGETS} ${${PROJECT_NAME}_EXPORTED_TARGETS})
-target_link_libraries(uss_slowdown_costmap ${catkin_LIBRARIES})
+ament_target_dependencies(uss_slowdown_costmap
+        rclcpp
+        nav_msgs
+        geometry_msgs
+        std_msgs
+        mower_msgs
+        mower_logic
+        tf2
+        tf2_ros
+        tf2_geometry_msgs
+        sensor_msgs
+)
+# tf2::getYaw pulls tf2::fromMsg — an out-of-line symbol in libtf2; the modern import target
+# makes the link explicit (ament_target_dependencies(tf2) alone did not pull it, measured at
+# acceptance/H5/raw/17: undefined reference tf2::fromMsg(geometry_msgs::msg::Quaternion…)).
+target_link_libraries(uss_slowdown_costmap tf2::tf2)
 
+install(TARGETS mower_comms antislip uss_slowdown_costmap
+        DESTINATION lib/${PROJECT_NAME}
+)
 
-#############
-## Install ##
-#############
+# launch/, params/, srv-shape consumers install: the package carries no launch or params of its
+# own (the launch tree under src/open_mower owns those); test/data fixtures are installed for
+# the runtime test legs (§4).
+install(DIRECTORY test/data/
+        DESTINATION share/${PROJECT_NAME}/test/data
+)
 
-# all install targets should use catkin DESTINATION variables
-# See http://ros.org/doc/api/catkin/html/adv_user_guide/variables.html
-
-## Mark executable scripts (Python etc.) for installation
-## in contrast to setup.py, you can choose the destination
-# catkin_install_python(PROGRAMS
-#   scripts/my_python_script
-#   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
-# )
-
-## Mark executables for installation
-## See http://docs.ros.org/melodic/api/catkin/html/howto/format1/building_executables.html
-# install(TARGETS ${PROJECT_NAME}_node
-#   RUNTIME DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
-# )
-
-## Mark libraries for installation
-## See http://docs.ros.org/melodic/api/catkin/html/howto/format1/building_libraries.html
-# install(TARGETS ${PROJECT_NAME}
-#   ARCHIVE DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
-#   LIBRARY DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
-#   RUNTIME DESTINATION ${CATKIN_GLOBAL_BIN_DESTINATION}
-# )
-
-## Mark cpp header files for installation
-# install(DIRECTORY include/${PROJECT_NAME}/
-#   DESTINATION ${CATKIN_PACKAGE_INCLUDE_DESTINATION}
-#   FILES_MATCHING PATTERN "*.h"
-#   PATTERN ".svn" EXCLUDE
-# )
-
-## Mark other files for installation (e.g. launch and bag files, etc.)
-# install(FILES
-#   # myfile1
-#   # myfile2
-#   DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}
-# )
-
-#############
-## Testing ##
-#############
-
-## Add gtest based cpp test target and link libraries
-# catkin_add_gtest(${PROJECT_NAME}-test test/test_mower_comms.cpp)
-# if(TARGET ${PROJECT_NAME}-test)
-#   target_link_libraries(${PROJECT_NAME}-test ${PROJECT_NAME})
-# endif()
-
-## Add folders to be run by python nosetests
-# catkin_add_nosetests(test)
+# Tests (h5-brief §4): L-C unit suites + the L-B pty gate suite. The unit suites link the
+# package's own COBS/ll_datatypes headers and the hwcomm_proxy library directly — the monolithic
+# main is never linked into a unit test (§4 rule).
+ament_package()

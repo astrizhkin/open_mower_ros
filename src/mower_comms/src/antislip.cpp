@@ -1,9 +1,19 @@
-#include "ros/ros.h"
+// ROS 2 (rclcpp) translation (H5, h5-brief §3.2). Behaviour is a byte-for-byte read of the
+// ROS 1 original's logic; only the transport and parameter plumbing move. The default node
+// name "slip_detector" is kept (ROS 1 ros::init name; the launch tree's name="antislip"
+// overrides it on the wire via __name, exactly like the roslaunch name= attribute did —
+// EXPECTED_NODES :16 pins the override).
+// §2.6: imu_in/twist_in are node-relative names remapped in launch (_comms.launch.py:57);
+// the six tuning parameters are declared with the original defaults (H4 declaration rule —
+// they are parameters this node reads).
+#include <rclcpp/rclcpp.hpp>
 #include <tf2/LinearMath/Vector3.h>
-#include <sensor_msgs/Imu.h>
-#include <geometry_msgs/TwistStamped.h>
-#include "nav_msgs/Odometry.h"
+#include <sensor_msgs/msg/imu.hpp>
+#include <geometry_msgs/msg/twist_stamped.hpp>
+#include <nav_msgs/msg/odometry.hpp>
 #include <list>
+
+rclcpp::Node::SharedPtr gnode;  // the ROS 1 global `n` equivalent
 
 struct StampedValue {
   double value;
@@ -19,10 +29,10 @@ double sum_imu_rotation;
 double sum_wheel_rotation;
 //double sum_wheel_motion;
 
-ros::Publisher cmd_vel_pub;
+rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_pub;
 
 bool angularSlip;
-ros::Time angularSlipStarted;
+rclcpp::Time angularSlipStarted;
 
 //configuration
 double antislipVel;
@@ -50,7 +60,7 @@ void addValue(std::list<StampedValue>& list, double &sum, double value, double t
 
     double dt = time - last_value.time;
     double change_dt = value * dt;
-    //ROS_INFO_STREAM("[antislip] add "<<name<<" val "<<value<<" dt "<<dt<<" res"<<change_dt);
+    //RCLCPP_INFO_STREAM(gnode->get_logger(), "[antislip] add "<<name<<" val "<<value<<" dt "<<dt<<" res"<<change_dt);
     StampedValue new_value = {.value = change_dt, .time = time};
     list.push_back(new_value);
     sum += change_dt;
@@ -71,10 +81,10 @@ double sum(std::list<StampedValue>& list) {
   return sum;
 }
 
-void onImu(const sensor_msgs::Imu::ConstPtr &msg) {
+void onImu(sensor_msgs::msg::Imu::SharedPtr msg) {
   //tf2::Vector3 imu_accel(msg->linear_acceleration.x,msg->linear_acceleration.y,msg->linear_acceleration.z);
   //tf2::Vector3 imu_gyro(msg->angular_velocity.x, msg->angular_velocity.y, msg->angular_velocity.z);
-  double new_message_time = msg->header.stamp.toSec();
+  double new_message_time = rclcpp::Time(msg->header.stamp).seconds();
   addValue(imu_angular_value_series, sum_imu_rotation, msg->angular_velocity.z, new_message_time);
 
   //double sum_imu_rotation = sum(imu_angular_value_series);
@@ -83,7 +93,7 @@ void onImu(const sensor_msgs::Imu::ConstPtr &msg) {
   //double sum_pose_motion = sum(pose_linear_value_series);
   //double sum_wheel_motion = sum(wheel_linear_value_series);
 
-  //ROS_WARN_STREAM_THROTTLE(1,"[antislip] ROT imu="<<sum_imu_rotation<<" wheel="<<sum_wheel_rotation<<
+  //RCLCPP_WARN_STREAM_THROTTLE(gnode->get_logger(), *gnode->get_clock(), 1000,"[antislip] ROT imu="<<sum_imu_rotation<<" wheel="<<sum_wheel_rotation<<
   //                " LIN pose="<<sum_pose_motion<<" wheel="<<sum_wheel_motion<<
   //                " sizes("<<imu_angular_value_series.size()<<","<<wheel_angular_value_series.size()<<","<<pose_linear_value_series.size()<<","<<wheel_linear_value_series.size()<<")");
   
@@ -96,20 +106,20 @@ void onImu(const sensor_msgs::Imu::ConstPtr &msg) {
   //                    && abs(sum_wheel_rotation-sum_imu_rotation)>absoluteAngularDifference;
 
   //if(slipDetected){
-  //  ROS_INFO_STREAM_THROTTLE(0.5,"[antislip] Detected! Slip ratio " << slipRatio << " Integral IMU=" <<sum_imu_rotation<<" Wheel="<<sum_wheel_rotation);
+  //  RCLCPP_INFO_STREAM_THROTTLE(gnode->get_logger(), *gnode->get_clock(), 500,"[antislip] Detected! Slip ratio " << slipRatio << " Integral IMU=" <<sum_imu_rotation<<" Wheel="<<sum_wheel_rotation);
   //} else if (slipRatio > slipRatoThreshold) {
-  //  ROS_INFO_STREAM_THROTTLE(0.5,"[antislip] Slip ratio " << slipRatio << " Integral IMU="<<sum_imu_rotation<<" Wheel="<<sum_wheel_rotation);
+  //  RCLCPP_INFO_STREAM_THROTTLE(gnode->get_logger(), *gnode->get_clock(), 500,"[antislip] Slip ratio " << slipRatio << " Integral IMU="<<sum_imu_rotation<<" Wheel="<<sum_wheel_rotation);
   //}
   bool slipDetected = slipRatio > slipRatoThreshold;
 
   if(slipDetected) {
     if(!angularSlip) {
       if(abs(sum_wheel_rotation-sum_imu_rotation)>absoluteAngularDifference*10) {
-        ROS_ERROR_STREAM_THROTTLE(0.5,"[antislip] Angular slip unplausible difference. Integral rotations IMU="<<sum_imu_rotation<<" Wheel="<<sum_wheel_rotation);
+        RCLCPP_ERROR_STREAM_THROTTLE(gnode->get_logger(), *gnode->get_clock(), 500,"[antislip] Angular slip unplausible difference. Integral rotations IMU="<<sum_imu_rotation<<" Wheel="<<sum_wheel_rotation);
       }else{
-        ROS_WARN_STREAM("[antislip] Angular slip started. Integral rotations IMU="<<sum_imu_rotation<<" Wheel="<<sum_wheel_rotation<<" Slip ratio=" << slipRatio);
+        RCLCPP_WARN_STREAM(gnode->get_logger(), "[antislip] Angular slip started. Integral rotations IMU="<<sum_imu_rotation<<" Wheel="<<sum_wheel_rotation<<" Slip ratio=" << slipRatio);
         angularSlip = true;
-        angularSlipStarted = msg->header.stamp;
+        angularSlipStarted = rclcpp::Time(msg->header.stamp);
       }
       //refresh accumulators
       sum_imu_rotation = sum(imu_angular_value_series);
@@ -117,65 +127,66 @@ void onImu(const sensor_msgs::Imu::ConstPtr &msg) {
     }
   }else{
     if(angularSlip) {
-      ROS_WARN_STREAM("[antislip] Angular slip ended in "<<(msg->header.stamp - angularSlipStarted).toSec()<<"s");
+      RCLCPP_WARN_STREAM(gnode->get_logger(), "[antislip] Angular slip ended in "<<(rclcpp::Time(msg->header.stamp) - angularSlipStarted).seconds()<<"s");
     }
     angularSlip = false;
   }
 
-  if (angularSlip && (msg->header.stamp - angularSlipStarted).toSec() > angularAntislipTimeout) {
-    ROS_WARN_STREAM_THROTTLE(0.5,"[antislip] Angular antislip activated. Integral rotations IMU="<<sum_imu_rotation<<" Wheel="<<sum_wheel_rotation);
-    geometry_msgs::Twist cmd;
+  if (angularSlip && (rclcpp::Time(msg->header.stamp) - angularSlipStarted).seconds() > angularAntislipTimeout) {
+    RCLCPP_WARN_STREAM_THROTTLE(gnode->get_logger(), *gnode->get_clock(), 500,"[antislip] Angular antislip activated. Integral rotations IMU="<<sum_imu_rotation<<" Wheel="<<sum_wheel_rotation);
+    geometry_msgs::msg::Twist cmd;
     cmd.linear.x = antislipVel;
     cmd.angular.z = 0.0;
-    cmd_vel_pub.publish(cmd);
+    cmd_vel_pub->publish(cmd);
   }
 
 }
 
-// void onOdomIn(const nav_msgs::Odometry::ConstPtr &msg) {
-//   double new_message_time = msg->header.stamp.toSec();
+// void onOdomIn(nav_msgs::msg::Odometry::SharedPtr msg) {
+//   double new_message_time = rclcpp::Time(msg->header.stamp).seconds();
 //   addValue(pose_linear_value_series,sum_pose_motion, msg->twist.twist.linear.x,new_message_time);
 // }
 
 
-void onTwistIn(const geometry_msgs::TwistStamped::ConstPtr &msg) {
-  double new_message_time = msg->header.stamp.toSec();
+void onTwistIn(geometry_msgs::msg::TwistStamped::SharedPtr msg) {
+  double new_message_time = rclcpp::Time(msg->header.stamp).seconds();
   addValue(wheel_angular_value_series, sum_wheel_rotation, msg->twist.angular.z, new_message_time);
-  //addValue(wheel_linear_value_series, sum_wheel_motion, msg->twist.linear.x, new_message_time);
+  //addValue(wheel_linear_value_series, sum_wheel_motion, msg->twist.twist.linear.x,new_message_time);
 }
 
 int main(int argc, char **argv) {
-  ros::init(argc, argv, "slip_detector");
+  rclcpp::init(argc, argv);
+  gnode = std::make_shared<rclcpp::Node>("slip_detector");
 
-  ros::NodeHandle n;
-  ros::NodeHandle paramNh("~");
+  cmd_vel_pub = gnode->create_publisher<geometry_msgs::msg::Twist>("/antislip_vel", 1);
 
-  cmd_vel_pub = n.advertise<geometry_msgs::Twist>("/antislip_vel", 1);
-
-  ros::Subscriber imu_sub = paramNh.subscribe("imu_in", 10, onImu);
-  ros::Subscriber twist_sub = paramNh.subscribe("twist_in", 10, onTwistIn);
-  //ros::Subscriber odom_sub = paramNh.subscribe("odom3d_in", 10, onOdomIn);
-  if (paramNh.param("integration_time", integrationTime, 2.0)) {
-    ROS_INFO_STREAM("[antislip] Configured integration time: " << integrationTime);
-  }
+  rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_sub =
+      gnode->create_subscription<sensor_msgs::msg::Imu>("imu_in", 10, onImu);
+  rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr twist_sub =
+      gnode->create_subscription<geometry_msgs::msg::TwistStamped>("twist_in", 10, onTwistIn);
+  //rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub =
+  //    gnode->create_subscription<nav_msgs::msg::Odometry>("odom3d_in", 10, onOdomIn);
+  gnode->declare_parameter("integration_time", 2.0);
+  integrationTime = gnode->get_parameter("integration_time").as_double();
+  RCLCPP_INFO_STREAM(gnode->get_logger(), "[antislip] Configured integration time: " << integrationTime);
   //if (paramNh.param("relative_angular_difference", relativeAngularDifference, 10.0)) {
-  //  ROS_INFO_STREAM("[antislip] Configured relative angular difference: " << relativeAngularDifference);
+  //  RCLCPP_INFO_STREAM(gnode->get_logger(), "[antislip] Configured relative angular difference: " << relativeAngularDifference);
   //}
-  if (paramNh.param("absolute_angular_difference", absoluteAngularDifference, 0.45)) {
-    ROS_INFO_STREAM("[antislip] Configured absolute angular difference: " << absoluteAngularDifference);
-  }
-  if (paramNh.param("slip_ratio_threshold", slipRatoThreshold, 0.95)) {
-    ROS_INFO_STREAM("[antislip] Configured slip ratio threshold: " << slipRatoThreshold);
-  }
-  if (paramNh.param("wheel_noise_angular_threshold", wheelNoiseAngularThreshold, 0.1)) {
-    ROS_INFO_STREAM("[antislip] Configured wheel noise angular threshold: " << wheelNoiseAngularThreshold);
-  }
-  if (paramNh.param("antislip_vel", antislipVel, 0.3)) {
-    ROS_INFO_STREAM("[antislip] Configured antislip_vel: " << antislipVel);
-  }
-  if (paramNh.param("angular_antislip_timeout", angularAntislipTimeout, 1.0)) {
-    ROS_INFO_STREAM("[antislip] Configured angular antislip temeout: " << angularAntislipTimeout);
-  }
+  gnode->declare_parameter("absolute_angular_difference", 0.45);
+  absoluteAngularDifference = gnode->get_parameter("absolute_angular_difference").as_double();
+  RCLCPP_INFO_STREAM(gnode->get_logger(), "[antislip] Configured absolute angular difference: " << absoluteAngularDifference);
+  gnode->declare_parameter("slip_ratio_threshold", 0.95);
+  slipRatoThreshold = gnode->get_parameter("slip_ratio_threshold").as_double();
+  RCLCPP_INFO_STREAM(gnode->get_logger(), "[antislip] Configured slip ratio threshold: " << slipRatoThreshold);
+  gnode->declare_parameter("wheel_noise_angular_threshold", 0.1);
+  wheelNoiseAngularThreshold = gnode->get_parameter("wheel_noise_angular_threshold").as_double();
+  RCLCPP_INFO_STREAM(gnode->get_logger(), "[antislip] Configured wheel noise angular threshold: " << wheelNoiseAngularThreshold);
+  gnode->declare_parameter("antislip_vel", 0.3);
+  antislipVel = gnode->get_parameter("antislip_vel").as_double();
+  RCLCPP_INFO_STREAM(gnode->get_logger(), "[antislip] Configured antislip_vel: " << antislipVel);
+  gnode->declare_parameter("angular_antislip_timeout", 1.0);
+  angularAntislipTimeout = gnode->get_parameter("angular_antislip_timeout").as_double();
+  RCLCPP_INFO_STREAM(gnode->get_logger(), "[antislip] Configured angular antislip temeout: " << angularAntislipTimeout);
 
   //here we may need
   //1. cmd veleocity
@@ -194,7 +205,14 @@ int main(int argc, char **argv) {
   //    n.subscribe("/front/velocity_controller/odom", 0, onFrontOdomReceived, ros::TransportHints().tcpNoDelay(true));
   //#endif
 
-  ros::spin();
+  rclcpp::spin(gnode);  // the ros::spin() equivalent: main thread services the two subs
+
+  // H4 rc-134 discipline: release endpoints, then the node, then shutdown.
+  twist_sub.reset();
+  imu_sub.reset();
+  cmd_vel_pub.reset();
+  gnode.reset();
+  rclcpp::shutdown();
 
   return 0;
 }

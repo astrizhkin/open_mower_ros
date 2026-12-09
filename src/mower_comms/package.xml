@@ -1,5 +1,6 @@
 <?xml version="1.0"?>
-<package format="2">
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
   <name>mower_comms</name>
   <version>0.0.0</version>
   <description>The mower_comms package</description>
@@ -8,46 +9,56 @@
 
   <url type="website">https://github.com/ClemensElflein/OpenMower</url>
 
-  <buildtool_depend>catkin</buildtool_depend>
-  <build_depend>xbot_msgs</build_depend>
-  <build_depend>mower_msgs</build_depend>
-  <build_depend>hoverboard_driver</build_depend>
-  <build_depend>sensor_msgs</build_depend>
-  <build_depend>roscpp</build_depend>
-  <build_depend>serial</build_depend>
-  <build_depend>xesc_driver</build_depend>
-  <build_depend>ublox_msgs</build_depend>
-  <build_depend>contact_sensor_layer</build_depend>
-  <build_depend>odrive_ros_control</build_depend>
-  <build_depend>nav_msgs</build_depend>
-  <build_depend>geometry_msgs</build_depend>
-  <build_depend>std_msgs</build_depend>
-  <build_depend>tf2_ros</build_depend>
-  <build_export_depend>xbot_msgs</build_export_depend>
-  <build_export_depend>mower_msgs</build_export_depend>
-  <build_export_depend>hoverboard_driver</build_export_depend>
-  <exec_depend>odrive_can</exec_depend>
-  <build_export_depend>roscpp</build_export_depend>
-  <build_export_depend>serial</build_export_depend>
-  <build_export_depend>xesc_driver</build_export_depend>
-  <exec_depend>xbot_msgs</exec_depend>
-  <exec_depend>mower_msgs</exec_depend>
-  <exec_depend>hoverboard_driver</exec_depend>
-  <exec_depend>odrive_can</exec_depend>
-  <exec_depend>odrive_ros_control</exec_depend>
-  <exec_depend>roscpp</exec_depend>
-  <exec_depend>serial</exec_depend>
-  <exec_depend>xesc_driver</exec_depend>
-  <exec_depend>nav_msgs</exec_depend>
-  <exec_depend>geometry_msgs</exec_depend>
-  <exec_depend>std_msgs</exec_depend>
-  <exec_depend>tf2_ros</exec_depend>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>rclcpp</depend>
+  <!-- Vendored upstream serial library (H0 blob set); the node only reaches it through the
+       hwcomm_proxy seam, but the direct `serial::Timeout` spelling at the open site keeps the
+       dependency real (h5-brief §1 row 2, h5-brief §3.1). -->
+  <depend>serial</depend>
+  <depend>hwcomm_proxy</depend>
+  <depend>hwcomm_msgs</depend>
+  <depend>mower_msgs</depend>
+  <!-- Header-only consumer: the 61-name cfg table + helpers in
+       include/mower_logic/MowerLogicConfig.h (config client per the coordinator ruling
+       2026-12-09). Cross-package consumption of this header needs mower_logic to install and
+       export include/ — enabling edit pending with the coordinator (see acceptance/H5/run.md,
+       deviations ledger). -->
+  <depend>mower_logic</depend>
+  <depend>xbot_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>std_msgs</depend>
+  <!-- tf2_ros: not in h5-brief §1 row 2's list, but a real dependency of the
+       uss_slowdown_costmap target (tf2_ros::Buffer + TransformListener, ported from the ROS 1
+       package.xml, which declared it). Kept; the omission is recorded as a brief correction in
+       acceptance/H5/run.md. -->
+  <depend>tf2_ros</depend>
+  <!-- tf2_geometry_msgs: the Jazzy home of the inline geometry conversions tf2::getYaw
+       calls through (the ROS 1 tree needed no such import; measured at the first compile).
+       Also not in h5-brief §1 row 2 — same brief-correction class as tf2_ros above. -->
+  <depend>tf2_geometry_msgs</depend>
+  <depend>contact_sensor_layer</depend>
   <depend>xesc_msgs</depend>
+  <depend>xesc_driver</depend>
+  <depend>xesc_interface</depend>
+  <depend>odrive_can</depend>
+  <!-- srv SDO client (C++-only; the rosidl Python generator refuses `req.async`, task-68 gap). -->
+  <depend>odrive_ros_control</depend>
+  <!-- msgs-only on this branch (h5-brief §0.4 carve-out): HoverboardState(Stamped) types. -->
+  <depend>hoverboard_driver</depend>
 
+  <!-- Dropped on this branch, with the reason rather than silence (h5-brief §1 row 2 ledger):
+       * dynamic_reconfigure — no Jazzy release (dpkg -l shows none in the pin image) and H1
+         removed its server side from mower_logic ("dynamic_reconfigure -> ROS 2 parameter
+         declarations", mower_logic/CMakeLists.txt:17). The config plane rides rclcpp parameter
+         services instead (coordinator ruling 2026-12-09).
+       * ublox_msgs — h5-brief §0.5: its only consumer here was the dropped ublox sweep path.
+       * catkin -> ament_cmake, roscpp -> rclcpp.
+     Kept unchanged: name, version, description, maintainer, licence, website URL. -->
 
-  <!-- The export tag contains other, unspecified, tags -->
   <export>
-    <!-- Other tools can request additional information be placed here -->
-
+    <build_type>ament_cmake</build_type>
   </export>
 </package>

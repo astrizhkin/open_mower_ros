@@ -1,133 +1,144 @@
 #pragma once
+// ROS 2 (rclcpp) translation of the hoverboard wheel-status view (H5, h5-brief §3.4).
+// Wire names verbatim (§2.1: /front|rear/hoverboard_driver/state — inert on this tree,
+// the hoverboard driver node is deferred by the §0.4 msgs-only carve-out).
+// The msg include/type surface moves to `hoverboard_driver::msg::*` (rosidl spelling);
+// behaviour and constants untouched. The commented-out history block is kept as found —
+// it cites ROS 1 type names on purpose, as history.
 #include "DriveInterface.hpp"
-#include "xesc_msgs/XescState.h"
-#include <hoverboard_driver/HoverboardStateStamped.h>
-#include <ros/ros.h>
+#include <xesc_msgs/msg/xesc_state.hpp>
+#include <hoverboard_driver/msg/hoverboard_state_stamped.hpp>
+#include <rclcpp/rclcpp.hpp>
 #include <map>
 #include <string>
 
 class HoverboardDrive : public DriveInterface {
 public:
-    bool init(ros::NodeHandle& nh) override {
+    bool init(rclcpp::Node::SharedPtr node) override {
+        node_ = node.get();
 
   //ros::Subscriber rear_state_sub =
   //    n.subscribe("/rear/hoverboard_driver/state", 0, onRearStateReceived, ros::TransportHints().tcpNoDelay(true));
   //ros::Subscriber front_state_sub =
   //    n.subscribe("/front/hoverboard_driver/state", 0, onFrontStateReceived, ros::TransportHints().tcpNoDelay(true));
 
-        front_sub_ = nh.subscribe(
+        front_sub_ = node->create_subscription<hoverboard_driver::msg::HoverboardStateStamped>(
             "/front/hoverboard_driver/state", 1,
-            &HoverboardDrive::onFrontState, this,
-            ros::TransportHints().tcpNoDelay(true));
-        rear_sub_ = nh.subscribe(
+            std::bind(&HoverboardDrive::onFrontState, this, std::placeholders::_1));
+        rear_sub_ = node->create_subscription<hoverboard_driver::msg::HoverboardStateStamped>(
             "/rear/hoverboard_driver/state", 1,
-            &HoverboardDrive::onRearState, this,
-            ros::TransportHints().tcpNoDelay(true));
-        ROS_INFO("[HoverboardDrive] Initialized");
+            std::bind(&HoverboardDrive::onRearState, this, std::placeholders::_1));
+        RCLCPP_INFO(node_->get_logger(), "[HoverboardDrive] Initialized");
         return true;
     }
 
+    // Release the endpoints before the node dies (H4 rc-134 lesson; see ODriveDrive.hpp).
+    void release() {
+        front_sub_.reset();
+        rear_sub_.reset();
+    }
+
     void getESCStatus(WheelId wheel, bool esc_power,
-                      const ros::Time& esc_enabled_time,
-                      mower_msgs::ESCStatus& status) override {
+                      const rclcpp::Time& esc_enabled_time,
+                      mower_msgs::msg::ESCStatus& status) override {
         const auto& msg = getMsg(wheel);
         bool is_left = isLeft(wheel);
 
         // Always populate sensor fields
-        status.tacho             = is_left ? msg.state.wheelL_cnt  : msg.state.wheelR_cnt;
-        status.current           = is_left ? msg.state.currL_meas  : msg.state.currR_meas;
-        status.temperature_motor = is_left ? msg.state.motorL_temp : msg.state.motorR_temp;
-        status.temperature_pcb   = msg.state.boardTemp;
+        status.tacho             = is_left ? msg.state.wheel_l_cnt  : msg.state.wheel_r_cnt;
+        status.current           = is_left ? msg.state.curr_l_meas  : msg.state.curr_r_meas;
+        status.temperature_motor = is_left ? msg.state.motor_l_temp : msg.state.motor_r_temp;
+        status.temperature_pcb   = msg.state.board_temp;
         status.rpm               = 0;
 
         status.xesc_status = 0;
 
-        if (msg.state.status & hoverboard_driver::HoverboardState::STATUS_PCB_TEMP_WARN)
-            status.xesc_status |= xesc_msgs::XescState::XESC_FAULT_TEMP_WARNING_PCB;
-        if (msg.state.status & hoverboard_driver::HoverboardState::STATUS_PCB_TEMP_ERR)
-            status.xesc_status |= xesc_msgs::XescState::XESC_FAULT_OVERTEMP_PCB;
-        if (msg.state.status & hoverboard_driver::HoverboardState::STATUS_LEFT_MOTOR_TEMP_ERR && is_left)
-            status.xesc_status |= xesc_msgs::XescState::XESC_FAULT_OVERTEMP_MOTOR;
-        if (msg.state.status & hoverboard_driver::HoverboardState::STATUS_RIGHT_MOTOR_TEMP_ERR && !is_left)
-            status.xesc_status |= xesc_msgs::XescState::XESC_FAULT_OVERTEMP_MOTOR;
-        if (msg.state.status & hoverboard_driver::HoverboardState::STATUS_LEFT_MOTOR_ERR && is_left)
-            status.xesc_status |= xesc_msgs::XescState::XESC_FAULT_INTERNAL_ERROR;
-        if (msg.state.status & hoverboard_driver::HoverboardState::STATUS_RIGHT_MOTOR_ERR && !is_left)
-            status.xesc_status |= xesc_msgs::XescState::XESC_FAULT_INTERNAL_ERROR;
+        if (msg.state.status & hoverboard_driver::msg::HoverboardState::STATUS_PCB_TEMP_WARN)
+            status.xesc_status |= xesc_msgs::msg::XescState::XESC_FAULT_TEMP_WARNING_PCB;
+        if (msg.state.status & hoverboard_driver::msg::HoverboardState::STATUS_PCB_TEMP_ERR)
+            status.xesc_status |= xesc_msgs::msg::XescState::XESC_FAULT_OVERTEMP_PCB;
+        if (msg.state.status & hoverboard_driver::msg::HoverboardState::STATUS_LEFT_MOTOR_TEMP_ERR && is_left)
+            status.xesc_status |= xesc_msgs::msg::XescState::XESC_FAULT_OVERTEMP_MOTOR;
+        if (msg.state.status & hoverboard_driver::msg::HoverboardState::STATUS_RIGHT_MOTOR_TEMP_ERR && !is_left)
+            status.xesc_status |= xesc_msgs::msg::XescState::XESC_FAULT_OVERTEMP_MOTOR;
+        if (msg.state.status & hoverboard_driver::msg::HoverboardState::STATUS_LEFT_MOTOR_ERR && is_left)
+            status.xesc_status |= xesc_msgs::msg::XescState::XESC_FAULT_INTERNAL_ERROR;
+        if (msg.state.status & hoverboard_driver::msg::HoverboardState::STATUS_RIGHT_MOTOR_ERR && !is_left)
+            status.xesc_status |= xesc_msgs::msg::XescState::XESC_FAULT_INTERNAL_ERROR;
 
         // --- Power / startup guard ---
         if (!esc_power ||
-            (ros::Time::now() - esc_enabled_time).toSec() < 3.0) {
-            status.status = mower_msgs::ESCStatus::ESC_STATUS_OFF;
+            (node_->get_clock()->now() - esc_enabled_time).seconds() < 3.0) {
+            status.status = mower_msgs::msg::ESCStatus::ESC_STATUS_OFF;
             return;
         }
 
         // --- Connection check ---
         if (msg.state.connection_state !=
-            hoverboard_driver::HoverboardState::HOVERBOARD_CONNECTION_STATE_CONNECTED) {
-            ROS_ERROR_STREAM_THROTTLE(1,
+            hoverboard_driver::msg::HoverboardState::HOVERBOARD_CONNECTION_STATE_CONNECTED) {
+            RCLCPP_ERROR_STREAM_THROTTLE(node_->get_logger(), *node_->get_clock(), 1000,
                 "[HoverboardDrive] " << wheelName(wheel)
                 << " disconnected, connection_state="
                 << (int)msg.state.connection_state);
-            status.status = mower_msgs::ESCStatus::ESC_STATUS_DISCONNECTED;
+            status.status = mower_msgs::msg::ESCStatus::ESC_STATUS_DISCONNECTED;
             return;
         }
 
         // --- Error check ---
         // Strip temperature and battery bits before checking for driver errors
         uint16_t errors = msg.state.status &
-            ~(hoverboard_driver::HoverboardState::STATUS_PCB_TEMP_WARN        |
-              hoverboard_driver::HoverboardState::STATUS_PCB_TEMP_ERR         |
-              hoverboard_driver::HoverboardState::STATUS_LEFT_MOTOR_TEMP_ERR  |
-              hoverboard_driver::HoverboardState::STATUS_RIGHT_MOTOR_TEMP_ERR |
-              hoverboard_driver::HoverboardState::STATUS_BATTERY_L1           |
-              hoverboard_driver::HoverboardState::STATUS_BATTERY_L2);
+            ~(hoverboard_driver::msg::HoverboardState::STATUS_PCB_TEMP_WARN        |
+              hoverboard_driver::msg::HoverboardState::STATUS_PCB_TEMP_ERR         |
+              hoverboard_driver::msg::HoverboardState::STATUS_LEFT_MOTOR_TEMP_ERR  |
+              hoverboard_driver::msg::HoverboardState::STATUS_RIGHT_MOTOR_TEMP_ERR |
+              hoverboard_driver::msg::HoverboardState::STATUS_BATTERY_L1           |
+              hoverboard_driver::msg::HoverboardState::STATUS_BATTERY_L2);
 
         if (errors) {
-            ROS_ERROR_STREAM_THROTTLE(1,
+            RCLCPP_ERROR_STREAM_THROTTLE(node_->get_logger(), *node_->get_clock(), 1000,
                 "[HoverboardDrive] " << wheelName(wheel)
                 << " error, status=0x" << std::hex << msg.state.status);
-            status.status = mower_msgs::ESCStatus::ESC_STATUS_ERROR;
+            status.status = mower_msgs::msg::ESCStatus::ESC_STATUS_ERROR;
             return;
         }
 
         // --- OK — check temperatures ---
-        status.status = mower_msgs::ESCStatus::ESC_STATUS_OK;
+        status.status = mower_msgs::msg::ESCStatus::ESC_STATUS_OK;
 
         if (msg.state.status &
-            hoverboard_driver::HoverboardState::STATUS_PCB_TEMP_WARN) {
-            ROS_WARN_STREAM_THROTTLE(10,
+            hoverboard_driver::msg::HoverboardState::STATUS_PCB_TEMP_WARN) {
+            RCLCPP_WARN_STREAM_THROTTLE(node_->get_logger(), *node_->get_clock(), 10000,
                 "[HoverboardDrive] " << wheelName(wheel)
-                << " PCB temperature warning: " << msg.state.boardTemp << "C");
+                << " PCB temperature warning: " << msg.state.board_temp << "C");
         }
         if (msg.state.status &
-            hoverboard_driver::HoverboardState::STATUS_PCB_TEMP_ERR) {
-            ROS_ERROR_STREAM_THROTTLE(1,
+            hoverboard_driver::msg::HoverboardState::STATUS_PCB_TEMP_ERR) {
+            RCLCPP_ERROR_STREAM_THROTTLE(node_->get_logger(), *node_->get_clock(), 1000,
                 "[HoverboardDrive] " << wheelName(wheel)
-                << " PCB overtemperature: " << msg.state.boardTemp << "C");
-            status.status = mower_msgs::ESCStatus::ESC_STATUS_OVERHEATED;
+                << " PCB overtemperature: " << msg.state.board_temp << "C");
+            status.status = mower_msgs::msg::ESCStatus::ESC_STATUS_OVERHEATED;
             return;
         }
         if (is_left &&
             (msg.state.status &
-             hoverboard_driver::HoverboardState::STATUS_LEFT_MOTOR_TEMP_ERR)) {
-            ROS_WARN_STREAM_THROTTLE(10,
+             hoverboard_driver::msg::HoverboardState::STATUS_LEFT_MOTOR_TEMP_ERR)) {
+            RCLCPP_WARN_STREAM_THROTTLE(node_->get_logger(), *node_->get_clock(), 10000,
                 "[HoverboardDrive] Left motor temperature error: "
-                << msg.state.motorL_temp << "C");
-            //status.status = mower_msgs::ESCStatus::ESC_STATUS_OVERHEATED;
+                << msg.state.motor_l_temp << "C");
+            //status.status = mower_msgs::msg::ESCStatus::ESC_STATUS_OVERHEATED;
 
         }
         if (!is_left &&
             (msg.state.status &
-             hoverboard_driver::HoverboardState::STATUS_RIGHT_MOTOR_TEMP_ERR)) {
-            ROS_WARN_STREAM_THROTTLE(10,
+             hoverboard_driver::msg::HoverboardState::STATUS_RIGHT_MOTOR_TEMP_ERR)) {
+            RCLCPP_WARN_STREAM_THROTTLE(node_->get_logger(), *node_->get_clock(), 10000,
                 "[HoverboardDrive] Right motor temperature error: "
-                << msg.state.motorR_temp << "C");
-            //status.status = mower_msgs::ESCStatus::ESC_STATUS_OVERHEATED;
+                << msg.state.motor_r_temp << "C");
+            //status.status = mower_msgs::msg::ESCStatus::ESC_STATUS_OVERHEATED;
         }
-        if (msg.state.status & hoverboard_driver::HoverboardState::STATUS_BATTERY_L1 ||
-            msg.state.status & hoverboard_driver::HoverboardState::STATUS_BATTERY_L2) {
-            ROS_WARN_STREAM_THROTTLE(30,
+        if (msg.state.status & hoverboard_driver::msg::HoverboardState::STATUS_BATTERY_L1 ||
+            msg.state.status & hoverboard_driver::msg::HoverboardState::STATUS_BATTERY_L2) {
+            RCLCPP_WARN_STREAM_THROTTLE(node_->get_logger(), *node_->get_clock(), 30000,
                 "[HoverboardDrive] " << wheelName(wheel) << " battery warning");
         }
     }
@@ -271,32 +282,33 @@ void sendWheelTickAndMeasuredTwist(ros::Time& stamp) {
 
     double getWheelPosition(WheelId wheel) override {
         const auto& msg = getMsg(wheel);
-        return isLeft(wheel) ? msg.state.wheelL_cnt : msg.state.wheelR_cnt;
+        return isLeft(wheel) ? msg.state.wheel_l_cnt : msg.state.wheel_r_cnt;
     }
 
     uint8_t getAxleStatusAge(WheelId left, WheelId right) override {
         const auto& msg = isFront(left) ? front_msg_ : rear_msg_;
         if (msg.state.connection_state ==
-            hoverboard_driver::HoverboardState::HOVERBOARD_CONNECTION_STATE_DISCONNECTED) {
+            hoverboard_driver::msg::HoverboardState::HOVERBOARD_CONNECTION_STATE_DISCONNECTED) {
             return UINT8_MAX;
         }
-        double age = (ros::Time::now() - msg.header.stamp).toSec();
+        double age = (node_->get_clock()->now() - rclcpp::Time(msg.header.stamp)).seconds();
         return age > UINT8_MAX ? UINT8_MAX : static_cast<uint8_t>(age);
     }
 private:
-    hoverboard_driver::HoverboardStateStamped front_msg_;
-    hoverboard_driver::HoverboardStateStamped rear_msg_;
-    ros::Subscriber front_sub_;
-    ros::Subscriber rear_sub_;
+    rclcpp::Node* node_ = nullptr;
+    hoverboard_driver::msg::HoverboardStateStamped front_msg_;
+    hoverboard_driver::msg::HoverboardStateStamped rear_msg_;
+    rclcpp::Subscription<hoverboard_driver::msg::HoverboardStateStamped>::SharedPtr front_sub_;
+    rclcpp::Subscription<hoverboard_driver::msg::HoverboardStateStamped>::SharedPtr rear_sub_;
 
-    void onFrontState(const hoverboard_driver::HoverboardStateStamped::ConstPtr& msg) {
+    void onFrontState(const hoverboard_driver::msg::HoverboardStateStamped::SharedPtr msg) {
         front_msg_ = *msg;
     }
-    void onRearState(const hoverboard_driver::HoverboardStateStamped::ConstPtr& msg) {
+    void onRearState(const hoverboard_driver::msg::HoverboardStateStamped::SharedPtr msg) {
         rear_msg_ = *msg;
     }
 
-    const hoverboard_driver::HoverboardStateStamped& getMsg(WheelId wheel) const {
+    const hoverboard_driver::msg::HoverboardStateStamped& getMsg(WheelId wheel) const {
         return isFront(wheel) ? front_msg_ : rear_msg_;
     }
 };
