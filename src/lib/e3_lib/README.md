@@ -8,10 +8,16 @@ There is no upstream. The package is three things: a **header-only codec**
 ([`include/e3_lib/e3parser.h`](include/e3_lib/e3parser.h)), **one node**
 ([`src/radio_bridge_node.cpp`](src/radio_bridge_node.cpp)), and **one message + one service**
 ([`msg/E3KVInput.msg`](msg/E3KVInput.msg),
-[`srv/ScheduleE3KV.srv`](srv/ScheduleE3KV.srv)). The library target is a stub —
-`add_library(e3_lib src/e3_lib_dummy.cpp)`, *"Header-only library — dummy source so catkin can link it"*
-([`CMakeLists.txt:36-37`](CMakeLists.txt#L36)) — yet it is exported as a library
-([`CMakeLists.txt:27`](CMakeLists.txt#L27)), so consumers link an empty archive.
+[`srv/ScheduleE3KV.srv`](srv/ScheduleE3KV.srv)). On the **ROS 1 line** the library target is a
+stub — `add_library(e3_lib src/e3_lib_dummy.cpp)`, *"Header-only library — dummy source so
+catkin can link it"* (that line cite is to the ROS 1 branch's CMakeLists) — yet exported as a
+library, so consumers there link an empty archive. On **this (ROS 2) line** there is no library
+archive and never will be: the package generates the two interfaces, installs the codec header,
+and **since H6 (task-79, 2026-12-09) builds and installs the `radio_bridge_node` executable** —
+the port, launched inside the split guard by
+`_gps.launch.py` (graph and suite proofs: `team/epic/epic-1-ros2/acceptance/H6/`). The catkin
+dummy stays unbuilt here deliberately (header-only needs no archive; CMakeLists.txt carries the
+dated carve-out history).
 [`package.xml:7`](package.xml#L7) declares MIT; **there is no `LICENSE` file in this package**.
 
 ## Three parties, one protocol
@@ -271,7 +277,10 @@ decides which key it actually transmits, and that firmware is not in this reposi
 - The message and service are ordinary `message_generation` files — portable as-is.
 - `radio_bridge_node` uses `ros::Timer`, `ros::ServiceServer`, `std_msgs::UInt8MultiArray` — all portable,
   though `UInt8MultiArray` as the KV carrier is a type-erased seam worth replacing with a typed message.
-- `radio_node`'s transport is `serial`, which has no ROS 2 target.
+- `radio_node`'s transport is `serial` — at the time this section was written `serial` had no
+  ROS 2 target; that claim is **superseded at this tip**: `serial` was ported at H0 (it is an
+  `ament_cmake` package built by colcon — the instrument state is `ros2-code` in
+  `tools/PACKAGE_STATE.txt`), and `radio_node` itself was ported at H4.
 - The duplicated CRC implementations and the duplicated framing are the place where a migration bug will
   land: three code paths must agree on `0xE3 | len | sender | KV | CRC-24Q`, and only one of them is tested by
   the other two.
