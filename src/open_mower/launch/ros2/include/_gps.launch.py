@@ -144,14 +144,13 @@ def generate_launch_description():
                 ("tx_e3_payload", "/xbot_radio/tx_e3_payload"),
             ],
         ))
-        ld.add_action(Node(
-            package="e3_lib", executable="radio_bridge_node", name="radio_bridge",
-            output="screen", respawn=True, respawn_delay=5.0,
-            remappings=[
-                ("tx_e3_payload", "/xbot_radio/tx_e3_payload"),
-                ("rx_e3_payload", "/xbot_radio/rx_e3_payload"),
-                ("rx_e3kv", "/xbot_radio/rx_e3kv"),
-            ],
-        ))
+        # REMOVED (task-72, H4 review fix round; review.md note 1 — BLOCKER): the
+        # `e3_lib/radio_bridge_node` action named an executable no built package installs
+        # (e3_lib is interfaces-only: tools/PACKAGE_STATE.txt:15, brief §0.2 forbids moving
+        # it), and launch dies while building the description — with that action here, this
+        # file as committed started **0 nodes** (measured twice: acceptance/H4/raw/20 stage
+        # 1; the reviewer's own R4). The bridge is its own ladder step and returns at
+        # **H6**, when e3_lib is ported; the e3-payload wire names stay remapped on the
+        # radio node above, matched to their measured consumers.
 
     return ld
