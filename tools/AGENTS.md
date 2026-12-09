@@ -62,22 +62,34 @@ python3 -B tools/config_census/plain_reads.py --expect
 # no drift: 17 (.cfg, pinned in fixture.py and re-parsed from the tree) + 6 (plain reads) = 23, as pinned; and the whole-fixture state check (7 files examined) is clean.
 
 python3 -B tools/serial_blob_check.py
-# exit 0. proving lines:
-# == serial vendored blob set: examined 6 of 6 paths (blob ids + git modes pinned to upstream wjwwood/serial @ 69e0372cf0d3…)
+# exit 0. proving lines — the banner names the tree it measured (`/ws` in the container):
+# == serial vendored blob set: examined 6 of 6 paths under <root> (blob ids + git modes pinned to upstream wjwwood/serial @ 69e0372cf0d3…)
 # SERIAL BLOB SET CHECK PASSED: 6 paths examined, every blob id and git mode matches the pinned upstream set.
 # exit 1 = the answer is no; each failure names the FILE and which half of the pin moved:
 # FAIL BLOB src/lib/serial/src/serial.cc: expected <pinned>, the tree's bytes hash to <actual> — the vendored bytes are not upstream's
 # FAIL MODE src/lib/serial/src/impl/unix.cc: expected git mode 100755, the file's owner-execute bit says 100644 — upstream ships these files executable; a chmod changes the vendored set
-# exit 2 = CANNOT ASK: a pinned path is missing or unreadable — the vendored set is not in this tree.
+# exit 2 = CANNOT ASK, and the line says which shape: a pinned path missing or unreadable; a pinned
+# path that is **not a regular file** (the line names what it is — a symlink is git mode `120000` with
+# a blob of the link target, so the bytes behind a link are not the tree's entry, and they are never
+# read through the link); or a `--tree` root that is empty or not a directory, refused with the usage
+# line — `--tree "$WT"` with `WT` unset must never become a green about the cwd.
+# **The pin is the six-path set, not the directory.** `src/lib/serial` holds ten committed paths and
+# upstream @69e0372 has thirty-four; the four not pinned here are ours, not upstream blobs. So an
+# addition under `src/lib/serial` is **not flagged** — a seventh library file is examined only once a
+# human adds its (path, blob, mode) triple, and this instrument cannot notice that one appeared.
 # The pins are (path, blob, git mode) triples in the file; the mode half is what an ids-only check
 # misses (both .cc files are 100755 upstream). It measures the WORKING TREE — sha1 of the bytes on
-# disk plus the owner-execute bit — because a bind-mounted linked worktree gives no readable git
-# index to the container, and the bytes on disk are what the build compiles. `--tree <checkout>`
-# answers the same question about another tree.
-# Verified 2026-12-09 at the task-66 tip: pass; on a throwaway copy with one edited byte in
-# serial.cc: FAIL BLOB naming the file (exit 1); on a throwaway copy with `chmod 644` on
-# unix.cc: FAIL MODE naming the mode (exit 1); in a checkout without src/lib/serial: exit 2.
-# Transcripts: `team/epic/epic-1-ros2/acceptance/T66/raw/`.
+# disk plus the owner-execute bit, `lstat`ed so a symlink is measured as itself — because a
+# bind-mounted linked worktree gives no readable git index to the container, and the bytes on disk are
+# what the build compiles. `--tree <checkout>` answers the same question about another tree, and the
+# banner prints which one.
+# Verified 2026-12-09 at the current integration tip: pass 6 of 6; on a throwaway copy with one edited
+# byte in serial.cc: FAIL BLOB naming the file (exit 1); on a throwaway copy with `chmod 644` on
+# unix.cc: FAIL MODE naming the mode (exit 1); in a checkout without src/lib/serial: exit 2; a pinned
+# path replaced by a symlink to identical bytes, by a directory, or by a fifo: exit 2 naming the shape;
+# `--tree ""` and `--tree <a regular file>`: exit 2 with the usage line, never a green about the cwd.
+# Transcripts: `team/epic/epic-1-ros2/acceptance/T66/raw/` and
+# `team/epic/epic-1-ros2/acceptance/T75/raw/`.
 
 python3 -B tools/image_recipe_check.py --dockerfile docker/dev/ros2/Dockerfile --image <ref-or-id>
 # exit 0. proving line (run inside the dev image, self mode, arch x86_64):
