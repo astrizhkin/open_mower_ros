@@ -11,26 +11,43 @@
 # So this is not a refactor of an existing gate: **it is the first runner.** An instrument
 # nobody invokes is not a gate (TEAM.md §3).
 #
-# WHAT IT RUNS, IN THIS ORDER — 11 steps
+# WHAT IT RUNS, IN THIS ORDER — 12 steps
 #   1 tools/check_manifests.py                      pre-build: every package.xml must parse
 #   2 docker/gen-colcon-ignore.sh                   the marker set, derived from the tree
 #   3 tools/config_census/census.py --expect        the config surface: state + name sets
 #   4 tools/config_census/plain_reads.py --expect   the same fixture assertion + the plain reads
-#   5 tools/image_recipe_check.py                   pre-build: the DEV recipe vs the image it runs in
-#   6 tools/recipe_source_delete_check.py           pre-build: the PRODUCTION recipes vs the tree's
+#   5 tools/serial_blob_check.py                    pre-build: the vendored-serial blob set —
+#                                                 bytes AND git modes of the six pinned files
+#   6 tools/image_recipe_check.py                   pre-build: the DEV recipe vs the image it runs in
+#   7 tools/recipe_source_delete_check.py           pre-build: the PRODUCTION recipes vs the tree's
 #                                                 configure-time source paths (a gitlink a recipe
 #                                                 deletes, or hands to colcon unignored)
-#   7 submodule_precondition                        EVERY gitlink this tree declares: populated, and
+#   8 submodule_precondition                        EVERY gitlink this tree declares: populated, and
 #                                                 ignored by colcon when its own manifest is catkin.
 #                                                 Pre-build, and it MUTATES the tree: it creates a
 #                                                 build-time COLCON_IGNORE inside each such submodule
-#   8 colcon build --merge-install                  the build itself
-#   9 tools/package_state.py check                  post-build: state list vs tree
-#  10 src/open_mower/launch/tools/dep_crosscheck.py launch tree vs manifest vs pinned lists
-#  11 src/open_mower/launch/tools/deployed_params_check.py
+#   9 colcon build --merge-install                  the build itself
+#  10 tools/package_state.py check                  post-build: state list vs tree
+#  11 src/open_mower/launch/tools/dep_crosscheck.py launch tree vs manifest vs pinned lists
+#  12 src/open_mower/launch/tools/deployed_params_check.py
 #                                                 params/deployed/ wraps vs the deployed files
 #
-# Step 6 is task-276's, and it exists because step 5 only ever read ONE recipe. At `ros2_dev`
+# Step 5 is task-66's, from the H2 review's carry-in C9. The vendored `wjwwood/serial` under
+# `src/lib/serial` is carried UNMODIFIED and that is a property: the H0 review proved its six
+# library files byte-identical to upstream `69e0372cf0d3…`, and the H2 review re-proved them at
+# the tree INCLUDING file modes — both `.cc` files are `100755` upstream, so an ids-only pin
+# would stay green through a mode-only change. Both proofs were hand-run `ls-tree`/`hash-object`
+# steps inside acceptance records: the property was verified twice and guarded zero times. The
+# instrument pins blob id AND git mode per file, and reads the WORKING TREE by hashing bytes and
+# stat-ing the mode — `git ls-tree` is not an option in this runner's own environment, because a
+# bind-mounted linked worktree has a `.git` pointer to a host path the container cannot read (the
+# same fault step 8 names for its inputs). Its fixture lives in the tool, the same
+# fixture-not-generator trust chain as the census pair, with provenance in the file's own
+# docstring. It sits with the other static tree checks, before the build: a red here is
+# milliseconds wide and should stop a run before it pays for a build that describes bytes the
+# epic says are not ours to change.
+#
+# Step 7 is task-276's, and it exists because step 6 only ever read ONE recipe. At `ros2_dev`
 # both production recipes were broken and nothing could see it: `docker/Dockerfile.proxy` ran
 # `rm -rf /opt/open_mower_ros/src/lib/Slic3r` with the stage that builds that tree commented out,
 # and `docker/Dockerfile` never deleted nor ignored the fetched submodule, so its main build died
@@ -39,7 +56,7 @@
 # environment checks, before the build is paid for. Its failure lines name the recipe FILE and LINE
 # and the SOURCE PATH, because a gate that says "inconsistent" without naming both is not actionable.
 #
-# Step 7 exists because the build used to answer differently depending on whether someone had
+# Step 8 exists because the build used to answer differently depending on whether someone had
 # happened to fetch a submodule, and neither answer named itself. A gitlink (mode 160000 in
 # `git ls-files -s`, declared in `.gitmodules`) is EMPTY in a fresh worktree, so for each one:
 #   empty      -> the tree cannot answer the build question. For `src/lib/Slic3r` specifically,
@@ -82,18 +99,18 @@
 # sees that nobody made one. The production recipes carry the same list as named `touch` lines with
 # a reason each, and fail the build naming any fetched gitlink neither marked nor built in a stage.
 #
-# Step 11 is task-244's, and it carries the runner's only HOST dependency: it reads the
+# Step 12 is task-244's, and it carries the runner's only HOST dependency: it reads the
 # machine's deployed parameter directory, so the invocation must bind-mount it read-only
 # (`-v $WS/striga-container/mower_params:/data/mower_params:ro` — the root AGENTS.md runner
 # block owns the line). Without the mount the step exits **2 — could not ask — and stops the
 # run**: a runner that passed because the owner's directory was not mounted would be a green
 # coat, not a gate. The step never writes to the deployed side.
 #
-# Steps 1, 2 and 9 are the ones TEAM.md §2.2 already named, in the same positions: the
+# Steps 1, 2 and 10 are the ones TEAM.md §2.2 already named, in the same positions: the
 # manifest check and the ignore generator BEFORE the build, the package-state check AFTER
-# it. Steps 3, 4 and 9 are the ones nothing used to run.
+# it. Steps 3, 4 and 10 are the ones nothing used to run.
 #
-# Step 5 is task-186's, and its position is the point. At `6b31e04` the recipe in the tree
+# Step 6 is task-186's, and its position is the point. At `6b31e04` the recipe in the tree
 # (`docker/dev/ros2/Dockerfile`) declared **0 nav2 packages** while the image every role was
 # building against carried **8** — the image had come from `task/153`, a branch that was never
 # merged — and no gate could see it. A build in an environment that does not match the recipe
@@ -110,7 +127,7 @@
 #
 # ENVIRONMENT
 # Run it inside the ROS 2 dev image, where the image entrypoint has sourced
-# /opt/ros/jazzy/setup.bash. Override the entrypoint and step 8 dies with 127 /
+# /opt/ros/jazzy/setup.bash. Override the entrypoint and step 9 dies with 127 /
 # "Could not find ament_cmake" — that is an environment fault, not a code fault, and the
 # line below says which. Native amd64 on this host (§4.5); the header prints the arch so
 # the evidence names what it measured.
@@ -119,10 +136,10 @@
 #   docker run --rm --platform linux/amd64 -v $WS/wt/<tree>:/ws \
 #     -v $WS/striga-container/mower_params:/data/mower_params:ro <image> \
 #     bash -lc 'cd /ws && ./docker/branch-check.sh'
-# (the mower_params ro-mount is required by step 11; without it step 11 exits 2 — could not
+# (the mower_params ro-mount is required by step 12; without it step 12 exits 2 — could not
 #  ask — which is the honest red, not a skip. The canonical line is owned by root AGENTS.md.)
 #
-# WHICH IMAGE step 5 compares against — and why no id is written in this file
+# WHICH IMAGE step 6 compares against — and why no id is written in this file
 # TEAM.md §1.3 carries no image id on purpose: ids change on every rebuild and a stale id in
 # a contract is worse than no id. So the image is an **argument**:
 #   docker run --rm --platform linux/amd64 -v $WS/wt/<tree>:/ws <image> \
@@ -132,7 +149,7 @@
 # use — printing a fingerprint of the installed-package set instead of an id (an image id is
 # not readable from inside a container). Run the tool itself on the host with `--image <ref>`
 # and it prints the id it inspected; the two measurements carry the same fingerprint.
-# **Omitting `--image` is not a skip:** step 5 still runs, still prints both examined counts,
+# **Omitting `--image` is not a skip:** step 6 still runs, still prints both examined counts,
 # and can still stop the run.
 set -uo pipefail
 
@@ -151,7 +168,7 @@ while [ $# -gt 0 ]; do
       IMAGE="${1#--image=}"; shift ;;
     -h|--help)
       echo "usage: ./docker/branch-check.sh [--image <ref-or-id>]"
-      echo "Run it inside the ROS 2 dev image. --image names the image step 5 compares the"
+      echo "Run it inside the ROS 2 dev image. --image names the image step 6 compares the"
       echo "recipe against; inside a container the step inspects the container it runs in."
       exit 0 ;;
     *)
@@ -186,11 +203,11 @@ run_step () {          # run_step <n> <label> <command...>
 printf '== branch-check: %s\n' "$(pwd)"
 printf '== arch=%s  python=%s  colcon=%s\n' \
   "$(uname -m)" "$(python3 -V 2>&1)" "$(command -v colcon || echo 'NOT ON PATH')"
-printf '== step 5 image argument: %s\n' \
-  "${IMAGE:-none — step 5 inspects the image this run is executing in}"
+printf '== step 6 image argument: %s\n' \
+  "${IMAGE:-none — step 6 inspects the image this run is executing in}"
 
 # ---------------------------------------------------------------------------------------
-# Step 7 — every gitlink this tree declares: populated, and marked if its manifest is catkin
+# Step 8 — every gitlink this tree declares: populated, and marked if its manifest is catkin
 # ---------------------------------------------------------------------------------------
 # The gitlink set: the index is the authority, .gitmodules is the fallback. Same rule, same
 # fallback, same printed source as docker/gen-colcon-ignore.sh and tools/gitlinks.py — three
@@ -297,17 +314,19 @@ run_step 2 "gen-colcon-ignore"      ./docker/gen-colcon-ignore.sh
 run_step 3 "census --expect"        python3 -B tools/config_census/census.py --expect
 run_step 4 "plain_reads --expect"   python3 -B tools/config_census/plain_reads.py --expect
 
+run_step 5 "serial blob set (bytes + git modes)" python3 -B tools/serial_blob_check.py
+
 RECIPE_ARGS=(--dockerfile docker/dev/ros2/Dockerfile)
 if [ -n "$IMAGE" ]; then RECIPE_ARGS+=(--image "$IMAGE"); fi
-run_step 5 "image recipe vs image"  python3 -B tools/image_recipe_check.py "${RECIPE_ARGS[@]}"
+run_step 6 "image recipe vs image"  python3 -B tools/image_recipe_check.py "${RECIPE_ARGS[@]}"
 
-run_step 6 "production recipes vs configure-time sources" python3 -B tools/recipe_source_delete_check.py
-run_step 7 "gitlink preconditions (all submodules: populated + build-time markers)" submodule_precondition
+run_step 7 "production recipes vs configure-time sources" python3 -B tools/recipe_source_delete_check.py
+run_step 8 "gitlink preconditions (all submodules: populated + build-time markers)" submodule_precondition
 
-run_step 8 "colcon build --merge-install" colcon build --merge-install
-run_step 9 "package_state check"    python3 -B tools/package_state.py check
-run_step 10 "dep_crosscheck"        python3 -B src/open_mower/launch/tools/dep_crosscheck.py
-run_step 11 "deployed params vs wraps" python3 -B src/open_mower/launch/tools/deployed_params_check.py --deployed /data/mower_params
+run_step 9 "colcon build --merge-install" colcon build --merge-install
+run_step 10 "package_state check"    python3 -B tools/package_state.py check
+run_step 11 "dep_crosscheck"         python3 -B src/open_mower/launch/tools/dep_crosscheck.py
+run_step 12 "deployed params vs wraps" python3 -B src/open_mower/launch/tools/deployed_params_check.py --deployed /data/mower_params
 
 printf '\nBRANCH CHECK PASSED: %d steps, every one exit 0.\n' "$STEPS"
 exit 0

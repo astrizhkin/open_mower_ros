@@ -61,6 +61,24 @@ python3 -B tools/config_census/plain_reads.py --expect
 # exit 0. proving line:
 # no drift: 17 (.cfg, pinned in fixture.py and re-parsed from the tree) + 6 (plain reads) = 23, as pinned; and the whole-fixture state check (7 files examined) is clean.
 
+python3 -B tools/serial_blob_check.py
+# exit 0. proving lines:
+# == serial vendored blob set: examined 6 of 6 paths (blob ids + git modes pinned to upstream wjwwood/serial @ 69e0372cf0d3…)
+# SERIAL BLOB SET CHECK PASSED: 6 paths examined, every blob id and git mode matches the pinned upstream set.
+# exit 1 = the answer is no; each failure names the FILE and which half of the pin moved:
+# FAIL BLOB src/lib/serial/src/serial.cc: expected <pinned>, the tree's bytes hash to <actual> — the vendored bytes are not upstream's
+# FAIL MODE src/lib/serial/src/impl/unix.cc: expected git mode 100755, the file's owner-execute bit says 100644 — upstream ships these files executable; a chmod changes the vendored set
+# exit 2 = CANNOT ASK: a pinned path is missing or unreadable — the vendored set is not in this tree.
+# The pins are (path, blob, git mode) triples in the file; the mode half is what an ids-only check
+# misses (both .cc files are 100755 upstream). It measures the WORKING TREE — sha1 of the bytes on
+# disk plus the owner-execute bit — because a bind-mounted linked worktree gives no readable git
+# index to the container, and the bytes on disk are what the build compiles. `--tree <checkout>`
+# answers the same question about another tree.
+# Verified 2026-12-09 at the task-66 tip: pass; on a throwaway copy with one edited byte in
+# serial.cc: FAIL BLOB naming the file (exit 1); on a throwaway copy with `chmod 644` on
+# unix.cc: FAIL MODE naming the mode (exit 1); in a checkout without src/lib/serial: exit 2.
+# Transcripts: `team/epic/epic-1-ros2/acceptance/T66/raw/`.
+
 python3 -B tools/image_recipe_check.py --dockerfile docker/dev/ros2/Dockerfile --image <ref-or-id>
 # exit 0. proving line (run inside the dev image, self mode, arch x86_64):
 #    ASSERTED  every declared package is installed in the image: <n> of <n> found, 0 missing
@@ -159,7 +177,7 @@ is a different number and both are printed.
   recipes are not its subject and never can be:** `docker/Dockerfile` and `docker/Dockerfile.proxy`
   declare no apt names at all — their dependency list is computed at build time by rosdep — so a
   declared-versus-installed comparison of them is vacuous. What checks them is
-  `recipe_source_delete_check.py` above (runner step 6), which asks the different question a recipe
+  `recipe_source_delete_check.py` above (runner step 7), which asks the different question a recipe
   like that can actually answer: does it delete, or hand to colcon unignored, a source path the tree
   needs at configure time.
 - **`check_manifests.py` proves manifests parse, not that they are correct**, and

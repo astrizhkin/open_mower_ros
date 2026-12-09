@@ -62,9 +62,11 @@ colcon build --merge-install
 #   3 packages had stderr output: mower_logic slic3r_wrapper xbot_monitoring
 # transcript: team/epic/epic-1-ros2/artifacts/task-284/raw/16-cold-build-green-page-command-new-pin-284-devops-2026-12-06.log
 # the same command, cold, in the image this one replaced (9d7b0eeb20d8…) is RED on the same tree — see the
-# next section — and the branch-verification runner over the same tree and image passes end to end:
-# `BRANCH CHECK PASSED: 11 steps, every one exit 0.`
-# (team/epic/epic-1-ros2/artifacts/task-284/raw/13-branch-check-cold-new-pin-a41bcaf095f5-284-devops-2026-12-06.log)
+# next section — and the branch-verification runner over a tree on this line passes end to end (one current
+# result: 2026-12-09, COLD, dev image sha256:083bd87e1a35…, chain now 12 steps):
+# `BRANCH CHECK PASSED: 12 steps, every one exit 0.`
+# (team/epic/epic-1-ros2/acceptance/T66/raw/06-branch-check-cold-tip-29e98cdb-t66-dev-2026-12-09.log;
+#  the superseded 2026-12-06 11-step run stays at team/epic/epic-1-ros2/artifacts/task-284/raw/13-…)
 ```
 
 **Why the marker exists, and why it is not in the tree.** The vendored fork carries its own ROS 1 wrapper at
@@ -190,7 +192,7 @@ its self-mode fingerprint, and what superseded it.
 **What that check cannot see, stated where the check is quoted:** it asserts **declared ⊆ installed**.
 A package the launch graph needs that no recipe line declares is invisible to it by construction, and
 the reverse direction (the `undeclared:` count printed above — the base image plus apt's closure) is
-reported, never asserted. So a green step 5 is not a statement that the image can
+reported, never asserted. So a green step 6 is not a statement that the image can
 start the graph; the graph-side check is `dep_crosscheck`, which reads manifests and launch trees, not
 the image.
 

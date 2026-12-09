@@ -98,7 +98,7 @@ Four rules this page owns:
 - **Owner-owned data mounts are read-only.** The only owner-owned directory any harness in this tree
   bind-mounts is `striga-container/mower_params/`, and it is mounted `:ro`: every consumer of
   `PARAMS_PATH` is a reader (`rosparam command="load"` / `--params-file`), and the deployed-params
-  freshness gate (runner step 9) only means something if no harness can write the files it compares.
+  freshness gate (runner step 12) only means something if no harness can write the files it compares.
   `ros_home/` fixtures are copied in with `docker cp`, never mounted; `ROS_HOME` / `RECORDINGS_PATH`
   stay inside the container. If you add a mount of any owner-owned path, it is `:ro` unless you can
   name the code that writes there, and then the mount needs a comment naming that writer.
