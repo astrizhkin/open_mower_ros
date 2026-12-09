@@ -162,7 +162,10 @@ if(BUILD_TESTING)
   ament_target_dependencies(comms_gates_pty_test rclcpp hwcomm_msgs mower_msgs geometry_msgs
         sensor_msgs std_msgs Boost mower_logic)
   target_compile_definitions(comms_gates_pty_test PRIVATE
-      MOWER_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data")
+      MOWER_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data"
+      # the blade leg (G5) replays H2's OWN committed VESC fixtures — the fixture is the
+      # wire and the H2 driver parser is the thing under test; re-used, not copied.
+      VESC_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../lib/xesc_ros/vesc_driver/test/data")
   # the forked node binary is addressed as ./mower_comms: ctest (and standalone runs) execute
   # each test from the package BUILD directory, where the node target was just compiled.
   # install/lib/<pkg> is NOT on PATH — no ament hook puts executables there (raw/32).

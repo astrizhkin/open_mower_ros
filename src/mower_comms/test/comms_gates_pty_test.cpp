@@ -43,6 +43,7 @@
 #include <rclcpp/rclcpp.hpp>
 #include <geometry_msgs/msg/twist.hpp>
 #include <mower_msgs/msg/status.hpp>
+#include <mower_msgs/srv/mower_control_srv.hpp>
 
 namespace {
 
@@ -528,6 +529,247 @@ TEST(CommsGatesPty, ConfigBootMeasAnswersWriteBackRefusal) {
   stub_spin.join();
   stub.reset();
 }
+
+// ── test 6: G5 blade leg (brief §2.5) ────────────────────────────────────────────────
+// The blade pairing WITHOUT any new serial site: the node builds the H2 façade
+// (xesc_mini -> vesc_driver::VescDriver) on a SECOND pty (mower_xesc.serial_port), whose
+// tap already exists from H2 — this leg never touches hwcomm; it reads the pty directly.
+// A small in-test responder replays H2's own committed VESC fixtures (fw53 handshake +
+// state_stream VALUES) as FROM records, so the fixture is the wire and the driver's own
+// parser is under test (the H2 trust chain, re-used, not re-implemented).
+// Asserts: the FW handshake completes ("Starting xesc driver" + CONNECTED state feeding
+// /mower/status), the mow_enabled service call makes the node write a SET_DUTY frame with
+// the exact power onto the blade pty (TO), and /mower/status carries mow_enabled + the
+// blade ESC's OK status with the streamed numbers.
+
+struct BladePty {
+  int master = -1, held = -1;
+  std::string path;
+  std::atomic<bool> stop{false};
+  std::thread resp;
+  std::mutex mu;
+  std::vector<uint8_t> to;          // raw bytes the NODE wrote (diagnostic mirror)
+  bool saw_duty = false;
+  float duty_value = 0.f;
+
+  bool start(const std::vector<FixtureRecord> &fw_rec,
+             const std::vector<FixtureRecord> &state_recs) {
+    master = ::posix_openpt(O_RDWR | O_NOCTTY);
+    if (master < 0 || ::grantpt(master) != 0 || ::unlockpt(master) != 0) return false;
+    char name[256];
+    if (ptsname_r(master, name, sizeof name) != 0) return false;
+    path = name;
+    held = ::open(path.c_str(), O_RDWR | O_NOCTTY);  // same slave-hold rule as NodeRun (raw/41)
+    if (held < 0) return false;
+    resp = std::thread([this, fw_rec, state_recs] {
+      size_t state_i = 0;
+      // pre-filter: a VALUES response frame carries payload[0]==COMM_GET_VALUES(0x04);
+      // state_stream's first record is a SECOND FW response (5.2 — its own handshake), and
+      // replaying it against GET_VALUES re-knocked the driver into INCOMPATIBLE_FW every
+      // ~80 ms (raw/79). Frames here are length-delimited so the offset is mechanical.
+      std::vector<FixtureRecord> values_recs;
+      for (const auto &r : state_recs)
+        if (r.bytes.size() >= 3 && r.bytes[0] == 0x02 && r.bytes[2] == 0x04)
+          values_recs.push_back(r);
+      std::vector<uint8_t> acc;
+      while (!stop.load()) {
+        struct pollfd p{master, POLLIN, 0};
+        if (::poll(&p, 1, 20) <= 0) continue;
+        uint8_t buf[512];
+        const ssize_t got = ::read(master, buf, sizeof buf);
+        if (got <= 0) continue;
+        {
+          std::lock_guard<std::mutex> g(mu);
+          acc.insert(acc.end(), buf, buf + got);
+          to.insert(to.end(), buf, buf + got);  // the diagnostic mirror (raw/74: to was never filled)
+        }
+        // VESC framing AS THE DRIVER'S OWN SCANNER DOES (vesc_packet.cpp createPacket :77-140):
+        // SOF 0x02 (1-byte len) or 0x03 (2-byte len), payload, crc16 BE, EOF 0x03.
+        // NO escaping in this driver — payload bytes may contain 0x03 (raw/75: my terminator-split
+        // scan mis-parsed every frame and answered none; the node sat in FW-timeout retries).
+        size_t pos = 0;
+        bool stuck = false;
+        while (!stuck) {
+          while (pos < acc.size() && acc[pos] != 0x02 && acc[pos] != 0x03) ++pos;
+          if (pos >= acc.size()) break;
+          const bool small = acc[pos] == 0x02;
+          const size_t hdr = small ? 2 : 3;
+          if (acc.size() - pos < hdr) break;
+          const size_t len = small ? acc[pos + 1]
+                                   : (static_cast<size_t>(acc[pos + 1]) << 8) | acc[pos + 2];
+          const size_t total = hdr + len + 3;  // + crc(2) + eof(1)
+          if (acc.size() - pos < total) break;  // partial frame, wait for more
+          if (acc[pos + hdr + len + 2] != 0x03) {  // EOF at the length-implied offset must be 0x03
+            ++pos;  // not a frame start after all — scan on
+            continue;
+          }
+          const uint8_t comm = len > 0 ? acc[pos + hdr] : 0xFF;
+          const uint8_t *pl = acc.data() + pos + hdr;
+          switch (comm) {
+            case 0x00:  // COMM_FW_VERSION request -> replay H2's fw53 response frame verbatim
+              if (!fw_rec.empty()) send(fw_rec.front().bytes);
+              break;
+            case 0x04:  // COMM_GET_VALUES -> cycle H2's state_stream VALUES frames only
+              if (!values_recs.empty()) {
+                send(values_recs[state_i % values_recs.size()].bytes);
+                ++state_i;
+              }
+              break;
+            case 0x05:  // COMM_SET_DUTY: payload = comm + int32 BE (duty * 100000) with the
+                        // |duty|>1.0 clamp ALIVE at the packet ctor (vesc_packet.cpp:357-369)
+              if (len >= 5) {
+                const int32_t v = (int32_t)((uint32_t)pl[1] << 24 | (uint32_t)pl[2] << 16 |
+                                            (uint32_t)pl[3] << 8 | pl[4]);
+                const float duty = (float)v / 100000.0f;
+                std::lock_guard<std::mutex> g(mu);
+                if (v != 0 || !saw_duty) {  // the node writes duty 0 every tick pre-service
+                  saw_duty = true;
+                  duty_value = duty;
+                }
+              }
+              break;
+            default: break;
+          }
+          pos += total;
+          if (pos == acc.size()) { acc.clear(); stuck = true; }
+        }
+        if (!stuck && pos > 0) acc.erase(acc.begin(), acc.begin() + pos);
+      }
+    });
+    return true;
+  }
+
+  void send(const std::vector<uint8_t> &b) {
+    int tries = 0;
+    while (!stop.load() && ::write(master, b.data(), b.size()) < 0 && ++tries < 20) sleepMs(50);
+  }
+
+  std::string toTail(size_t n = 128) {
+    std::lock_guard<std::mutex> g(mu);
+    std::string out;
+    char hx[4];
+    size_t from = to.size() > n ? to.size() - n : 0;
+    for (size_t i = from; i < to.size(); ++i) {
+      snprintf(hx, sizeof hx, "%02x ", to[i]);
+      out += hx;
+    }
+    return out;
+  }
+
+  size_t toLen() {
+    std::lock_guard<std::mutex> g(mu);
+    return to.size();
+  }
+
+  std::string toHead(size_t n = 96) {
+    std::lock_guard<std::mutex> g(mu);
+    std::string out;
+    char hx[4];
+    for (size_t i = 0; i < to.size() && i < n; ++i) {
+      snprintf(hx, sizeof hx, "%02x ", to[i]);
+      out += hx;
+    }
+    return out;
+  }
+
+  std::pair<bool, float> duty() {
+    std::lock_guard<std::mutex> g(mu);
+    return {saw_duty, duty_value};
+  }
+
+  void finish() {
+    stop.store(true);
+    if (resp.joinable()) resp.join();
+    if (master >= 0) ::close(master);
+    if (held >= 0) ::close(held);
+    master = held = -1;
+  }
+};
+
+TEST(CommsGatesPty, BladePairingHandshakeDutyAndStatus) {
+  const auto fw = loadFrom(std::string(VESC_TEST_DATA_DIR) + "/vesc__fw53__auth.uartlog");
+  const auto st = loadFrom(std::string(VESC_TEST_DATA_DIR) + "/vesc__state_stream__auth.uartlog");
+  ASSERT_FALSE(fw.empty());
+  ASSERT_FALSE(st.empty());
+
+  BladePty blade;
+  ASSERT_TRUE(blade.start(fw, st));
+
+  NodeRun run;
+  run.start("mower__nominal__auth.uartlog",
+            "    mower_esc_enabled: true\n"
+            "    mower_xesc:\n"
+            "      xesc_type: xesc_mini\n"
+            "      serial_port: " + blade.path + "\n");
+  ASSERT_GT(run.child, 0);
+  grabStatus(); grabSafe();
+  auto warm = grabStatus();
+  for (int i = 0; i < 100 && warm.empty(); ++i) { warm = grabStatus(); if (warm.empty()) sleepMs(100); }
+  ASSERT_FALSE(warm.empty());
+
+  // Keep the drive link "fresh" or the node zeroes speed_mow every tick: the ROS 1 original
+  // (:244-258 upstream, kept by the port) resets the mow duty whenever
+  // `now - last_cmd_twist_time > 25 s`, and last_cmd_twist_time starts at the ROS-time epoch —
+  // so WITHOUT any cmd_vel the blade can never spin. The deployed tree streams cmd_vel from
+  // mower_logic; one zero twist here plays that part (measured raw/82: duty frames stayed
+  // 0.0 on the wire through the whole mow-service window).
+  {
+    geometry_msgs::msg::Twist hb;
+    cmd_vel_pub->publish(hb);  // timestamp marks the link fresh; zero vel keeps wheels still
+    sleepMs(200);
+  }
+
+  auto cli = probe->create_client<mower_msgs::srv::MowerControlSrv>("mower_service/mow_enabled");
+  ASSERT_TRUE(cli->wait_for_service(std::chrono::seconds(10)));
+  auto req = std::make_shared<mower_msgs::srv::MowerControlSrv::Request>();
+  req->mow_enabled = 1;
+  // duty is ALREADY the VESC duty scale here: VescPacketSetDuty clamps |duty|>1.0 to 1.0 at
+  // its constructor (:360 — that clamp is alive; the H2 "dead clip" finding named the
+  // CommandLimit parameter pair, a different thing, measured raw/75). Stay in-scale so the
+  // wire value is the value asked for.
+  req->mow_power = 0.42f;
+  req->mow_direction = 1;
+  (void)cli->async_send_request(req);  // response is empty by contract (§0.10); not waited on
+  // the duty frame is the proof, not the service round-trip:
+  bool duty_seen = false; float duty = 0.f;
+  for (int i = 0; i < 100; ++i) {
+    sleepMs(50);
+    auto d = blade.duty();
+    if (d.first && d.second != 0.f) { duty_seen = true; duty = d.second; break; }
+  }
+  EXPECT_TRUE(duty_seen) << "no nonzero SET_DUTY frame observed on the blade pty; "
+                         << "blade-pty TO bytes total=" << blade.toLen()
+                         << " head=[" << blade.toHead(64) << "] tail=[" << blade.toTail(128) << "]";
+  // the wire value is 0.41999, not 0.42: the packet ctor truncates static_cast<int32_t>(duty *
+  // 100000.0) — 0.42*1e5 = 41999.999… -> 41999 (vesc_packet.cpp:368; measured raw/86). The
+  // assertion pins THAT, byte-honest, not the decimal asked for.
+  if (duty_seen) EXPECT_FLOAT_EQ(duty, 0.41999f);
+
+  // blade status must now flow into /mower/status: OK (fw handshake) with mow_enabled set;
+  // convertXescStatus reports OFF for the first 5 s of esc-enablement (:396-401), so poll.
+  bool status_ok = false, mow_en = false;
+  for (int i = 0; i < 120 && !status_ok; ++i) {
+    auto s = grabStatus();
+    if (!s.empty()) {
+      const auto &last = *s.back();
+      mow_en = last.mow_enabled;
+      status_ok = (last.mow_esc_status.status == mower_msgs::msg::ESCStatus::ESC_STATUS_OK);
+      if (!status_ok) sleepMs(250);
+    } else sleepMs(250);
+  }
+  EXPECT_TRUE(mow_en) << "/mower/status.mow_enabled never went true";
+  EXPECT_TRUE(status_ok) << "blade mow_esc_status never reached ESC_STATUS_OK (handshake/state); "
+                         << "first blade-direction bytes seen: [" << blade.toHead() << "]";
+
+  EXPECT_NE(run.logTail().find("Starting xesc driver"), std::string::npos)
+      << "the H2 facade was never constructed on this port";
+  EXPECT_NE(run.logTail().find("setMowEnabled(en=1"), std::string::npos)
+      << "the mow service call never reached the node's setMowEnabled handler";
+
+  blade.finish();
+  run.finish();
+}
+
 
 int main(int argc, char **argv) {
   ::testing::InitGoogleTest(&argc, argv);
