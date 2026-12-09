@@ -32,7 +32,7 @@ will port it.
 | `mower_comms` | [`CMakeLists.txt:171`](CMakeLists.txt#L171) | **yes** — [`_comms.launch:8-17`](../open_mower/launch/include/_comms.launch#L8) | the bridge described here |
 | `antislip` | [`CMakeLists.txt:179`](CMakeLists.txt#L179) | **yes** — [`_comms.launch:19-23`](../open_mower/launch/include/_comms.launch#L19) | slip detector; publishes a capped twist on `/antislip_vel` |
 | `uss_slowdown_costmap` | [`CMakeLists.txt:191`](CMakeLists.txt#L191) | **yes** — [`_comms.launch:28-32`](../open_mower/launch/include/_comms.launch#L28) | time-to-collision slowdown from the fused ultrasonic costmap |
-| `uss_slowdown` | [`CMakeLists.txt:185`](CMakeLists.txt#L185) | **no** — commented out at [`_comms.launch:33-44`](../open_mower/launch/include/_comms.launch#L33) | the older raw-range version; kept as the choose-one alternative (see its header comment) |
+| `uss_slowdown` | **not built on this branch — the target does not exist here.** The `add_executable(uss_slowdown …)` line of the ROS 1 base ([`CMakeLists.txt:185`](CMakeLists.txt#L185) in the base) was **withheld at its old position** on port: [the comment at `CMakeLists.txt:97-99`](CMakeLists.txt#L97) carries the reason (H5 brief §0.2: not ported by H5; a ported copy would double-drive `/uss_vel` with the costmap node); the source file stays on disk **unedited and uncompiled** | **no** — even in the base it was commented out at [`_comms.launch:33-44`](../open_mower/launch/include/_comms.launch#L33) | the older raw-range version; kept as the choose-one alternative, deferred at the target like `odrive_ros_control`'s sibling node is deferred in its launch file — the build-set signal is the table row, not only the CMake comment |
 
 `uss_slowdown` and `uss_slowdown_costmap` both publish `/uss_vel` and are **mutually exclusive by
 construction** — see [`uss_slowdown_costmap.cpp:1-12`](src/uss_slowdown_costmap.cpp#L1). Only the
@@ -144,24 +144,30 @@ replaced is kept below as the *why*, because the port preserved the behaviour, n
 
 - The node keeps a **client to `/mower_logic`'s parameters** (`rclcpp::AsyncParametersClient`). The 61
   config names are fetched as **one startup batch** (`get_parameters(names)`), then kept fresh by two
-  paths: an `on-set` callback plus a filtered `/parameter_events` subscription (any change among the 61
-  triggers an async re-fetch — the store is the source; event payloads can be partial), and a 5 s wall
-  timer retry while the fetch has not completed.
+  paths: a filtered `/parameter_events` subscription (`event.node == "/mower_logic"` ∩ the 61 names —
+  any change triggers an async re-fetch; the store is the source of truth, event payloads can be
+  partial), and a 5 s wall timer retry while the fetch has not completed. **There is no `on-set`
+  callback on this node and none was ported:** `add_on_set_parameters_callback` is server-side
+  machinery — in this tree it is registered by `/mower_logic` itself and, in the gate suite, by the
+  stand-in `/mower_logic` stub; the client's only push signal is the events subscription.
 - **Downward (params → board):** a completed fetch runs the same `reconfigCB` body as ROS 1 — mirror the
   whole config, schedule the 17 battery/charge parameters, parse `emergency_input_config` /
   `uss_input_config`, and schedule `CONFIGURATION_SAVE` (flash). The *unconditional-on-any-change* shape
   is preserved deliberately (same serial traffic, same EEPROM question).
 - **Upward (board → params):** `configTracker` → `handleLowLevelConfig` maps the same 17 addresses onto
-  the same 17 names and writes back **only if dirty**, via `write_config_to_logic()`: per-name
-  `set_parameters` calls (there is no whole-blob `setConfiguration` in ROS 2). The arbitration rule
+  the same 17 names and writes back **only if dirty**, via `writeConfigToLogic()` (:713): **one
+  batched** `set_parameters` call carrying the changed names, whose **per-name results** are inspected
+  (there is no whole-blob `setConfiguration` in ROS 2 — the per-name verdicts arrive in the result
+  vector). The arbitration rule
   therefore changed **in kind**, under the ruling: from *last whole-blob writer wins* to **per-name last
   write wins**, with the refusal path visible — a name refused by `/mower_logic`'s on-set callback is
   logged per name (`write-back refused by /mower_logic: '<name>': …`), which the ROS 1 blob write could
   not report (measured in the gate suite: 61 refusal lines when a stub refuses at the source, raw/46).
 - Two measured Jazzy facts the implementation carries: a batch `get_parameters` containing **any**
-  NOT_SET name delivers an **empty** vector to the callback (raw/42), and the handle returned by
-  `add_on_set_parameters_callback` must be kept alive — a discarded handle silently deregisters the
-  callback (raw/45). Both are pinned in the gate suite.
+  NOT_SET name delivers an **empty** vector to the callback (raw/42), and — server-side, on whoever
+  registers it (the stub in the gate suite; `mower_comms` itself registers none) — the handle returned
+  by `add_on_set_parameters_callback` must be kept alive, because a discarded handle silently
+  deregisters the callback (raw/45). Both are pinned in the gate suite.
 
 **The ROS 1 shape (why the section was written the way it was):** one dynamic_reconfigure server, three
 clients, this package the one that writes back; `reconfigCB` (:1052) mirrored the whole blob, `:976`
@@ -199,7 +205,7 @@ per-body layout collapsed with the deploy rework (task-65 chain).
 `antislip` reads: `integration_time` 2.0, `absolute_angular_difference` 0.45, `slip_ratio_threshold` 0.95,
 `wheel_noise_angular_threshold` 0.1, `antislip_vel` 0.3, `angular_antislip_timeout` 1.0, plus the
 `imu_in`/`twist_in` remapped input names — all declared by the node at the type it reads
-([antislip.cpp](src/antislip.cpp)). `uss_slowdown_costmap` declares its 19+ parameters with the same
+([antislip.cpp](src/antislip.cpp)). `uss_slowdown_costmap` declares its 18 parameters with the same
 defaults as ROS 1; launch overrides `ttc_threshold` to 0.8 and `stop_distance` to 0.15.
 
 ## Serial protocol to the sensorboard
@@ -323,7 +329,9 @@ Everything below runs in the dev image against the branch; no gate here needs a 
   writing config from the app repeatedly, board EEPROM wear is a real question.
 - `highLevelClient` (`:1166`) is created and never used — is the physical UI button path coming back, or
   should the client and the commented handler at [`:828-867`](src/mower_comms.cpp#L828) be deleted?
-- `antislip` calls `ros::init(…, "slip_detector")` ([`antislip.cpp:148`](src/antislip.cpp#L148)) while the
+- `antislip` names its node **`slip_detector`** at construction (`make_shared<rclcpp::Node>("slip_detector")`,
+  [`antislip.cpp:161`](src/antislip.cpp#L161) — the ROS 1 `ros::init(…, "slip_detector")` at base :148,
+  ported) while the launch names the
   launch names the node `antislip` ([`_comms.launch:19`](../open_mower/launch/include/_comms.launch#L19)).
   Harmless, but it means the graph name and the binary's own name disagree.
 - Is `uss_slowdown` (the raw-range node) still wanted, or is it dead weight kept only as a rollback?

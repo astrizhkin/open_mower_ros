@@ -146,7 +146,9 @@ python3 -B tools/wire_census.py check --profile <profile> --state <NAME=value â€
 # a declared-not-live allow entry explaining exactly one row, and a bogus entry failing STALE-ALLOW.
 # Transcripts: `team/epic/epic-1-ros2/acceptance/T65/raw/` (capture scripts beside them in
 # `acceptance/T65/scripts/`). Adding a graph = adding a profile (launch files + packages +
-# conditional names) to PROFILES in the tool; H5's mower_comms graph is the next one.
+# conditional names) to PROFILES in the tool. Graphs that HAVE profiles now: `gps-radio` (T65) and
+# `mower-comms` (H5 â€” its pair transcripts are in `acceptance/H5/raw/`). Which graph is next is
+# named by that task's brief, not by this page.
 ```
 
 **The counts inside these proving lines belong to the instruments, not to this page.** The census
