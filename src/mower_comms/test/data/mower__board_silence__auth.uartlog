@@ -1,0 +1,1 @@
+# uartlog/v1 session=board_silence iface=mower_ll port=/dev/ttyAMA1 baud=115200 protocol=mower_ll fw=na provenance=authored@98193f02ae03082738333db74d56f64e279184b3 host=devbox rec_tool=team/tools/fixtures/mower_ll_author.py tx_tap=na note=no packets from the LL board for 10 s (open port, silent board)
