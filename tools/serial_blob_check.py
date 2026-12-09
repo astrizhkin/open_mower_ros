@@ -13,13 +13,13 @@ the gap — a vendored-serial gate pinning blob id AND file mode. This is that g
 **The pinned set.** Six paths — the vendored library: license, three headers, two sources —
 pinned as (path, git blob id, git mode) triples below. Provenance, stated because it is a
 fixture and fixtures are where trust is placed: the table is the H0 table, anchored to
-upstream `wjwwood/serial @ 69e0372cf0d3…`; every id and every mode in this file was then
-re-derived from THIS repository at `ros2_dev @ 4bc5325dfe71…` (2026-12-09) by two independent
-routes — the committed tree (`git ls-tree -r`) and the checked-out bytes (`git hash-object` +
-`stat`) — and both routes matched the table. The sandbox has no route to re-fetch upstream
-(the same limit the H2 review records), so the H0 table is the upstream anchor and the two
-in-tree derivations are this file's own evidence; if upstream and the H0 table ever disagree,
-the disagreement is an epic decision, not something to silently re-pin here.
+upstream `wjwwood/serial @ 69e0372cf0d3796e84ce9a09aff1d74496f68720`; on 2026-12-09 that
+table was re-derived from THREE independent routes and all three agree with it, pair by pair
+and mode by mode — upstream itself (anonymous bare clone, `git ls-tree -r 69e0372…`, which
+also confirmed upstream HEAD *is* that pin), this repository's committed tree (`git ls-tree
+-r` at `ros2_dev 4bc5325…`), and the checked-out bytes (`git hash-object` + `stat`). The
+upstream transcript is `team/epic/epic-1-ros2/acceptance/T66/raw/05-…`. If a future upstream
+and this table ever disagree, that is an epic decision, not something to silently re-pin here.
 
 **What it examines, per pinned path:** the blob id of the file's current bytes — git's own
 formula, sha1 over `blob <len>\0` + content — and its mode as git records it: `100755` when
