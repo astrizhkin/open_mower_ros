@@ -32,7 +32,9 @@ double sum_wheel_rotation;
 rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_pub;
 
 bool angularSlip;
-rclcpp::Time angularSlipStarted;
+// ROS-sourced zero stamp: the slip math subtracts these against message stamps
+// (rclcpp Time operators throw on source mismatch — same fix as mower_comms.cpp, H5)
+rclcpp::Time angularSlipStarted(0, 0, RCL_ROS_TIME);
 
 //configuration
 double antislipVel;

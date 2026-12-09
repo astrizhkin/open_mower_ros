@@ -96,17 +96,17 @@ static const double CLEAR_SENTINEL = 1000.0;  // "no obstacle in front"
 
 // ---- state ----
 static nav_msgs::msg::OccupancyGrid grid;      // latest grid
-static rclcpp::Time grid_time;
+static rclcpp::Time grid_time(0, 0, RCL_ROS_TIME);
 
 static double meas_vx = 0.0;
-static rclcpp::Time measured_vel_time;
+static rclcpp::Time measured_vel_time(0, 0, RCL_ROS_TIME);
 static bool measured_vel_valid = false;
 
 static geometry_msgs::msg::Twist last_nav_vel;
-static rclcpp::Time last_nav_vel_time;
+static rclcpp::Time last_nav_vel_time(0, 0, RCL_ROS_TIME);
 
 static geometry_msgs::msg::PolygonStamped footprint_msg;  // latest costmap footprint (map frame)
-static rclcpp::Time footprint_time;
+static rclcpp::Time footprint_time(0, 0, RCL_ROS_TIME);
 static bool have_footprint = false;
 
 static uint8_t hl_state = mower_msgs::msg::HighLevelStatus::HIGH_LEVEL_STATE_NULL;
@@ -300,7 +300,7 @@ static void computeAndMaybeOverride()
   // flapping at the timeout edge) — a silently running fallback is bad
   static bool src_logged = false;
   static bool last_from_topic = false;
-  static rclcpp::Time last_src_log;
+  static rclcpp::Time last_src_log(0, 0, RCL_ROS_TIME);
   if ((!src_logged || from_topic != last_from_topic) &&
       now - last_src_log > rclcpp::Duration::from_seconds(1.0)) {
     if (from_topic)

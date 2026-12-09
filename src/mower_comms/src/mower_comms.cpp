@@ -110,11 +110,17 @@ rclcpp::Publisher<geometry_msgs::msg::TwistStamped>::SharedPtr measured_vel_pub;
 
 COBS cobs;
 
+// A default-constructed rclcpp::Time carries RCL_SYSTEM_TIME; every zero-stamp in this file is
+// compared against the NODE CLOCK (RCL_ROS_TIME) — Jazzy's Time operators throw on a source
+// mismatch ("can't subtract times with different time sources [1 != 2]", reproduced at
+// acceptance/H5/raw/35). All zero/initial Time stamps are therefore built ROS-sourced.
+rclcpp::Time zeroRosTime() { return rclcpp::Time(0, 0, RCL_ROS_TIME); }
+
 // 8 bits of high level emergency set/reset in ROS
 uint8_t emergency_high_level_bits = 0;
 std::string emergency_high_level_reasons[] = {"", "", "", "", "", "", "", ""};
-rclcpp::Time emergency_high_level_end[] = {rclcpp::Time(0), rclcpp::Time(0), rclcpp::Time(0), rclcpp::Time(0),
-                                           rclcpp::Time(0), rclcpp::Time(0), rclcpp::Time(0), rclcpp::Time(0)};
+rclcpp::Time emergency_high_level_end[] = {zeroRosTime(), zeroRosTime(), zeroRosTime(), zeroRosTime(),
+                                           zeroRosTime(), zeroRosTime(), zeroRosTime(), zeroRosTime()};
 
 // True, if the LL board thinks there should be an emergency
 uint8_t emergency_low_level_bits = 0;
@@ -124,7 +130,7 @@ bool allow_send = false;
 
 // Current speeds (duty cycle) for the three ESCs
 geometry_msgs::msg::Twist last_cmd_twist;
-rclcpp::Time last_cmd_twist_time(0.0);
+rclcpp::Time last_cmd_twist_time = zeroRosTime();
 float speed_mow = 0;
 uint8_t mower_enabled = 0;
 uint8_t mower_direction = 0;
@@ -167,15 +173,15 @@ std::unique_ptr<DriveInterface> wheel_drive;
 xesc_msgs::msg::XescStateStamped last_mow_status;
 
 double prev_wheel_pos_rl, prev_wheel_pos_fl, prev_wheel_pos_rr, prev_wheel_pos_fr;
-rclcpp::Time prev_wheel_pos_stamp;
+rclcpp::Time prev_wheel_pos_stamp = zeroRosTime();
 
 bool has_prev_wheel_tick_msg= false;
 
 std::mutex ll_status_mutex;
 struct ll_status last_ll_status = {0};
-rclcpp::Time last_ll_status_time(0.0);
-rclcpp::Time last_ll_status_processed_time(0.0);
-rclcpp::Time last_ll_status_esc_enabled(0.0);
+rclcpp::Time last_ll_status_time = zeroRosTime();
+rclcpp::Time last_ll_status_processed_time = zeroRosTime();
+rclcpp::Time last_ll_status_esc_enabled = zeroRosTime();
 rclcpp::Time last_uss_probe_time[USS_COUNT];
 
 int contact_mode[CONTACT_COUNT];
@@ -292,7 +298,7 @@ void updateEmergencyBits() {
       RCLCPP_WARN_STREAM(node->get_logger(), "[mower_comms] Autoreset emergency bit " << bit << " having reason "
                                                                << emergency_high_level_reasons[bit]);
       emergency_high_level_bits &= ~(1 << bit);
-      emergency_high_level_end[bit] = rclcpp::Time(0);
+      emergency_high_level_end[bit] = zeroRosTime();
     }
   }
 
@@ -314,7 +320,7 @@ void updateEmergencyBits() {
     RCLCPP_WARN_STREAM(node->get_logger(), "[mower_comms] Kill switch pressed, resetting all HL emergency bits");
     for (uint8_t bit = 0; bit < 8; bit++) {
       emergency_high_level_reasons[bit] = "";
-      emergency_high_level_end[bit] = rclcpp::Time(0);
+      emergency_high_level_end[bit] = zeroRosTime();
     }
     emergency_high_level_bits = 0;
   }
@@ -352,8 +358,8 @@ void publishActuators() {
 
   // Reset velocity integrator when robot is idle (zero commanded velocity)
   {
-    static rclcpp::Time zero_vel_start;
-    static rclcpp::Time last_integrator_reset;
+    static rclcpp::Time zero_vel_start = zeroRosTime();
+    static rclcpp::Time last_integrator_reset = zeroRosTime();
     static constexpr double INTEGRATOR_RESET_INTERVAL_SEC = 10.0;
 
     bool is_zero_vel = (execute_vel.linear.x == 0.0 && execute_vel.angular.z == 0.0);
@@ -741,7 +747,7 @@ void writeConfigToLogic() {
  * LowLevel reboots or flash period.
  */
 struct {
-  rclcpp::Time last_config_req;    // Time when last config request was sent
+  rclcpp::Time last_config_req = zeroRosTime();    // Time when last config request was sent
   unsigned int tries_left = 0;  // Remaining request tries before giving up
   std::vector<AddressAndValue> scheduledUpdates;
   std::vector<AddressAndValue> executedUpdates;
@@ -914,7 +920,7 @@ void setEmergencyMode(std::shared_ptr<rmw_request_id_t>,
                                                               << "] duration " << duration.seconds());
       emergency_high_level_reasons[emergency_bit] = req->reason;
       emergency_high_level_end[emergency_bit] =
-          duration.nanoseconds() == 0 ? rclcpp::Time(0) : nowTime() + duration;
+          duration.nanoseconds() == 0 ? zeroRosTime() : nowTime() + duration;
     }
     emergency_high_level_bits |= emergency_code;
   } else {
@@ -922,7 +928,7 @@ void setEmergencyMode(std::shared_ptr<rmw_request_id_t>,
       RCLCPP_WARN_STREAM(node->get_logger(), "[mower_comms] Clear emergency bit " << (int)emergency_bit << " with reason [" << req->reason
                                                            << "]");
       emergency_high_level_reasons[emergency_bit] = req->reason;
-      emergency_high_level_end[emergency_bit] = rclcpp::Time(0);
+      emergency_high_level_end[emergency_bit] = zeroRosTime();
     }
     emergency_high_level_bits &= ~emergency_code;
   }
@@ -1390,6 +1396,10 @@ void requestLogicConfig() {
 int main(int argc, char **argv) {
   rclcpp::init(argc, argv);
   node = std::make_shared<rclcpp::Node>("mower_comms");
+
+  // the USS probe stamps are read before they are first written (the diff-vs-timeout logic);
+  // seed them ROS-sourced — see zeroRosTime() above.
+  for (int i = 0; i < USS_COUNT; ++i) last_uss_probe_time[i] = zeroRosTime();
 
   // ── Parameters (§2.6 name freeze, typo'd cmd_vel_timout included) ──
   // The four the ROS 1 original read through paramNh WITHOUT a default (getParam, `Quitting.`
