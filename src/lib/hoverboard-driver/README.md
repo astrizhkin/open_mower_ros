@@ -8,6 +8,15 @@ sitting on top of it.
 Note the two spellings: the **directory** is `hoverboard-driver`, the **ROS package** is `hoverboard_driver`.
 Cite each by its own.
 
+**What this package builds on the ROS 2 branch (H5, h5-brief §0.4): the two `msg/` interfaces only.**
+The `COLCON_IGNORE` marker is gone and the package is `ament_cmake`, but it is a **msgs-only
+carve-out**: `HoverboardState.msg` / `HoverboardStateStamped.msg` build under the unchanged package
+name (the wire type token is record contract), while the **driver executable stays deferred, at the
+target, with the reason** (CMakeLists comment quoting ladder §7: it breaks only hoverboard4x4 bodies,
+and the STRIGA selection is `odrive_can4x4`). Every other sentence on this page describes the ROS 1
+line — on `ros2_dev` no `hoverboard_driver` node can start, so its topic/parameter surface is inert
+(`tools/PACKAGE_STATE.txt` says which state it is actually in).
+
 ## Where it runs
 
 `_comms.launch:46` includes `_$(env OM_DRIVE_ESC_TYPE).launch`, so `OM_DRIVE_ESC_TYPE=hoverboard4x4` selects
