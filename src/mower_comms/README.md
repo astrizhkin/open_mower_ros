@@ -2,7 +2,11 @@
 
 **TIER: contract.** This package owns the boundary between ROS and the low-level boards, and it owns the
 one bidirectional configuration loop in the system. Everything below was read from the files linked; line
-numbers are from `HW_0.1.X_ROS2`.
+numbers are from `HW_0.1.X_ROS2` **except where marked [H5]** — the ROS 2 port (branch `task/H5-mower-comms`,
+port commit `52a0bc4`) kept the C++ structure line-for-line where possible, but it did move lines: the
+ROS 1 line anchors below still describe the ROS 1 base, which is the tree this page was written against.
+Where the port *changed the fact*, the section itself was rewritten (configuration loop, parameter
+surface, serial dependency, simulation) rather than leaving a ROS 1 sentence with an H5 footnote.
 
 The single sentence that matters most: **`mower_comms` is the safety gate.** Every twist in the system —
 navigation, logic, teleop, ultrasonic slowdown, anti-slip — is muxed to `/cmd_vel` and arrives here; this
@@ -132,91 +136,71 @@ the 50 ms timer ([`:196-205`](src/mower_comms.cpp#L196)). A kill-switch press (a
 
 ## The configuration loop — the reason this page is contract tier
 
-One server, three clients, and this package is the client that **writes back**.
+**[H5] This section describes the ROS 2 port as shipped on `task/H5-mower-comms`; the ROS 1 shape it
+replaced is kept below as the *why*, because the port preserved the behaviour, not the plumbing.**
 
-```
-mower_logic  ── dynamic_reconfigure server "/mower_logic" (MowerLogicConfig, 61 params)
-     ▲  callback reconfigCB (:1052)                    ▲ setConfiguration (:976)
-     │                                                │
-  mower_comms ─── reads (:1169) ── mirrors (:1055) ────┘
-     │
-     └── serial config protocol ──→ sensorboard EEPROM
-```
+`dynamic_reconfigure` does not exist in ROS 2 (no release, upstream archived), so the loop runs on the
+**parameter plane** — per the coordinator's ruling A. The contract as implemented:
 
-**Downward (ROS → board).** Every time the `mower_logic` config changes, `reconfigCB`
-([`:1052-1154`](src/mower_comms.cpp#L1052)) does all of the following, unconditionally:
+- The node keeps a **client to `/mower_logic`'s parameters** (`rclcpp::AsyncParametersClient`). The 61
+  config names are fetched as **one startup batch** (`get_parameters(names)`), then kept fresh by two
+  paths: an `on-set` callback plus a filtered `/parameter_events` subscription (any change among the 61
+  triggers an async re-fetch — the store is the source; event payloads can be partial), and a 5 s wall
+  timer retry while the fetch has not completed.
+- **Downward (params → board):** a completed fetch runs the same `reconfigCB` body as ROS 1 — mirror the
+  whole config, schedule the 17 battery/charge parameters, parse `emergency_input_config` /
+  `uss_input_config`, and schedule `CONFIGURATION_SAVE` (flash). The *unconditional-on-any-change* shape
+  is preserved deliberately (same serial traffic, same EEPROM question).
+- **Upward (board → params):** `configTracker` → `handleLowLevelConfig` maps the same 17 addresses onto
+  the same 17 names and writes back **only if dirty**, via `write_config_to_logic()`: per-name
+  `set_parameters` calls (there is no whole-blob `setConfiguration` in ROS 2). The arbitration rule
+  therefore changed **in kind**, under the ruling: from *last whole-blob writer wins* to **per-name last
+  write wins**, with the refusal path visible — a name refused by `/mower_logic`'s on-set callback is
+  logged per name (`write-back refused by /mower_logic: '<name>': …`), which the ROS 1 blob write could
+  not report (measured in the gate suite: 61 refusal lines when a stub refuses at the source, raw/46).
+- Two measured Jazzy facts the implementation carries: a batch `get_parameters` containing **any**
+  NOT_SET name delivers an **empty** vector to the callback (raw/42), and the handle returned by
+  `add_on_set_parameters_callback` must be kept alive — a discarded handle silently deregisters the
+  callback (raw/45). Both are pinned in the gate suite.
 
-1. copies the whole config into a local mirror (`:1055`);
-2. schedules **17 battery/charge parameters** to the board — `:1061-1081`, addresses in
-   [`ll_datatypes.h:184-203`](src/ll_datatypes.h#L184);
-3. parses `emergency_input_config` as a mini-DSL and schedules `CONTACT_ACTIVE_LOW` / `CONTACT_MODE` /
-   `CONTACT_TIMEOUT` per contact index (`:1087-1130`). The grammar is one token per contact, comma
-   separated: `!` active-low, `I` off, `M` monitor, `H` monitor + high-level latch, `E` low-level e-stop,
-   `S` low-level e-stop + kill-switch marker, digits = timeout;
-4. parses `uss_input_config` (`E` = active) and schedules `USS_ACTIVE` per index (`:1132-1147`);
-5. schedules `COMMAND = CONFIGURATION_SAVE` (`:1149`, enum at
-   [`ll_datatypes.h:174-177`](src/ll_datatypes.h#L174)) — i.e. **writes the board's flash**.
+**The ROS 1 shape (why the section was written the way it was):** one dynamic_reconfigure server, three
+clients, this package the one that writes back; `reconfigCB` (:1052) mirrored the whole blob, `:976`
+wrote the whole blob back. Everything that paragraph warned about — whole-blob arbitration, flash-save
+per change, the 17-address wire contract — still holds; only the transport changed.
 
-Consequence nobody states out loud: a reconfigure event for *any* parameter — even one this package ignores
-— re-pushes all 17 values, the whole contact/USS configuration, and a flash-save command over a 115200 baud
-serial line. That is the current behaviour, not a bug I fixed here, but it bounds how often the config
-should be written from the app or the web UI.
+## Parameter surface (node parameters)
 
-**Upward (board → ROS).** Config responses are collected by `configTracker`
-([`:612-726`](src/mower_comms.cpp#L612)) and, once the queue drains, `handleLowLevelConfig`
-([`:897-981`](src/mower_comms.cpp#L897)) maps **17 addresses back onto `mower_logic` parameters**
-([`:912-962`](src/mower_comms.cpp#L912)) — `charge_start_soc`, `charge_start_voltage`, `charge_stop_soc`,
-`charge_stop_voltage`, `charge_stop_current`, `charge_max_current`, `charger_max_voltage`,
-`charger_min_voltage`, `charge_min_battery_temperature`, `charge_max_battery_temperature`,
-`charge_stop_balancer_temperature`, `battery_empty_voltage`, `battery_full_voltage`, `battery_low_soc`,
-`battery_low_voltage`, `battery_shutdown_soc`, `battery_shutdown_voltage` — and then, if any changed:
+**[H5] The ROS 1 `~` private-namespace list below is superseded: the names are unchanged (including the
+`cmd_vel_timout` typo — it is a wire name) but they are node parameters now, declared by the node, with
+the H4 rule applied — every parameter the node reads is declared at the type it reads, and the four
+required ones keep the refusal shape (empty string / missing → node refuses to start, same fatal as
+ROS 1).**
 
-```cpp
-if(dirty) reconfigClient->setConfiguration(mower_logic_config);   // :976
-```
-
-That call sends the **entire 61-parameter blob**, not the 17 that changed. The contact and USS groups are
-deliberately *not* mapped back (commented at [`:963-970`](src/mower_comms.cpp#L963)); anything else warns
-([`:971`](src/mower_comms.cpp#L971)).
-
-**What a second writer does.** Because `:976` writes the whole mirror, any change made elsewhere between
-the callback at `:1055` and the write at `:976` is **overwritten with the stale value**. Today's arbitration
-is "last whole-blob writer wins", with no audit trail. The tracker also assumes in-order responses: an
-unexpected address aborts the queue match with an error ([`:702`](src/mower_comms.cpp#L702)) and it retries
-up to 5 times per entry ([`:630`](src/mower_comms.cpp#L630), [`:710-725`](src/mower_comms.cpp#L710)).
-
-**Why this is the migration's biggest gap.** `dynamic_reconfigure` does not exist in ROS 2 at all — no
-release for any distro, upstream archived. There is no typed config blob to set, so `:976` has no target.
-A naive translation to individually-named parameters silently changes the conflict rule from
-*last whole blob wins* to *last individual parameter wins*, and nothing in this repository tests the config
-path. The redesign (who may write each of the 61, and who wins) is an owner decision, not an implementation
-detail — see the migration plan §4 and board task `M3.0`.
-
-## Parameter surface (`~` private namespace)
-
-| parameter | default | required? | read at |
-|---|---|---|---|
-| `ll_serial_port` | — | **required**, node exits without it | `:1172` |
-| `wheel_radius_m` | — | **required** | `:1177` |
-| `wheel_separation_m` | — | **required** | `:1182` |
-| `mower_esc_enabled` | — | **required** | `:1187` |
-| `cmd_vel_timout` *(sic — the name has a typo in the code)* | `1.0` | optional | `:1192` |
-| `publish_mag` | `false` | optional | `:1196` |
-| `drive_type` | `"odrive"` | optional | `:1201` |
-| `imu_accel_axes`, `imu_gyro_axes` | — | **required**, format `"+x-y-z"` | `:1203`, `:1207`, parser [`:1022-1050`](src/mower_comms.cpp#L1022) |
-| `mower_xesc/xesc_type` | — | only used when `mower_esc_enabled` is true | [`:1218-1222`](src/mower_comms.cpp#L1218) |
+| parameter | default | required? | ROS 1 read | [H5] notes |
+|---|---|---|---|---|
+| `ll_serial_port` | — | **required**, node exits without it | `:1172` | the hw-comm seam opens THIS path (`ProxySerial`) — see Hardware below |
+| `wheel_radius_m` | — | **required** | `:1177` | |
+| `wheel_separation_m` | — | **required** | `:1182` | |
+| `mower_esc_enabled` | — | **required** | `:1187` | also gates the blade facade |
+| `cmd_vel_timout` *(sic — the name has a typo in the code)* | `1.0` | optional | `:1192` | |
+| `publish_mag` | `false` | optional | `:1196` | |
+| `drive_type` | `"odrive"` | optional | `:1201` | the if/if-else fatal shape is PRESERVED, not fixed (hazard 5) |
+| `imu_accel_axes`, `imu_gyro_axes` | — | **required**, format `"+x-y-z"` | `:1022-1050` | refusal on unparseable |
+| `mower_xesc.xesc_type` (+ `serial_port`, `motor_pole_pairs`, `has_motor_temp`, `min_motor_rpm_critical`, `min_motor_rpm`, `max_motor_rpm`) | — | only used when `mower_esc_enabled` is true | `:1218-1222` | [H5] dotted names under the `mower_xesc.` prefix, declare-if-unset with a NOT_SET default; the blade values are copied to the flat leaf names the H2 façade (`xesc_driver::XescDriver` → `vesc_driver::VescDriver`) reads — the façade declares-if-unset on its side too, and the `~/mower_xesc` sub-handle of ROS 1 is what the dotted prefix re-derives |
+| `hwcomm_publish` | `false` | optional | — (new, seam) | **the hw-comm tap**: true ⇒ every byte read/written on the serial port is published on `hwcomm_topic` (default `/hwcomm/serial_traffic`, type `hwcomm_msgs/msg/SerialTraffic`). OFF is byte-identical to a tap-less binary; the pair gate for THIS port is H5 G7 (drift 0 both states + two red controls, acceptance/H5/raw/98) |
+| `hwcomm_topic` | `/hwcomm/serial_traffic` | optional | — (new, seam) | only honoured when `hwcomm_publish` is true |
 
 `ll_serial_port`, `wheel_radius_m`, `wheel_separation_m` and `mower_esc_enabled` are supplied by
-[`_comms.launch:9-16`](../open_mower/launch/include/_comms.launch#L9) from
-`params/hardware_specific/$(OM_BODY)/comms_params.yaml` (or an out-of-tree file when `OM_EXT_COMMS_PARAMS`
-is set) plus `OM_WHEEL_RADIUS_M`, `OM_WHEEL_SEPARATION_M`, `OM_ENABLE_MOWER`.
+[`_comms.launch.py`](../open_mower/launch/ros2/include/_comms.launch.py) from
+`params/deployed/comms_params.yaml` (STRIGA; plus the `OM_*` env overrides), and the
+`mower_xesc.*` values live in that same file — the ROS 1 `$(find open_mower)/params/hardware_specific/`
+per-body layout collapsed with the deploy rework (task-65 chain).
 
 `antislip` reads: `integration_time` 2.0, `absolute_angular_difference` 0.45, `slip_ratio_threshold` 0.95,
-`wheel_noise_angular_threshold` 0.1, `antislip_vel` 0.3, `angular_antislip_timeout` 1.0
-([`antislip.cpp:158-176`](src/antislip.cpp#L158)). `uss_slowdown_costmap` reads 19 parameters with defaults
-at [`uss_slowdown_costmap.cpp:382-420`](src/uss_slowdown_costmap.cpp#L382); the launch overrides
-`ttc_threshold` to 0.8 and `stop_distance` to 0.15
-([`_comms.launch:29-31`](../open_mower/launch/include/_comms.launch#L29)).
+`wheel_noise_angular_threshold` 0.1, `antislip_vel` 0.3, `angular_antislip_timeout` 1.0, plus the
+`imu_in`/`twist_in` remapped input names — all declared by the node at the type it reads
+([antislip.cpp](src/antislip.cpp)). `uss_slowdown_costmap` declares its 19+ parameters with the same
+defaults as ROS 1; launch overrides `ttc_threshold` to 0.8 and `stop_distance` to 0.15.
 
 ## Serial protocol to the sensorboard
 
@@ -237,26 +221,58 @@ before sending anything ([`:1266-1282`](src/mower_comms.cpp#L1266)).
 
 ## Hardware dependencies, and what runs in simulation
 
-- **Serial device** for the sensorboard (`ll_serial_port`). The `serial` library is a hard dependency
-  ([`package.xml:17`](package.xml#L17)) and is **not ported to ROS 2 at all**.
+- **Serial device** for the sensorboard (`ll_serial_port`). **[H5]** The `serial` library is **vendored**
+  at [`src/lib/serial`](../lib/serial) — six frozen upstream files (bytes AND git modes are a branch
+  gate: the runner's vendored-serial blob check) — and the node no longer opens it directly: the link
+  runs through the **`hwcomm_proxy::ProxySerial` seam** (frozen contract, `ISerialPort`:
+  setPort/setBaudrate/setTimeout/open/close/isOpen/available/read/write). `hwcomm_publish: true` mirrors
+  every byte pair onto `hwcomm_topic`; the device path stays the node's parameter
+  (`/dev/ttyAMA1` in production) — the tap, not the port, is the new thing. A missing device is survivable:
+  the 5 s retry loop and the `allow_send` gating mean the node never exits on an absent board (H5 G8).
 - **Wheel drive backend**, chosen by `drive_type`: `odrive` → [`ODriveDrive.hpp`](src/ODriveDrive.hpp)
   (subscribes to `odrive_ros_control` output, calls the `odrive_driver/sdo` service at
   [`ODriveDrive.hpp:23`](src/ODriveDrive.hpp#L23)); `hoverboard` →
   [`HoverboardDrive.hpp`](src/HoverboardDrive.hpp). Which ESC stack actually starts is chosen one level up,
   by `OM_DRIVE_ESC_TYPE` → `_$(OM_DRIVE_ESC_TYPE).launch`
-  ([`_comms.launch:46`](../open_mower/launch/include/_comms.launch#L46)); the shipped value is
-  `odrive_can4x4` (`striga-container/striga.env:92`), and the only two options in the tree are
-  `_odrive_can4x4.launch` and `_hoverboard4x4.launch`.
+  ([`_comms.launch.py`](../open_mower/launch/ros2/include/_comms.launch.py)); the shipped value is
+  `odrive_can4x4`, and the only two options in the tree are `_odrive_can4x4.launch.py` and
+  `_hoverboard4x4.launch.py` — the hoverboard one starts on this branch only as the msgs-only carve-out
+  (driver deferred at the target, §0.4 of the H5 brief).
 - **Mower ESC** through `xesc_driver` ([`:1218-1222`](src/mower_comms.cpp#L1218)), only when
-  `mower_esc_enabled` is true.
+  `mower_esc_enabled` is true. **[H5]** the façade is the H2-ported `xesc_driver::XescDriver` →
+  `vesc_driver::VescDriver` (xesc_mini), and its serial tap already exists from H2 — H5 adds no site
+  there. The blade pairing (handshake → SET_DUTY on the wire → `/mower/status` blade fields) is proven
+  by the G5 leg of the pty gate suite.
 
-**Does it run in simulation? No — it is replaced.** With `OM_HW_SIMULATION=True` the launch starts
-`mower_simulation/mower_comms_sim` **under the node name `mower_comms`**
-([`_comms_sim.launch:8`](../open_mower/launch/include/_comms_sim.launch#L8)), which advertises the same
-surface — `mower/status`, `mower/uss`, `mower/bumper`, `imu/data_raw`, `cmd_vel_safe`,
-`mower/measured_vel` and both services ([`mower_comms_sim.cpp:400-411`](../mower_simulation/src/mower_comms_sim.cpp#L400)).
-The sim is a drop-in at the node-name and topic level, which is exactly why the surface above must not
-drift: the sim is the only thing QA can run without hardware.
+**Does it run in simulation? [H5] The real node now does — and the sim still replaces it by default.**
+After the port, `mower_comms` starts with no hardware at all: the serial link sits in its reconnect/silence
+loop, the graph surface (`mower/status`, `mower/uss`, `mower/bumper`, `imu/data_raw`, `cmd_vel_safe`,
+`mower/measured_vel`, all three services) is live, and the wire census profile agrees with it byte-exactly
+in both tap states (raw/98). With `OM_HW_SIMULATION=True` the launch still starts
+`mower_simulation/mower_comms_sim` **under the node name `mower_comms`** — the sim remains the scripted
+fake-board option; the ported node is the real binary replaying a fake board, and that difference matters
+for what a test can prove: see "How to test without hardware" below. The sim's drop-in surface is still
+why the topic list above must not drift.
+
+## How to test without hardware
+
+Everything below runs in the dev image against the branch; no gate here needs a board.
+
+- **Authored wire fixtures** — [`test/data/`](test/data) holds seven `uartlog/v1` LL sessions
+  (nominal, board_silence, emergency variants, blade pairing…) with a sha256 manifest; they are the
+  wire oracle, authored against the ROS 1 protocol (not recorded from this port).
+- **`comms_gates_pty_test`** (gtest, in `CMakeLists` under BUILD_TESTING) forks the **built binary** on a
+  stdlib pty and replays a fixture FROM-record by record: cmd_vel_safe forwarding (G2 shape), emergency
+  bits (G4), LL config request/response traffic (G3), and the G5 blade pairing against **H2's own
+  committed VESC fixtures** on a second pty. Run standalone:
+  `cd build/mower_comms && ./comms_gates_pty_test`.
+- **Graph legs** — `team/tools/fixtures/h5_comms_graph.py` brings up mower_comms + antislip +
+  uss_slowdown_costmap on a pty replay and runs a probe command at warm: hwcomm OFF/ON captures feed
+  `tools/wire_census.py check --profile mower-comms` (G6/G7: drift 0 both states, red on the two crossed
+  states); `hwcomm_publish: true` + a BEST_EFFORT subscriber gives the export-rate histogram (G1 Ⓥ).
+- **Reconnect/silence** — the `board_silence` fixture leg: the 5 s loop keeps running, `allow_send`
+  gates writes, the node never exits (G8).
+- Full gate-by-gate evidence: `team/epic/epic-1-ros2/acceptance/H5/run.md` (+ `raw/`, failures included).
 
 ## Change hazards
 
@@ -265,18 +281,18 @@ drift: the sim is the only thing QA can run without hardware.
    breaks the mapping at [`:912-962`](src/mower_comms.cpp#L912) *and* the push at
    [`:1061-1081`](src/mower_comms.cpp#L1061) — silently, because the switch has a `default:` that only
    warns.
-3. **`header.seq` has no ROS 2 target.** Four uses: [`:999`](src/mower_comms.cpp#L999) and
-   [`:1012`](src/mower_comms.cpp#L1012) (`seq++` for IMU and magnetometer), and
-   [`:1159`](src/mower_comms.cpp#L1159), [`:1160`](src/mower_comms.cpp#L1160) (initialised to 0 in `main`).
-   A ROS 2 `std_msgs/Header` has no `seq` field, so this code has nowhere to go — it must be deleted or
-   replaced with something else, not translated.
-4. **Undeclared build dependency on `mower_logic`.** The code includes `mower_logic/MowerLogicConfig.h`
-   ([`:45`](src/mower_comms.cpp#L45), [`:55`](src/mower_comms.cpp#L55)) but `mower_logic` appears in
-   **neither** [`CMakeLists.txt`](CMakeLists.txt) `find_package` list nor
-   [`package.xml`](package.xml). It builds only because the catkin superbuild puts every workspace
-   package's generated headers on the include path. `dynamic_reconfigure` is the same story in reverse: it
-   is in `find_package` ([`CMakeLists.txt:11`](CMakeLists.txt#L11)) but absent from `package.xml`.
-   Building this package on its own (`--only-pkg-with-deps`) will fail.
+3. **`header.seq` had no ROS 2 target — [H5] resolved by deletion.** Four uses at the base
+   ([`:999`](src/mower_comms.cpp#L999), [`:1012`](src/mower_comms.cpp#L1012), [`:1159-1160`](src/mower_comms.cpp#L1159)).
+   A ROS 2 `std_msgs/Header` has no `seq` field; the port deleted the counter and its increments
+   (nothing in this tree consumes it — checked against the consumers of `imu/data_raw` and `imu/mag` —
+   and per-message ordering is already carried by `stamp`).
+4. **Undeclared build dependency on `mower_logic` — [H5] resolved, and it was a real blind spot.** The
+   base built only because the catkin superbuild put every package's generated headers on the include
+   path. Under ament that stops being true the moment a package *consumes* the header across a package
+   boundary — H5 is that first consumer — so the port added `install + ament_export_include_directories`
+   to `mower_logic` (commit `e961adf`, the §1 allow-list exception the lead ACK'd) and
+   `find_package(mower_logic)` + `<depend>` here. The config types are the generated parameter-schema
+   header (`mower_logic/MowerLogicConfig.h`), kept as the single source for the 61 names.
 5. **`drive_type=hoverboard` kills the node at startup.** [`:1242-1249`](src/mower_comms.cpp#L1242) reads:
 
    ```cpp
