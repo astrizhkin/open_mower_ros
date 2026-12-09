@@ -207,7 +207,7 @@ no longer a plan, so it gets a factual description rather than a wish:
 - **The lists are derived artifacts.** A hand-edited expected-node list stops being a check; a change
   anywhere under `launch/ros2/**` is not finished until the lists are regenerated from it.
 - **The launch-side instruments split in two places.** In `tools/` **here** sit the two the branch
-  runner invokes: the dependency cross-check (step 8) and the deployed-params freshness check (step 9),
+  runner invokes: the dependency cross-check (step 11) and the deployed-params freshness check (step 12),
   plus the pinned lists they read. The instruments nothing in CI invokes — the node-list generator, the
   environment-parity checker and the readiness gate — were moved out of the repository by task-256
   (`TEAM.md` §5 rule 19) to the harness area at `team/tools/launch/`. `stub_graph.launch.py` and

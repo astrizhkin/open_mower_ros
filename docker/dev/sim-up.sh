@@ -27,7 +27,7 @@
 # The one owner-owned directory that IS bind-mounted, mower_params/, is mounted :ro:
 # every consumer of PARAMS_PATH in the launch tree is a reader (rosparam
 # command="load" / --params-file) and nothing in the stack writes there. The
-# deployed-params freshness gate (task-244, runner step 9) exists to detect those
+# deployed-params freshness gate (task-244, runner step 12) exists to detect those
 # files changing under us; a harness that could write to them would be both suspect
 # and witness (task-247).
 #

@@ -11,6 +11,7 @@ What is here, in one line each:
 | `check_manifests.py` | does every `package.xml` in the tree parse? |
 | `package_state.py` (+ `PACKAGE_STATE.txt`) | does the committed per-package state list match the tree, and is any package both "built" and excluded? |
 | `image_recipe_check.py` | does the dev image recipe declare packages that the image it runs in actually has? |
+| `recipe_source_delete_check.py` | do the **production** recipes delete a source path a package of this repository needs at configure time? |
 | `serial_blob_check.py` | are the six vendored-`serial` library files still byte- and mode-identical to the pinned upstream blob set? |
 | `config_census/` | is the recorded dynamic-reconfigure / plain-parameter surface still true, file by file? |
 | `wire_census.py` (+ `wire_census/EXPECTED_WIRES.<profile>.txt`) | do the topic/service/action **names** the tree declares match the names on a live graph capture, per state? (the capture is an input — see [AGENTS.md](AGENTS.md)) |
