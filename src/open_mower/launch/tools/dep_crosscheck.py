@@ -133,8 +133,10 @@ ALLOW = {
         # removes them, and this entry going stale is how that gets noticed.
         "joint_state_controller": "ros_control controller named by params/hardware_specific/STRIGA/drive4x4.yaml, loaded only by the ESC includes that OM_DRIVE_ESC_TYPE selects (hoverboard4x4 / odrive_can4x4); ROS 1 name, params unported (plan §4b.10)",
         "diff_drive_controller": "ros_control controller named by params/hardware_specific/STRIGA/drive4x4.yaml, loaded only by the ESC includes that OM_DRIVE_ESC_TYPE selects (hoverboard4x4 / odrive_can4x4); ROS 1 name, params unported (plan §4b.10)",
-        # Package dependency the graph USES but does not launch since task-72.
-        "e3_lib": "open_mower exec_depends e3_lib (package.xml:41) because the product radio path links it: xbot_driver_gps <depend>e3_lib</depend>, radio_node links its CRC-24Q helper, and the e3-payload wire names are remapped in include/_gps.launch.py for the bridge that consumes them. No e3_lib NODE is launched on this branch: the e3_lib/radio_bridge_node launch action was removed by task-72 (H4 review note 1: e3_lib is interfaces-only — tools/PACKAGE_STATE.txt — so the action made the GPS launch description fail and start 0 nodes), and the bridge returns at ladder step H6 when e3_lib itself is ported. The entry going STALE is how that landing gets noticed — this checker fails stale entries by design, so H6 must delete this line when it re-adds the action.",
+        # (H6, 2026-12-09: the `e3_lib` entry this file had since task-72 is DELETED here per
+        # its own instruction — "this checker fails stale entries by design, so H6 must delete
+        # this line when it re-adds the action". The action was re-added with task-79; the
+        # designed STALE-ALLOW red before this deletion: acceptance/H6/raw/09.)
     },
     "pinned-not-declared": {
         # The pinned hardware list names a package the manifest does not declare. This
