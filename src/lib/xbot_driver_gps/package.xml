@@ -32,11 +32,14 @@
     pinned commit (ladder G2: "keep the build-time fetch at pin 66cc95850cda..."),
     declared nowhere here because nothing outside this package depends on it.
 
-    rtcm_msgs / nmea_msgs: declared here as the sources use them; they are NOT in
-    the current dev image (step-0 probe 2026-12-08, exact candidates recorded in
-    acceptance/H4/raw/00 and the D6c ask). open_mower already exec_depends
-    rtcm_msgs (open_mower/package.xml:64); nmea_msgs is the gap the brief §0.5(d)
-    found and the lead's D6c commission closes.
+    rtcm_msgs / nmea_msgs: declared here as the sources use them; BOTH are in the
+    pinned dev image this ladder runs on — measured 2026-12-09 on the D6c pin
+    (sha256:083bd87e1a35...: ros-jazzy-rtcm-msgs 1.1.6, ros-jazzy-nmea-msgs 2.1.0,
+    acceptance/H4/raw/48a). The older sentence claiming they were NOT in the dev
+    image was true of the pre-D6c image only (H4 step-0 probe 2026-12-08,
+    acceptance/H4/raw/00 — the gap brief §0.5(d) found and D6c closed by image
+    content); review.md C6 flagged the stale claim, this row fixes it.
+    open_mower already exec_depends rtcm_msgs (open_mower/package.xml:64).
   -->
   <depend>rclcpp</depend>
   <depend>std_msgs</depend>
