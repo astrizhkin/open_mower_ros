@@ -12,6 +12,7 @@ What is here, in one line each:
 | `package_state.py` (+ `PACKAGE_STATE.txt`) | does the committed per-package state list match the tree, and is any package both "built" and excluded? |
 | `image_recipe_check.py` | does the dev image recipe declare packages that the image it runs in actually has? |
 | `config_census/` | is the recorded dynamic-reconfigure / plain-parameter surface still true, file by file? |
+| `wire_census.py` (+ `wire_census/EXPECTED_WIRES.<profile>.txt`) | do the topic/service/action **names** the tree declares match the names on a live graph capture, per state? (the capture is an input — see [AGENTS.md](AGENTS.md)) |
 
 They are deliberately **not** the launch-side instruments: `dep_crosscheck.py` and
 `deployed_params_check.py` live in
@@ -32,7 +33,10 @@ How to run them, with the exit code and the output line that proves each one wor
 **Which of them run automatically is a specific answer, not "all of them".** `docker/branch-check.sh`
 runs five of the instruments on this page — `check_manifests.py`, `config_census/census.py --expect`,
 `config_census/plain_reads.py --expect`, `image_recipe_check.py`, `package_state.py check` — at steps
-1, 3, 4, 5 and 7, between the ignore generator and the build. **Every instrument this page lists is one
-of those five.** Anything else the team runs — the census drift diff, the MQTT contract check, the
+1, 3, 4, 5 and 7, between the ignore generator and the build. Until 2026-12-09 every instrument this
+page listed was one of those five; `wire_census.py` is the first exception and is honest about why:
+its LIVE side is a capture of a running graph, which the build-only runner cannot produce, so whether
+and where it joins the chain (as a capture step + a check step) is a decision for the next graph-level
+brief, not an accident. Anything else the team runs — the census drift diff, the MQTT contract check, the
 graph gates — was moved out of the repository by task-256 precisely because no runner step invokes it;
 its command lines live with it in `team/tools/README.md`, outside the product tree.
