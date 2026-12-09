@@ -192,6 +192,16 @@ PROFILES = {
             "live-not-declared": {
                 # rclcpp creates these on every node; no product literal declares them. They are
                 # exactly the "comments that lie" risk if unlisted, so they are stated.
+                # RESTORED (H5 review B1): commit 2c6a669 deleted this row while tidying the
+                # NEW mower-comms profile's allow list, calling it "stale" on the strength of
+                # THIS profile's captures — where /parameter_events indeed never appears (no
+                # node in that graph publishes a parameter event during the capture window).
+                # The gps-radio capture shows it live in BOTH tap states (T65 capture-off/-on;
+                # H5 review-raw/R8 pair went RED both states, drift 1, exactly this row), and
+                # the 12-step runner never invokes this tool, so nothing on the branch could
+                # see the regression. H5 re-fired both captures itself: acceptance/H5/raw/103.
+                "/parameter_events":
+                    "rclcpp built-in topic: every context publishes parameter events; no tree literal",
                 "/rosout":
                     "rclcpp built-in topic: every node creates a rosout publisher at construction; no tree literal",
                 "regex:^/(xbot_driver_gps|xbot_radio)/(describe_parameters|get_parameter_types|get_parameters|list_parameters|set_parameters|set_parameters_atomically|get_type_descriptions?)$":
