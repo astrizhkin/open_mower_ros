@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One reader for the pinned node lists, and one refusal for the union file.
 
-Two instruments touch these lists now: `dep_crosscheck.py` — runner step 8, in this directory —
+Two instruments touch these lists now: `dep_crosscheck.py` — runner step 11, in this directory —
 and `ready_gate.py`, the readiness gate, which lives in the harness area
 (`team/tools/launch/`, `TEAM.md` §5 rule 19) and imports this file from the tree. Before the
 rule changed there were four readers, two of them test scaffolding (`stub_node.py` and

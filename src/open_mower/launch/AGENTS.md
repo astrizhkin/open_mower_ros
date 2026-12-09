@@ -180,8 +180,8 @@ is installed and should be. Use the exact name.
 ## The launch-side gates
 
 Two instruments live in `launch/tools/`, so they are owned **here**, not by
-[../../../tools/AGENTS.md](../../../tools/AGENTS.md): `dep_crosscheck.py` (runner step 8) and
-`deployed_params_check.py` (runner step 9), plus the pinned node lists they read. Run them from the
+[../../../tools/AGENTS.md](../../../tools/AGENTS.md): `dep_crosscheck.py` (runner step 11) and
+`deployed_params_check.py` (runner step 12), plus the pinned node lists they read. Run them from the
 **repository root inside the container, `/ws`** — the image's shell starts at `/`, and from there
 `python3` cannot open the file and exits **2**, the instruments' own *"could not ask"* code, for a
 non-defect.
@@ -282,7 +282,7 @@ prints where each name's value came from — read it before trusting the list.
 **Both variant lists are DERIVED artifacts: a hand-edited list stops being a check.** Any change
 under `launch/ros2/**` is not done until the generator has run and the lists have been regenerated
 (redirect its stdout into the files; `--evaluate` itself writes nothing). The lists stay in
-`launch/tools/` because runner step 8 reads them. The union file `EXPECTED_NODES.txt` is a review
+`launch/tools/` because runner step 11 reads them. The union file `EXPECTED_NODES.txt` is a review
 aid: it carries the `# NOT A GATE INPUT` marker, and `ready_gate.py` refuses it by that marker before
 asking the graph anything:
 
