@@ -16,11 +16,15 @@
 // Zero serial usage — the bridge has no port; framing and the device are `radio_node`'s (H4).
 // No hwcomm hook this rung (brief §0.6).
 //
-// Hazards PRESERVED deliberately (brief §0.9, ruling Ⓥ2; task-71/78 class — recorded, not
-// hot-fixed): e3::split_into_payloads throws std::invalid_argument for an oversized KV, called
-// from the service handler and from the batch timer. ROS 1 relied on the callback queue catching
-// and printing it; the rclcpp single-threaded executor has the same catch-and-print shape. No
-// guard, no try/catch redesign, no validation invented at the throw sites.
+// Hazards PRESERVED deliberately (brief §0.9 as amended, ruling Ⓥ2; task-71/78 class — recorded,
+// not hot-fixed): e3::split_into_payloads throws std::invalid_argument for an oversized KV, called
+// from the service handler and from the batch timer. MEASURED at H6 (lead ruling 2026-12-09, the
+// amendment to §0.9's earlier "catch-and-print" carry — that sentence was false for BOTH eras):
+// neither roscpp nor rclcpp catches a user service-handler throw; it propagates through spin to
+// std::terminate → SIGABRT and the process dies. That death is the preserved behaviour — no
+// guard, no try/catch redesign, no validation invented at the throw sites. Audit signature and
+// the batch-timer same-class note: acceptance/H6/run.md deviation 4 + task-80's pile; the leg
+// pinning it: bridge_bringup_test leg (6) (oversized_kv_handler_throw_aborts_node).
 //
 // Executor shape: ROS 1 used `ros::spin()` — single-threaded. Kept: `rclcpp::spin`, one thread.
 // The two std::map buffers are unguarded BECAUSE callbacks are serialized; do not add threads.

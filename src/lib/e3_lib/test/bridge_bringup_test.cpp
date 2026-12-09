@@ -16,8 +16,11 @@
 //
 // Fixtures AUTHORED (D1 refused); verdicts are "passes against protocol-as-specified"
 // (synthetic-fixtures-2026-12-08.md caveat). The oversized-KV leg pins the PRESERVED throw
-// hazard (brief §0.9 / Ⓥ2): the node must survive it — that is the recorded, accepted shape;
-// the throw itself is task-80's question, not this branch's fix.
+// hazard (brief §0.9 as amended, Ⓥ2, lead ruling 2026-12-09) at its MEASURED shape: the throw
+// reaches std::terminate and the node process dies by SIGABRT — the body asserts exactly that
+// (WIFSIGNALED + SIGABRT, the terminate text in the persisted child log, a bounded follow-up
+// call that goes unanswered). Nothing here assumes survival; the fix-vs-keep question is
+// task-80's, not this branch's.
 
 #include <chrono>
 #include <cstdio>
