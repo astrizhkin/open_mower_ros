@@ -76,6 +76,57 @@ from gitlinks import gitlinks, line as gitlinks_line, prune
 # profile when the mower_comms graph gets a capture; nothing else here changes.
 # ---------------------------------------------------------------------------
 PROFILES = {
+    # H5 profile (h5-brief §4/§5): the three nodes the comms launch starts, plus the tap they
+    # pull in. The names were re-derived for the port (private-handle prefixes are now literals
+    # or launch remaps — see the consumer-literal tables in acceptance/H5/run.md); this pin is
+    # the machine-checkable form of that table, and the OFF/ON pair below is the seam condition.
+    "mower-comms": {
+        "launch": [
+            "src/open_mower/launch/ros2/include/_comms.launch.py",
+        ],
+        "packages": {
+            "mower_comms": {
+                "dir": "src/mower_comms",
+                "node_of": {
+                    "mower_comms.cpp": "mower_comms",
+                    "antislip.cpp": "antislip",
+                    "uss_slowdown_costmap.cpp": "uss_slowdown_costmap",
+                },
+            },
+            "hwcomm_proxy": {
+                "dir": "src/lib/hwcomm_proxy",
+                # ProxySerial's tap publisher: literal absolute, gate is hwcomm_publish;
+                # shared name attributes to "*" (same treatment as the gps-radio profile).
+                "node_of": {"proxy_serial.cpp": "*"},
+            },
+        },
+        "conditions": {
+            # hook site 7's tap: armed at startup from hwcomm_publish (OM_HWCOMMPUB) — the
+            # OFF/ON pair the G7 legs show. The node's own hwcomm parameter pair is shared
+            # across blade/GPS sites; per-site declare-if-unset, same gate semantics.
+            "/hwcomm/serial_traffic": "OM_HWCOMMPUB=on",
+        },
+        "param_nameable": {
+            "/hwcomm/serial_traffic": "hwcomm_topic",
+            # uss_slowdown_costmap's crossing names are declared params (the AGENTS.md
+            # "prefer a parameter" rule; the port kept the ROS 1 param names):
+            "/uss_costmap/costmap/costmap": "grid_topic",
+            "/uss_costmap/costmap/footprint": "footprint_topic",
+            "/mower/measured_vel": "measured_vel_topic",
+            "/nav_vel": "nav_vel_topic",
+        },
+        "allow": {
+            "live-not-declared": {
+                "/parameter_events":
+                    "rclcpp built-in topic: every context publishes parameter events; no tree literal",
+                "/rosout":
+                    "rclcpp built-in topic: every node creates a rosout publisher at construction; no tree literal",
+                "regex:^/(mower_comms|antislip|uss_slowdown_costmap)/(describe_parameters|get_parameter_types|get_parameters|list_parameters|set_parameters|set_parameters_atomically|get_type_descriptions?)$":
+                    "per-node parameter/type-description services created by rclcpp for every node; no product literal declares them",
+            },
+            "declared-not-live": {},
+        },
+    },
     "gps-radio": {
         "launch": [
             "src/open_mower/launch/ros2/include/_gps.launch.py",
