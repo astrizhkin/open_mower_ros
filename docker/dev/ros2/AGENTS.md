@@ -190,7 +190,7 @@ its self-mode fingerprint, and what superseded it.
 **What that check cannot see, stated where the check is quoted:** it asserts **declared ⊆ installed**.
 A package the launch graph needs that no recipe line declares is invisible to it by construction, and
 the reverse direction (the `undeclared:` count printed above — the base image plus apt's closure) is
-reported, never asserted. So a green step 5 is not a statement that the image can
+reported, never asserted. So a green step 6 is not a statement that the image can
 start the graph; the graph-side check is `dep_crosscheck`, which reads manifests and launch trees, not
 the image.
 

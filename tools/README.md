@@ -11,6 +11,7 @@ What is here, in one line each:
 | `check_manifests.py` | does every `package.xml` in the tree parse? |
 | `package_state.py` (+ `PACKAGE_STATE.txt`) | does the committed per-package state list match the tree, and is any package both "built" and excluded? |
 | `image_recipe_check.py` | does the dev image recipe declare packages that the image it runs in actually has? |
+| `serial_blob_check.py` | are the six vendored-`serial` library files still byte- and mode-identical to the pinned upstream blob set? |
 | `config_census/` | is the recorded dynamic-reconfigure / plain-parameter surface still true, file by file? |
 
 They are deliberately **not** the launch-side instruments: `dep_crosscheck.py` and
@@ -30,9 +31,10 @@ How to run them, with the exit code and the output line that proves each one wor
 [AGENTS.md](AGENTS.md).
 
 **Which of them run automatically is a specific answer, not "all of them".** `docker/branch-check.sh`
-runs five of the instruments on this page — `check_manifests.py`, `config_census/census.py --expect`,
-`config_census/plain_reads.py --expect`, `image_recipe_check.py`, `package_state.py check` — at steps
-1, 3, 4, 5 and 7, between the ignore generator and the build. **Every instrument this page lists is one
-of those five.** Anything else the team runs — the census drift diff, the MQTT contract check, the
+runs seven instruments from this page: `check_manifests.py` (step 1), `config_census/census.py
+--expect` (3), `config_census/plain_reads.py --expect` (4), `serial_blob_check.py` (5),
+`image_recipe_check.py` (6) and `recipe_source_delete_check.py` (7) before the build, and
+`package_state.py check` (10) after it. **Every instrument this page lists is one the runner
+invokes.** Anything else the team runs — the census drift diff, the MQTT contract check, the
 graph gates — was moved out of the repository by task-256 precisely because no runner step invokes it;
 its command lines live with it in `team/tools/README.md`, outside the product tree.
