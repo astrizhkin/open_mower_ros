@@ -867,12 +867,14 @@ void publish_sensor_metadata() {
         }
 
         info["unit"] = kv.second.unit;
-        info["has_min_max"] = kv.second.has_min_max;
+        // task-97: SensorInfo.bool fields were uint8_t in ROS 1 (roscpp codegen) and were numbers
+        // on the ROS 1 wire (same capture family as robot_state_callback). Keep ints.
+        info["has_min_max"] = static_cast<int>(kv.second.has_min_max);
         info["min_value"] = kv.second.min_value;
         info["max_value"] = kv.second.max_value;
-        info["has_critical_low"] = kv.second.has_critical_low;
+        info["has_critical_low"] = static_cast<int>(kv.second.has_critical_low);
         info["lower_critical_value"] = kv.second.lower_critical_value;
-        info["has_critical_high"] = kv.second.has_critical_high;
+        info["has_critical_high"] = static_cast<int>(kv.second.has_critical_high);
         info["upper_critical_value"] = kv.second.upper_critical_value;
         info["e3_key"] = kv.second.e3_key;
         sensor_info.push_back(info);
@@ -944,6 +946,17 @@ void robot_state_callback(const xbot_msgs::msg::RobotState::ConstSharedPtr &msg)
     // Build a JSON and publish it
     json j;
 
+    // task-97 JSON/BSON type parity (protocol = the ROS 1 wire the OpenMowerApp was built
+    // against). roscpp generated msg `bool` fields as C++ uint8_t, so the ROS 1 era emitted
+    // JSON numbers and BSON int32 for emergency/is_charging/pose.heading_valid: verbatim
+    // runtime capture on striga-omdebug (OM_SOFTWARE_VERSION=b1fc5c8) shows
+    // "emergency":1,"is_charging":1,"heading_valid":1 (team/epic/epic-1-ros2/acceptance/T97).
+    // rclcpp generates `bool`, which nlohmann serializes as true/false and BSON boolean 0x08 -
+    // that broke the app's `> 0` parses (mqtt_connection.dart:158-160 on robot_state/bson).
+    // The msg definitions are byte-identical across eras; only the generated C++ type moved.
+    // Cast explicitly at the JSON build sites; both twins (json + the bson built from the same
+    // object below) then carry ints exactly as ROS 1 did. parameterState's booleans are native
+    // C++ bool in BOTH eras (dynamic_reconfigure struct / rclcpp params) and stay true/false.
     j["battery_percentage"] = msg->battery_percentage;
     j["gps_percentage"] = msg->gps_percentage;
     j["current_action_progress"] = msg->current_action_progress;
@@ -952,14 +965,14 @@ void robot_state_callback(const xbot_msgs::msg::RobotState::ConstSharedPtr &msg)
     j["current_area"] = msg->current_area;
     j["current_path"] = msg->current_path;
     j["current_pose_index"] = msg->current_pose_index;
-    j["emergency"] = msg->emergency;
-    j["is_charging"] = msg->is_charging;
+    j["emergency"] = static_cast<int>(msg->emergency);
+    j["is_charging"] = static_cast<int>(msg->is_charging);
     j["pose"]["x"] = msg->robot_pose.pose.pose.position.x;
     j["pose"]["y"] = msg->robot_pose.pose.pose.position.y;
     j["pose"]["heading"] = msg->robot_pose.vehicle_heading;
     j["pose"]["pos_accuracy"] = msg->robot_pose.position_accuracy;
     j["pose"]["heading_accuracy"] = msg->robot_pose.orientation_accuracy;
-    j["pose"]["heading_valid"] = msg->robot_pose.orientation_valid;
+    j["pose"]["heading_valid"] = static_cast<int>(msg->robot_pose.orientation_valid);
 #ifdef SEND_VEL_COMD
     j["cmd_vel"]["x"] = last_cmd_vel.linear.x;
     j["cmd_vel"]["rz"] = last_cmd_vel.angular.z;
@@ -990,7 +1003,9 @@ void publish_actions() {
         json action_info;
         action_info["action_id"] = last_actions_node + "/" + action.action_id;
         action_info["action_name"] = action.action_name;
-        action_info["enabled"] = action.enabled;
+        // task-97: ActionInfo.enabled was uint8_t in ROS 1 ("enabled":1 on the wire; the app
+        // parses action["enabled"] > 0 at mqtt_connection.dart:197). Keep int.
+        action_info["enabled"] = static_cast<int>(action.enabled);
         actions.push_back(action_info);
     }
 
@@ -1072,7 +1087,9 @@ void convert_to_json_and_publish_map_overlay(const xbot_msgs::msg::MapOverlay &m
                 outline_poly_j.push_back(p_j);
             }
             poly_j["poly"] = outline_poly_j;
-            poly_j["is_closed"] = poly.closed;
+            // task-97: MapOverlayPolygon.closed was uint8_t in ROS 1 ("is_closed":1 on the wire;
+            // the app parses poly["is_closed"] > 0 at mqtt_connection.dart:141). Keep int.
+            poly_j["is_closed"] = static_cast<int>(poly.closed);
             poly_j["line_width"] = poly.line_width;
             poly_j["color"] = poly.color;
         }
