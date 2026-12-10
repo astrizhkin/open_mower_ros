@@ -296,8 +296,22 @@ python3 -B /team/tools/launch/ready_gate.py \
 ```bash
 python3 -B /team/tools/launch/env_parity.py check \
     src/open_mower/launch src/open_mower/launch/ros2 /team/tools/launch/OM_ENV_NAMES.txt
-# exit 0. proving line (the difference count is the instrument's — read it from the run):
-# VERDICT: PASS — same name set, 0 renamed, 0 dropped. <n> kind-set difference(s) listed; 0 of them change whether a name is hard-required, and those are the ones to read.
+# exit 0. proving line (both counts are the instrument's — read them from the run, they move with
+# the tree; a literal number here goes false before the next merge does):
+# VERDICT: PASS — same name set, 0 renamed, 0 dropped. <n> kind-set difference(s) listed; <n> of them change whether a name is hard-required, and those are the ones to read.
+# The record argument is NOT optional and the tool now opens it (task-86, LAUNCH-PARITY F12): the
+# first line it prints names the file and what it contains
+# (`pinned record: … (104 XML-derived names, 1 sanctioned ROS-2-only)`).
+# Three exits, three meanings:
+#   0 — the ROS 2 tree matches the record, and the record still describes the ROS 1 tree.
+#   1 — either the ROS 2 tree moved (`DROPPED`/`ADDED` non-empty), or the record went stale
+#       (`STALE RECORD: …` and a verdict naming the regenerate command). A stale record is a
+#       failure, not a warning: a contract nobody re-reads is a contract nobody keeps.
+#   2 — no record argument, an unreadable record, or a malformed line in it — could not ask.
+# A name the ROS 2 tree reads that no ROS 1 XML ever had FAILS as `ADDED` unless the record carries
+# it as a `+` row (a sanctioned addition, which must also have a row in README.md). That is the only
+# way an addition can be honest: an unmarked addition is indistinguishable from a rename, and a
+# rename is what this instrument exists to catch.
 ```
 
 `--stubs` on the readiness gate is not decoration — it is what makes the verdict say it was measured
@@ -377,8 +391,9 @@ own ref table for which tree that image carried.
 - **`dep_crosscheck.py` cross-checks three statements of the package graph** — the launch tree, the
   manifests' `exec_depend`s, and the pinned node lists. It says nothing about the container image,
   the recipe, or whether a node actually runs.
-- **`env_parity.py` compares name sets and kinds between the two launch trees.** It does not check
-  that any name has a *value*, and it does not run anything.
+- **`env_parity.py` compares the ROS 2 launch tree against the pinned name record, and the record
+  against the ROS 1 tree.** It does not check that any name has a *value*, and it does not run
+  anything.
 - **`expected_nodes.py` derives its list by executing the launch definition**, not by observing a
   live graph; the `publishes=` column is read from source, not observed. The bag recorder
   (`rosbag_record_diag`, started by `_record.launch.py` through `ExecuteProcess`) is a process, not a
