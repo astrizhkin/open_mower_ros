@@ -44,9 +44,20 @@ regex: a reordered kwarg must not silently shrink the examined set. A `Node(` bl
 with no literal `package="…"` is reported, never guessed at.
 
 Blind spot, stated rather than hidden: packages reached through `ExecuteProcess`
-(`ros2 bag record` in include/_record.launch.py) or `get_package_share_directory`
-(`rosbridge_server` in include/_rosbridge.launch.py) are not `Node(package=…)` and so
-are not in L. The allow-list entries for those name the fact where it matters.
+(`ros2 bag record` in include/_record.launch.py, and the `ros2 bag play` legs of
+test_playback / uss_slowdown_sim / debug/positioning / debug/slip since task-86) or
+`get_package_share_directory` (`rosbridge_server` in include/_rosbridge.launch.py,
+`mower_simulation` in the two sim graphs) are not `Node(package=…)` and so are not in L.
+
+The scan is a text walk, not a parse, so it reads a `Node(` block wherever that spelling
+appears in the file — **including inside a docstring**. Measured at task-86: three launch
+files quoted the old, wrong form (`Node(package="rosbag2_cli", …)`) while explaining what
+they no longer do, and those three quotes put `rosbag2_cli` into L and kept its allow-list
+entry alive after the code stopped naming it. The docstrings are now worded so the quote
+cannot be read as a node, and the entry was deleted — an entry that explains nothing is a
+comment that lies, which is what this instrument is built to catch. Prose in this tree that
+shows the old form must avoid the `Node(package="…")` spelling, or the examined set is a
+statement about the file's documentation rather than its graph.
 
 Usage:
     python3 src/open_mower/launch/tools/dep_crosscheck.py [repo-root]
@@ -89,7 +100,11 @@ ALLOW = {
         # product manifest would not be. The dev-launch redesign owns that file, and this
         # entry going stale is how its replacement gets noticed.
         "costmap_2d": "named only by uss_slowdown_sim (a bag-replay dev entry point, not the product graph); the package is absent from the Jazzy index and the entry point's other node is unported, so that graph cannot start — the product's costmap nodes are nav2_costmap_2d",
-        "rosbag2_cli": "named only by debug/sim entry points (debug/positioning, debug/slip, test_playback, uss_slowdown_sim); the product's include/_record.launch.py runs `ros2 bag record` through ExecuteProcess, which the Node scan cannot see — its own docstring names installation an image question",
+        # No `rosbag2_cli` entry here, and its absence is a fact: the four bag graphs used to be
+        # Nodes in that package (which does not exist in Jazzy — `ros2 pkg prefix rosbag2_cli` →
+        # Package not found) and are now ExecuteProcess legs of the `ros2 bag` CLI, so the package
+        # left L and the entry went stale (task-86, LAUNCH-PARITY F6).
+        "plotjuggler_ros": "GUI bench tool, named only by uss_slowdown_sim (the XML's plotjuggler node, `pkg=\"plotjuggler\"`, whose name does not exist in Jazzy either — measured: both `plotjuggler` and `plotjuggler_ros` answer `Package not found` in the pinned dev image); the node sits behind `if=\"$(arg plotjuggler)\"` which defaults false, and the entry point is a bag-replay bench, not the product graph. Declaring it would claim a dependency nothing in the branch installs",
         # ESC bring-up for the hoverboard / odrive 4x4 bodies. The claim these entries
         # used to make — that the includes are "reachable from no top-level entry
         # point" — is false, and task-260 is what caught it:

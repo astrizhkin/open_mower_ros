@@ -2,7 +2,7 @@
 
 Two things this file had wrong, both in the replay leg (LAUNCH-PARITY F6/F10):
 
-* the player was a `Node(package="rosbag2_cli", executable="rosbag2")` — **there is no
+* the player was a launch `Node` in package `rosbag2_cli`, executable `rosbag2` — **there is no
   `rosbag2_cli` package in the pinned dev image** (measured: `ros2 pkg prefix rosbag2_cli` →
   not found), and the flags it passed (`--use-sim-time`, `-s`) are not play flags in Jazzy
   either (`--use-sim-time` → `unrecognized arguments`; `-s` is the deprecated `--storage`).

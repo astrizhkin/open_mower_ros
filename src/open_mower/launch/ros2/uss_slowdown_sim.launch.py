@@ -14,8 +14,8 @@ F10). What is restored here, and what it was measured against:
   the recording date, the static US TF edges look ancient to the costmap's TF cache, and the
   costmap never starts. ROS 2 has no global parameter, so the same value is set on each node
   this graph starts.
-* **F6 — the bag CLI.** Both bag entries were `Node(package="rosbag2_cli",
-  executable="rosbag2")`; there is **no `rosbag2_cli` package in the pinned dev image**
+* **F6 — the bag CLI.** Both bag entries were launch `Node`s in package `rosbag2_cli`
+  with executable `rosbag2`; there is **no `rosbag2_cli` package in the pinned dev image**
   (`ros2 pkg prefix rosbag2_cli` → not found), and the flags were Noetic flags: `--use-sim-time`
   (`unrecognized arguments` in the pin), `-s` (on play that is the deprecated `--storage`),
   `--max-duration` and `--bag` (neither exists). Against the pin's own `ros2 bag play --help`

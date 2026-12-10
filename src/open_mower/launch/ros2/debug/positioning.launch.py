@@ -14,8 +14,8 @@ image's own `ros2 bag play --help` (raw/02), not against upstream prose:
 | positional `a:=b` remaps | `--remap a:=b …`           | the ROS 2 CLI needs the flag; the pairs themselves carry verbatim. |
 | `--use-sim-time`         | *(not a play flag)*        | the draft passed it; the pin answers `unrecognized arguments: --use-sim-time` (raw/06). |
 
-The player is an `ExecuteProcess` of the `ros2 bag` CLI, not a `Node(package="rosbag2_cli",
-executable="rosbag2")`: there is no `rosbag2_cli` package in the pin (measured, `ros2 pkg
+The player is an `ExecuteProcess` of the `ros2 bag` CLI, not a launch `Node` in package
+`rosbag2_cli` with executable `rosbag2`: there is no `rosbag2_cli` package in the pin (measured, `ros2 pkg
 prefix rosbag2_cli` → not found), and `include/_record.launch.py` already records that an
 invented executable name failed once on this branch.
 
