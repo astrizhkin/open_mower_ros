@@ -44,7 +44,9 @@ DockingBehavior::DockingBehavior() {
 // clients. The ROS 2 halves are two different action types, so the helper polls the shared
 // shape (PollableNav) instead.
 mower_logic::NavState DockingBehavior::sendGoalAndWait(nav2_msgs::action::FollowPath::Goal &goal) {
-  mbfClientExePath->sendGoal(goal.path, goal.controller_id);
+  // Passed as the whole Goal so an explicit goal_checker_id (if a caller ever sets one) is not
+  // dropped; empty means the adapter derives it from controller_id (task-87, nav_adapters.h).
+  mbfClientExePath->sendGoal(goal);
   return waitRunningGoal(*mbfClientExePath);
 }
 
