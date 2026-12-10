@@ -47,7 +47,7 @@ def generate_launch_description():
         DeclareLaunchArgument("r", default_value="1"),
         IncludeLaunchDescription(PythonLaunchDescriptionSource(
             os.path.join(LAUNCH_DIR, "include", "_localization.launch.py")),
-            launch_arguments={"use_sim_time": "true"}),
+            launch_arguments=(("use_sim_time", "true"),)),
         ExecuteProcess(
             name="player", output="log",
             cmd=["ros2", "bag", "play", "--clock",

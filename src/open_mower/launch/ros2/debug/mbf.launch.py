@@ -35,7 +35,7 @@ def generate_launch_description():
             # in ROS 1 the parameter server pushed that into the included navigation nodes too.
             # ROS 2 has no global parameter, so it crosses the include as an argument the include
             # declares (default `false`, which is what the product graph gets).
-            launch_arguments={"use_sim_time": "true"}),
+            launch_arguments=(("use_sim_time", "true"),)),
         Node(package="mower_map", executable="mower_map_service", name="map_service",
              output="screen", parameters=params),
     ])

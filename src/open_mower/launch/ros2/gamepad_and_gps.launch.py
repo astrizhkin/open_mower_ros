@@ -14,8 +14,13 @@ from om_env import LAUNCH_DIR
 
 
 def _include(name, args=None):
+    # `launch_arguments` is a sequence of (name, value) PAIRS, not a mapping:
+    # `include_launch_description.execute()` does `for name, value in self.launch_arguments`, so a
+    # dict iterates its KEYS and the unpack dies with `ValueError: too many values to unpack
+    # (expected 2)` — measured in the pinned image, and it killed this entry point as soon as the
+    # import defect (F3) was fixed. Callers keep the dict for readability; it is converted here.
     return IncludeLaunchDescription(PythonLaunchDescriptionSource(
-        os.path.join(LAUNCH_DIR, "include", name)), launch_arguments=args or {})
+        os.path.join(LAUNCH_DIR, "include", name)), launch_arguments=tuple((args or {}).items()))
 
 
 def generate_launch_description():
