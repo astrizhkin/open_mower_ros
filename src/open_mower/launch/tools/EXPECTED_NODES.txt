@@ -36,13 +36,13 @@ controller_spawner	controller_manager	spawner			0	hardware
 xbot_driver_gps	xbot_driver_gps	driver_gps_node		/xbot_driver_gps/xb_pose	2	hardware
 xbot_radio	xbot_driver_gps	radio_node			2	hardware
 radio_bridge	e3_lib	radio_bridge_node			0	hardware
-rob_st_pub	robot_state_publisher	robot_state_publisher			1	hardware+simulation
-controller_server	nav2_controller	controller_server		/nav_vel	4	hardware+simulation
-planner_server	nav2_planner	planner_server		/plan	2	hardware+simulation
-uss_costmap	nav2_costmap_2d	nav2_costmap_2d			1	hardware+simulation
-xbot_positioning	xbot_positioning	xbot_positioning		/xbot_positioning/xb_pose	2	hardware+simulation
+rob_st_pub	robot_state_publisher	robot_state_publisher			2	hardware+simulation
+controller_server	nav2_controller	controller_server		/nav_vel	5	hardware+simulation
+planner_server	nav2_planner	planner_server		/plan	3	hardware+simulation
+uss_costmap	nav2_costmap_2d	nav2_costmap_2d			2	hardware+simulation
+xbot_positioning	xbot_positioning	xbot_positioning		/xbot_positioning/xb_pose	3	hardware+simulation
 joy	joy	joy_node			1	hardware+simulation
-joy_teleop	joy_teleop	joy_teleop.py			1	hardware+simulation
+joy_teleop	joy_teleop	joy_teleop			1	hardware+simulation
 map_service	mower_map	mower_map_service		/map_service/map	1	hardware+simulation
 mower_logic	mower_logic	mower_logic		/mower_logic/current_state	1	hardware+simulation
 slic3r_coverage_planner	slic3r_coverage_planner	slic3r_coverage_planner			0	hardware+simulation
