@@ -208,7 +208,12 @@ The topic prefix is normalised to end in `/` ([`:820-823`](src/xbot_monitoring.c
 are `<prefix><name>/bson` and, only when `publish_json` is true, `<prefix><name>/json`
 ([`try_publish_all`, `:120-128`](src/xbot_monitoring.cpp#L120)). Retained payloads are published at QoS 1,
 non-retained at the Paho default (QoS 0) — [`:107-118`](src/xbot_monitoring.cpp#L107). See
-[`MQTT.md`](../../../MQTT.md) for the retained/non-retained table as contract.
+[`MQTT.md`](../../../MQTT.md) for the retained/non-retained table as contract. **Payload types are contract
+too:** the eight msg-bool keys — `emergency`, `is_charging`, `pose.heading_valid`, `actions` `enabled`,
+`map_overlay` `is_closed`, `sensor_infos` `has_min_max`/`has_critical_low`/`has_critical_high` — serialize as
+JSON numbers / BSON int32, cast at the JSON build sites (`43ab478`, task-97) and **never** by changing the
+`xbot_msgs` field type, while `parameterState`'s `perimeter_dry_run`/`dock_station_at_home` stay
+`true`/`false`; the rule and its mechanism are stated once in [`MQTT.md`](../../../MQTT.md).
 
 ## Change hazards
 

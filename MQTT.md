@@ -111,6 +111,47 @@ All produced by `xbot_monitoring.cpp`. "Topic" column is the name **as it exists
 | `version/bson` | BSON `{"d": {"version": …}}` | yes / 1 | `:414-418` | from the `software_version` param (`:811`, `open_mower.launch:102`) |
 | `<any of the above>/json` | JSON, **unwrapped** for sensors (`:519,:548`) | varies | `:92-105` | **absent unless `OM_MQTT_PUBLISH_JSON=True`** (`open_mower.launch:101`) — rule 1 |
 
+**The msg-bool payload keys are numbers, not booleans.** The Payload column above names keys, not types, so
+the type rule for every payload key that comes from a `bool` field of an `xbot_msgs` message is written here
+once: there are **eight**, on four topics, and all eight are on the wire as a JSON number / BSON int32
+(`0x10`) — because that is what the ROS 1 wire carried, which is what the app was built against.
+
+| Topic | key(s) | `xbot_msgs` field |
+|---|---|---|
+| `robot_state` | `emergency`, `is_charging`, `pose.heading_valid` | `RobotState.emergency`, `RobotState.is_charging`, `AbsolutePose.orientation_valid` |
+| `actions` | `enabled` | `ActionInfo.enabled` |
+| `map_overlay` | `is_closed` | `MapOverlayPolygon.closed` |
+| `sensor_infos` | `has_min_max`, `has_critical_low`, `has_critical_high` | `SensorInfo.has_min_max`, `SensorInfo.has_critical_low`, `SensorInfo.has_critical_high` |
+
+**Why the type moved.** The `.msg` definitions are byte-identical in the ROS 1 and ROS 2 trees; only the
+generated C++ type moved. roscpp generated a msg `bool` as `uint8_t` → JSON number, BSON int32; rclcpp
+generates `bool` → JSON `true`/`false`, BSON boolean (`0x08`). The app compares the `robot_state`,
+`actions` and `map_overlay` keys with `> 0` (`mqtt_connection.dart`), and a Dart `bool` has no `>`; the three
+`sensor_infos` flags have no reader in the shipped app (not named anywhere in `../OpenMowerApp/lib/`), which
+is why the type break was silent on that payload.
+`43ab478` (task-97, merged into `ros2_dev` at `e9666d0`) restored the ROS 1 types with `static_cast<int>` at
+the JSON build sites in [`xbot_monitoring.cpp`](src/lib/xbot_monitoring/src/xbot_monitoring.cpp) — the task-97
+comment block above `robot_state_callback` carries the capture provenance and the codegen mechanism in the
+tree. Evidence: the epic's `team/epic/epic-1-ros2/acceptance/T97` captures, re-verified in
+`team/epic/epic-1-ros2/acceptance/R97`, whose byte comparison puts the `robot_state` BSON twin back
+byte-identical to the ROS 1 capture. The bson call sites were **not** touched: `try_publish_all` serializes
+both twins from one object, so one cast at the JSON build site is what puts ints on `*/bson` — the twin the app
+subscribes to — exactly as the single C++ type did in the ROS 1 era.
+
+**RULE: never change a msg field type to repair a wire type.** `xbot_msgs` is shared with the ROS 1 line and
+with every in-tree consumer of those fields; a type edit there moves the DDS interface and the app never
+sees the reason. Cast at the serialization layer — the JSON build site — and both twins follow while the DDS
+side stays as it is. Three msg-bools in the same message files are **not** serialized by this node today
+(`AbsolutePose.motion_vector_valid`, `pose_valid`, `position_accuracy_valid`); if a future payload adds one,
+it inherits this rule and is a contract change needing the owner.
+
+**Deliberate exception — `parameterState` stays boolean.** Its `perimeter_dry_run` and `dock_station_at_home`
+were a native C++ `bool` in **both** eras (a `dynamic_reconfigure` struct field then — the T97 record's
+in-image `MowerLogicConfig.h` probe; an rclcpp parameter now — `coerceBool` feeding `response_config`), so ROS
+1 emitted `true`/`false` there, and the app reads both as bool (`as bool` in
+`../OpenMowerApp/lib/controllers/mower_settings_controller.dart`). They are not msg-bools; casting them would
+break parity in the opposite direction — **do not "fix" them.**
+
 The sensor set is discovered, not configured: `xbot_monitoring` polls the ROS topic list at 10 Hz for
 `/xbot_monitoring/sensors/<id>/info` and subscribes to the matching `/data`
 ([`:865-907`](src/lib/xbot_monitoring/src/xbot_monitoring.cpp#L865), note the leading slash in the regex
