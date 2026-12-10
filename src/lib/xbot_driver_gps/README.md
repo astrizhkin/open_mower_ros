@@ -154,7 +154,7 @@ driver_gps_node ──/nmea (GPGGA, every 10 s)──> ntrip_client_node ──>
    **Two nodes meet on an absolute topic
    by design** — nothing in the GPS node's own namespace reveals that its output feeds a caster.
 4. **Position out.** `~xb_pose` (`xbot_msgs/AbsolutePose`) is what `xbot_positioning` consumes
-   ([`_localization.launch:5`](../../open_mower/launch/include/_localization.launch#L5)); `~pose`
+   ([`_localization.launch.py`](../../open_mower/launch/include/_localization.launch.py)); `~pose`
    (`PoseWithCovariance`) is the legacy output
    ([`driver_gps_node.cpp:482`](src/driver_gps_node.cpp#L482)).
 5. **Diagnostics out.** `~gnss_info` (`xbot_msgs/GNSSInfo`) is consumed by `mower_logic` at the absolute name
@@ -163,7 +163,7 @@ driver_gps_node ──/nmea (GPGGA, every 10 s)──> ntrip_client_node ──>
    ([`driver_gps_node.cpp:351-362`](src/driver_gps_node.cpp#L351)) — the IMU comes **out of the GPS
    receiver**, which is why the receiver's configuration is a localisation question, not only a positioning
    one. **But nothing consumes it.** `xbot_positioning`'s `~imu_in` is remapped to `/imu/data_raw`
-   ([`_localization.launch:3`](../../open_mower/launch/include/_localization.launch#L3)), and that topic is
+   ([`_localization.launch.py`](../../open_mower/launch/include/_localization.launch.py)), and that topic is
    published by `mower_comms` from the low-level board's IMU
    ([`mower_comms.cpp:1228,1008`](../../mower_comms/src/mower_comms.cpp#L1228)) — or by the simulator
    ([`mower_comms_sim.cpp:406`](../../mower_simulation/src/mower_comms_sim.cpp#L406)). The receiver's IMU is
@@ -237,7 +237,7 @@ drives `setGoodGPS`, and a bad GPS stops any behaviour that `needs_gps()`
 `xbot_positioning` drops the update entirely when `position_accuracy > max_gps_accuracy`
 ([`xbot_positioning.cpp:374-375`](../xbot_positioning/src/xbot_positioning.cpp#L374)) — its code default is
 **0.1 m** ([`:535`](../xbot_positioning/src/xbot_positioning.cpp#L535)) while the launch file sets **0.2**
-([`_localization.launch:7`](../../open_mower/launch/include/_localization.launch#L7)). `mower_logic` then
+([`_localization.launch.py`](../../open_mower/launch/include/_localization.launch.py)). `mower_logic` then
 applies its own `max_position_accuracy`, default **0.2**
 ([`MowerLogic.cfg:64`](../../mower_logic/cfg/MowerLogic.cfg#L64)). A dropped update never reaches the second
 gate, so tuning one without the other produces a GPS that looks good in the supervisor and is never used, or

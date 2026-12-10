@@ -27,14 +27,14 @@ Both were checked before writing, and both change how the directory should be re
 
 | file | loaded by | condition | lands in |
 |---|---|---|---|
-| `hardware_specific/$(env OM_BODY)/comms_params.yaml` | [`_comms.launch:9`](../launch/include/_comms.launch#L9), [`_comms_sim.launch:9`](../launch/include/_comms_sim.launch#L9) | **`unless`** `OM_EXT_COMMS_PARAMS` is set | `mower_comms` |
+| `hardware_specific/$(env OM_BODY)/comms_params.yaml` | [`_comms.launch.py`](../launch/include/_comms.launch.py), [`_comms_sim.launch.py`](../launch/include/_comms_sim.launch.py) | **`unless`** `OM_EXT_COMMS_PARAMS` is set | `mower_comms` |
 | `…/$(env OM_RADIO_MODE)_gps_params.yaml` | [`_gps.launch:12`](../launch/include/_gps.launch#L12) | **`unless`** `OM_EXT_GPS_PARAMS` is set | `xbot_driver_gps` |
 | `…/radio_params.yaml` | [`_gps.launch:37`](../launch/include/_gps.launch#L37) | **`if`** `OM_EXT_RADIO_PARAMS` is set — **the in-repo file is never loaded** | `xbot_radio` |
 | `…/drive4x4.yaml` | `_hoverboard4x4.launch:2`, `_odrive_can4x4.launch:2` | unconditional, `subst_value="true"` | `front` / `rear` groups |
 | `…/hoverboard4x4.yaml` | `_hoverboard4x4.launch:3` | unconditional, `subst_value="true"` | `front` / `rear` |
 | `…/odrive4x4.yaml` | `_odrive_can4x4.launch:3` | unconditional, `subst_value="true"` | `odrive_driver`, `front`, `rear` |
-| `…/urdf.xml` | [`_move_base.launch:3`](../launch/include/_move_base.launch#L3) | **`unless`** `OM_EXT_URDF` is set | `robot_model` param |
-| `gamepads/$(env OM_GAMEPAD).yaml` | [`_teleop.launch:26`](../launch/include/_teleop.launch#L26), [`remote_gamepad_control.launch:16`](../launch/remote_gamepad_control.launch#L16) | inside the **`unless xbox360`** group | `joy_teleop` |
+| `…/urdf.xml` | [`_move_base.launch.py`](../launch/include/_move_base.launch.py) | **`unless`** `OM_EXT_URDF` is set | `robot_model` param |
+| `gamepads/$(env OM_GAMEPAD).yaml` | [`_teleop.launch.py`](../launch/include/_teleop.launch.py), [`remote_gamepad_control.launch.py`](../launch/remote_gamepad_control.launch.py) | inside the **`unless xbox360`** group | `joy_teleop` |
 
 **`radio_params.yaml` is the odd one out.** Every other in-repo hardware file is loaded when its `OM_EXT_*` override
 is *empty*; this one sits behind `if="$(eval optenv('OM_EXT_RADIO_PARAMS')!='')"` — the same guard as the override —
@@ -90,7 +90,7 @@ to a limit, a covariance or a timeout has to be made twice, and nothing enforces
 
 The same quantity is configured twice under two different names, in two namespaces, from the same two variables:
 `wheel_separation`/`wheel_radius` here, and `wheel_separation_m`/`wheel_radius_m` for `mower_comms` at
-[`_comms.launch:11-12`](../launch/include/_comms.launch#L11). They agree because both read the same environment
+[`_comms.launch.py`](../launch/include/_comms.launch.py). They agree because both read the same environment
 variables — **not because anything checks that they agree.**
 
 ## The same parameter set twice, with different values
@@ -101,8 +101,8 @@ variables — **not because anything checks that they agree.**
   ([`xbot_positioning.cpp:535`](../../lib/xbot_positioning/src/xbot_positioning.cpp#L535)), used at
   [`:374`](../../lib/xbot_positioning/src/xbot_positioning.cpp#L374) to drop GPS updates whose
   `position_accuracy` exceeds it;
-- the product graph sets **0.2** ([`_localization.launch:7`](../launch/include/_localization.launch#L7));
-- playback also sets **0.2** ([`test_playback.launch:33`](../launch/test_playback.launch#L33)).
+- the product graph sets **0.2** ([`_localization.launch.py`](../launch/include/_localization.launch.py));
+- playback also sets **0.2** ([`test_playback.launch.py`](../launch/test_playback.launch.py)).
 
 **The code default is unreachable in every graph in this repository.** That is not a bug — it is the normal
 behaviour of a launch-time parameter — but it means the value a reader sees when they open the source is not the

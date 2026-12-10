@@ -4,7 +4,11 @@
 Three artifacts state the same fact and, until this file, nothing compared them
 (task-140 review finding 1, closed by task-144):
 
-  L — the launch tree:   every `Node(package="…")` under `launch/ros2/**`
+  L — the launch tree:   every `Node(package="…")` under `launch/**` — since task-83 the
+                          `*.launch.py` tree lives at `launch/` root (with `include/` and
+                          `debug/`), sharing those directories with the four surviving
+                          ROS 1 XMLs; the scan reads `*.launch.py` only, so the XML
+                          survivors contribute nothing to L by construction.
   E — the manifest:      every `<exec_depend>` in `src/open_mower/package.xml`
   P — the pinned lists:  the package column of `EXPECTED_NODES.hardware.txt` and
                          `EXPECTED_NODES.simulation.txt` — the gate inputs.
@@ -247,7 +251,7 @@ def main():
     root = sys.argv[1] if len(sys.argv) > 1 else \
         os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
             os.path.dirname(os.path.abspath(__file__))))))
-    launch_dir = os.path.join(root, "src", "open_mower", "launch", "ros2")
+    launch_dir = os.path.join(root, "src", "open_mower", "launch")
     manifest = os.path.join(root, "src", "open_mower", "package.xml")
     tools_dir = os.path.join(root, "src", "open_mower", "launch", "tools")
     lists = [os.path.join(tools_dir, "EXPECTED_NODES.hardware.txt"),

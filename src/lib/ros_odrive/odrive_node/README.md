@@ -20,7 +20,7 @@ written against; the sections below describe that state unless marked otherwise.
   that namespace; standalone it keeps the node-name prefix, and the message/service types are generated
   by rosidl (`ControlMessage`, `ControllerStatus`, `ODriveStatus`, `AxisState`);
 * it still is **not launched**: the ROS 2 tree's
-  [`_odrive_can4x4.launch.py`](../../../open_mower/launch/ros2/include/_odrive_can4x4.launch.py) starts
+  [`_odrive_can4x4.launch.py`](../../../open_mower/launch/include/_odrive_can4x4.launch.py) starts
   `odrive_ros_control`'s host, not this executable. So the "two alternatives" question the page raises is
   still open — H3 made both of them buildable, and chose neither;
 * the CAN half is unchanged in behaviour except where the brief required it: the send-failure cooldown and
@@ -58,7 +58,7 @@ this package **commented out**. What actually starts is the *other* alternative:
 > `odrive_driver/sdo` ([`ODriveDrive.hpp:16-23`](../../../mower_comms/src/ODriveDrive.hpp#L16)).
 
 Which ESC stack a given machine runs is **not answerable from this repository**:
-[`_comms.launch:46`](../../../open_mower/launch/include/_comms.launch#L46) includes
+[`_comms.launch.py`](../../../open_mower/launch/include/_comms.launch.py) includes
 `launch/include/_$(env OM_DRIVE_ESC_TYPE).launch` — **`$(env)` with no default** — and both `hoverboard4x4.yaml`
 and `odrive4x4.yaml` are present under `params/hardware_specific/STRIGA/`. Settling it means
 `echo $OM_DRIVE_ESC_TYPE` on the robot.

@@ -182,7 +182,7 @@ for a deployed machine: `PARAMS_PATH` plus `OM_EXT_*` variables let a deployment
 outside the repo (`_comms.launch`, `_gps.launch`, `_localization.launch`, `_hoverboard4x4.launch`, …). **For the
 costmap parameters specifically there is no such seam** — `_move_base.launch:14-21` loads the costmap yamls
 unconditionally from `$(find open_mower)/params/`, and the only external hook in that file is `OM_EXT_URDF`
-([`_move_base.launch:4`](../../../open_mower/launch/include/_move_base.launch#L4)). To settle what a given robot
+([`_move_base.launch.py`](../../../open_mower/launch/include/_move_base.launch.py)). To settle what a given robot
 is running: on the **ROS 1** graph read `/move_base_flex/local_costmap/contact_layer/*` on the live parameter
 server; on the **ROS 2** graph the same knobs are `contact_layer.*` on the `/local_costmap/local_costmap` node,
 and `ros2 param get /local_costmap/local_costmap contact_layer.obstacle_radius` is the read that answers.
@@ -201,7 +201,7 @@ bring-up graph the task ran. The full product graph still does not come up on th
 unported (`mower_map` is `ros1-not-built` in `tools/PACKAGE_STATE.txt`), so nothing here claims a mowing run.
 
 `costmap_common_params.yaml` is loaded into **both** namespaces
-([`_move_base.launch:14-15`](../../../open_mower/launch/include/_move_base.launch#L14)), so the
+([`_move_base.launch.py`](../../../open_mower/launch/include/_move_base.launch.py)), so the
 `contact_layer:` block sits in the global costmap's parameters too — but costmap_2d instantiates a layer only
 if it appears in that costmap's `plugins` list, so **those parameters are read by nothing in the global
 costmap**. A bumper hit therefore marks the local costmap only, and reaches the global plan indirectly, through

@@ -119,9 +119,13 @@ UNSET = _Unset()
 #: directory does not exist yet. Resolving it from this file's position is honest — it
 #: points at the tree being launched, which is what "as this repo ships it" means — and it
 #: is the one place to change when the package is installed properly.
-OPEN_MOWER_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+#: task-83 moved this file from `launch/ros2/om_env.py` to `launch/om_env.py` — one level
+#: up, so one less `dirname`; the python launch tree now sits at the SAME level as the
+#: surviving ROS 1 XMLs (launch/, launch/include/, launch/debug/), and `LAUNCH_DIR` is the
+#: root of the python tree, not a `ros2/` subdirectory.
+OPEN_MOWER_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PARAMS_DIR = os.path.join(OPEN_MOWER_DIR, "params")
-LAUNCH_DIR = os.path.join(OPEN_MOWER_DIR, "launch", "ros2")
+LAUNCH_DIR = os.path.join(OPEN_MOWER_DIR, "launch")
 RVIZ_DIR = os.path.join(OPEN_MOWER_DIR, "rviz")
 
 

@@ -15,7 +15,7 @@ translation. The page keeps the upstream note on the decay option
 | `uss_costmap` (standalone) | **ROS 1:** [`uss_costmap_params.yaml:38`](../../../open_mower/params/uss_costmap_params.yaml#L38) · **ROS 2 product:** [`nav2_uss_costmap.yaml`](../../../open_mower/params/nav2_uss_costmap.yaml) (`plugins: ["uss_layer"]` + `uss_layer.plugin`) | **the only live instance** — in one file or the other, depending on which graph starts |
 
 The standalone node in the **ROS 1** graph is a plain `costmap_2d::costmap_2d_node` launched separately
-([`_move_base.launch:33-35`](../../../open_mower/launch/include/_move_base.launch#L33)), with the yaml loaded
+([`_move_base.launch.py`](../../../open_mower/launch/include/_move_base.launch.py)), with the yaml loaded
 under `ns="costmap"`. In the **ROS 2 product** graph the same node is nav2's own `nav2_costmap_2d` executable
 named `uss_costmap`, started by `launch/ros2/include/_move_base.launch.py` with a **single-level**
 `uss_costmap: ros__parameters:` block — no `ns="costmap"`, because there the costmap *is* the node rather than
@@ -53,12 +53,12 @@ mower_comms ──/mower/uss (sensor_msgs/Range)──> uss_costmap node ──>
   `grid_topic` defaulting to `/uss_costmap/costmap/costmap`
   ([`:408`](../../../mower_comms/src/uss_slowdown_costmap.cpp#L408)).
 - Its shipped tuning is `ttc_threshold: 0.8`, `stop_distance: 0.15`, `min_speed: 0.05`
-  ([`_comms.launch:28-32`](../../../open_mower/launch/include/_comms.launch#L28)); the code defaults differ
+  ([`_comms.launch.py`](../../../open_mower/launch/include/_comms.launch.py)); the code defaults differ
   (`ttc_threshold` 1.0, `stop_distance` 0.30, [`:384-388`](../../../mower_comms/src/uss_slowdown_costmap.cpp#L384)).
 - **Therefore every tuning change to this layer changes the hard-stop behaviour**, even though the layer never
   reaches a planner. Grid resolution, the trust profiles and the merge direction are slowdown inputs.
 - The older raw-range node `uss_slowdown` is **commented out**
-  ([`_comms.launch:33-44`](../../../open_mower/launch/include/_comms.launch#L33)), and the
+  ([`_comms.launch.py`](../../../open_mower/launch/include/_comms.launch.py)), and the
   `uss_slowdown_use_costmap` switch its comment advertises **does not exist**. The authoritative statement of
   that defect is in the [`mower_comms` module page](../../../mower_comms/README.md) at
   [`:277-284`](../../../mower_comms/README.md#L277) — no `<arg>` is declared anywhere, the
@@ -68,7 +68,7 @@ mower_comms ──/mower/uss (sensor_msgs/Range)──> uss_costmap node ──>
 
 As this repo ships it — a launch file here is not authoritative for a deployed machine; `PARAMS_PATH` plus
 `OM_EXT_COMMS_PARAMS` can change what `mower_comms` loads
-([`_comms.launch:10`](../../../open_mower/launch/include/_comms.launch#L10)). To settle what a given robot
+([`_comms.launch.py`](../../../open_mower/launch/include/_comms.launch.py)). To settle what a given robot
 does, list the running nodes and check whether `uss_slowdown` or `uss_slowdown_costmap` is among them.
 
 ## The input contract
@@ -242,7 +242,7 @@ catastrophic**. The note also describes fill+decay as the operating mode
 ([`:67`](../../../open_mower/params/uss_costmap_params.yaml#L67)) disables it.
 
 This is not a comment on dead code — but say **which graph** it is live for. The **ROS 1** include
-([`_move_base.launch:33-35`](../../../open_mower/launch/include/_move_base.launch#L33)) and the dev bench
+([`_move_base.launch.py`](../../../open_mower/launch/include/_move_base.launch.py)) and the dev bench
 `launch/ros2/uss_slowdown_sim.launch.py` (whose `params_file` default still points at this file) load it; the
 **ROS 2 product** graph loads `params/nav2_uss_costmap.yaml`. **That file no longer transcribes the
 contradiction** (task-193, board `task-193`, plan §12.6's ruling that the in-tree layer is the one ported): it

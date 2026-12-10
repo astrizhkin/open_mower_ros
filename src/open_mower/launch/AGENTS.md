@@ -57,7 +57,7 @@ the value, not the launch.`). Quote the whole line from your own run when you re
 **Quoting is a separate hazard, and it splits in two — keep both halves.** The owner's file wraps several
 values in double quotes. **Most** of those names are read through `om_env.optional` /
 `om_env.defaulted`, where nothing refuses and the quotes arrive as part of the value:
-`external_mqtt_port` reaches the node as `"11883"`, exactly as `launch/ros2/open_mower.launch.py` says by
+`external_mqtt_port` reaches the node as `"11883"`, exactly as `launch/open_mower.launch.py` says by
 its own comment. **Two are not read that way:** `OM_BODY` is recorded `required` and `OM_GAMEPAD`
 `defaulted|required` in the pinned name record, and both are reached through `om_env.required(...)` in
 the include files — and `required` refuses a quoted value. **That is why the start block re-declares
@@ -88,7 +88,7 @@ workspace overlay must be sourced first — the image entrypoint sources `/opt/r
 start that cannot resolve `open_mower` is a harness fault, not a tree fact.
 
 **The environment is part of the command, so it is printed as part of it.**
-`launch/ros2/open_mower.launch.py` reads its configuration through `om_env.required(...)`, which
+`launch/open_mower.launch.py` reads its configuration through `om_env.required(...)`, which
 reproduces roslaunch's `$(env NAME)`: an unset name raises before any process starts, deliberately —
 a mower that boots on a default here is a mower configured wrong. The pinned record of which names are
 `required`, `defaulted` or `optional` is `OM_ENV_NAMES.txt`, which lives in the harness area at
@@ -158,8 +158,12 @@ command and re-quote from your own run rather than repeating anyone's marker.
 `../CMakeLists.txt` installs `launch params rviz config` into `share/open_mower`. It excludes `tools/`
 (test scaffolding) and every `*.launch`: the ROS 1 roslaunch tree is not product on this branch and
 must not be reachable by a start command. `ros2 launch <pkg> <name>` matches file names **exactly**,
-over the whole share directory, with no extension appended. The ROS 1 tree is still in the source tree
-as the migration reference [README.md](README.md) is transcribed from; it is simply not installed.
+over the whole share directory, with no extension appended. **Era note (task-83, 2026-12-10): the ROS 1
+tree in the source tree is no longer whole — 20 of its 24 files are deleted per the README removal
+ledger; the four surviving hold XMLs (`include/_gps`, `_odrive_can4x4`, `_hoverboard4x4`,
+`_ntrip_client`) are behavioural specs awaiting their blockers, and the `*.launch` exclusion is exactly
+what keeps even those out of the start command's reach. The whole tree remains readable at the era
+referent `git show 27eb49254a6a:src/open_mower/launch/…`; [README.md](README.md) owns the transcription.
 
 ```bash
 cd /ws                                     # the image's shell starts at /
@@ -174,7 +178,7 @@ find install/share/open_mower/launch -type f | wc -l
 **Two probe forms that lie.** The install-wide `find install -name '*.launch'` is **not** this
 package's probe: it returns a second package's ROS 1 file (`mower_simulation`'s
 `_mower_simulation.launch`), which has its own install rule and its own task. And the glob
-`'_move_base.launch*'` matches the **ROS 2** file `launch/ros2/include/_move_base.launch.py`, which
+`'_move_base.launch*'` matches the **ROS 2** file `launch/include/_move_base.launch.py`, which
 is installed and should be. Use the exact name.
 
 ## The launch-side gates
@@ -235,7 +239,7 @@ cd /ws
 # the basename it read, so mounting the corrected copy at /data/striga.env makes the artifact name a
 # file nobody read — the header is evidence, and it has to be true.
 python3 -B /team/tools/launch/expected_nodes.py --evaluate \
-    src/open_mower/launch/ros2 open_mower.launch.py --variant simulation \
+    src/open_mower/launch open_mower.launch.py --variant simulation \
     --env-file /data/striga-ros2.env
 # exit 0. proving line, printed on stderr — the count is the instrument's, not the page's:
 # # distinct node names: <N> ; rows: <N> ; duplicated names: none
@@ -243,7 +247,7 @@ python3 -B /team/tools/launch/expected_nodes.py --evaluate \
 # goes false the next time a guard or a port lands.
 
 python3 -B /team/tools/launch/expected_nodes.py --evaluate \
-    src/open_mower/launch/ros2 open_mower.launch.py --variant hardware \
+    src/open_mower/launch open_mower.launch.py --variant hardware \
     --env-file /data/striga-ros2.env
 # exit 0 — the hardware variant needs a real environment just as much as the simulation one, not the
 # generator's defaults: `include/_comms.launch.py` computes an include file name from
@@ -280,7 +284,7 @@ process environment < `--env-file` < the variant switch < `--env`. The header of
 prints where each name's value came from — read it before trusting the list.
 
 **Both variant lists are DERIVED artifacts: a hand-edited list stops being a check.** Any change
-under `launch/ros2/**` is not done until the generator has run and the lists have been regenerated
+under `launch/**` (a `*.launch.py` or a surviving `*.launch`) is not done until the generator has run and the lists have been regenerated
 (redirect its stdout into the files; `--evaluate` itself writes nothing). The lists stay in
 `launch/tools/` because runner step 11 reads them. The union file `EXPECTED_NODES.txt` is a review
 aid: it carries the `# NOT A GATE INPUT` marker, and `ready_gate.py` refuses it by that marker before
@@ -295,20 +299,27 @@ python3 -B /team/tools/launch/ready_gate.py \
 
 ```bash
 python3 -B /team/tools/launch/env_parity.py check \
-    src/open_mower/launch src/open_mower/launch/ros2 /team/tools/launch/OM_ENV_NAMES.txt
+    src/open_mower/launch src/open_mower/launch /team/tools/launch/OM_ENV_NAMES.txt --frozen-record
 # exit 0. proving line (both counts are the instrument's — read them from the run, they move with
 # the tree; a literal number here goes false before the next merge does):
-# VERDICT: PASS — same name set, 0 renamed, 0 dropped. <n> kind-set difference(s) listed; <n> of them change whether a name is hard-required, and those are the ones to read.
-# The record argument is NOT optional and the tool now opens it (task-86, LAUNCH-PARITY F12): the
+# VERDICT: PASS — same name set, 0 renamed, 0 dropped. <n> kind-set difference(s) listed; <n> of them change whether a name is hard-required, and those are the ones to read. FROZEN-RECORD era: <n> era-frozen names stayed read by the ROS 2 tree; surviving XMLs read nothing outside the contract.
+# FROZEN-RECORD is the post-task-83 form: 20 of the 24 ROS 1 XMLs are deleted per the ledger in
+# README.md, so the pinned record IS the contract; the first positional is the directory of the
+# FOUR SURVIVING XMLs (the two positional dirs are the same launch/ dir — the scan separates
+# `*.launch` from `*.launch.py`). Running the OLD form (no `--frozen-record`) against the
+# post-removal tree FAILS by design — that is the era rationale; the old form stays correct
+# against `git archive` of the removal commit.
+# The record argument is NOT optional and the tool opens it (task-86, LAUNCH-PARITY F12): the
 # first line it prints names the file and what it contains
-# (`pinned record: … (104 XML-derived names, 1 sanctioned ROS-2-only)`).
+# (`pinned record: … (104 XML-derived names, 1 sanctioned ROS-2-only)  [FROZEN-RECORD era: …]`).
 # Three exits, three meanings:
-#   0 — the ROS 2 tree matches the record, and the record still describes the ROS 1 tree.
-#   1 — either the ROS 2 tree moved (`DROPPED`/`ADDED` non-empty), or the record went stale
-#       (`STALE RECORD: …` and a verdict naming the regenerate command). A stale record is a
-#       failure, not a warning: a contract nobody re-reads is a contract nobody keeps.
-#   2 — no record argument, an unreadable record, or a malformed line in it — could not ask.
-# A name the ROS 2 tree reads that no ROS 1 XML ever had FAILS as `ADDED` unless the record carries
+#   0 — the ROS 2 tree matches the record; surviving XMLs read nothing the record lacks.
+#   1 — the ROS 2 tree moved (`DROPPED`/`ADDED` non-empty), a SURVIVING XML reads a name the
+#       record lacks, or (old form) the record went stale. A drift is a failure, not a warning:
+#       a contract nobody re-reads is a contract nobody keeps.
+#   2 — no record argument, an unreadable record, a malformed line, or an EMPTY/missing scanned
+#       tree — could not ask (a scan of nothing answers vacuously; since task-83 it refuses).
+# A name the ROS 2 tree reads that the record never had FAILS as `ADDED` unless the record carries
 # it as a `+` row (a sanctioned addition, which must also have a row in README.md). That is the only
 # way an addition can be honest: an unmarked addition is indistinguishable from a rename, and a
 # rename is what this instrument exists to catch.
@@ -391,8 +402,10 @@ own ref table for which tree that image carried.
 - **`dep_crosscheck.py` cross-checks three statements of the package graph** — the launch tree, the
   manifests' `exec_depend`s, and the pinned node lists. It says nothing about the container image,
   the recipe, or whether a node actually runs.
-- **`env_parity.py` compares the ROS 2 launch tree against the pinned name record, and the record
-  against the ROS 1 tree.** It does not check that any name has a *value*, and it does not run
+- **`env_parity.py` compares the ROS 2 launch tree against the pinned name record; in the
+  post-task-83 era (`--frozen-record`) the record IS the contract and the surviving XMLs are
+  guarded against extending it — the pre-removal "record vs whole XML tree" comparison now runs
+  only against an extraction of the era commit.** It does not check that any name has a *value*, and it does not run
   anything.
 - **`expected_nodes.py` derives its list by executing the launch definition**, not by observing a
   live graph; the `publishes=` column is read from source, not observed. The bag recorder

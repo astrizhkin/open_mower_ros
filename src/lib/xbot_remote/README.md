@@ -41,21 +41,21 @@ and this package contributes nothing to it while also having nothing to tune.
 
 ## The launch remap is what makes it a drive command
 
-[`open_mower.launch:110-111`](../../open_mower/launch/open_mower.launch#L110) starts it with `respawn="true"` and
+[`open_mower.launch.py`](../../open_mower/launch/open_mower.launch.py) starts it with `respawn="true"` and
 remaps `/xbot_remote/cmd_vel` → **`/joy_vel`** (the same remap in
-[`sim_mower_logic.launch:63`](../../open_mower/launch/sim_mower_logic.launch#L63)).
+[`sim_mower_logic.launch.py`](../../open_mower/launch/sim_mower_logic.launch.py)).
 
 `/joy_vel` has **exactly one consumer in this repository: `mower_logic` itself**, subscribed with **queue size 0**
 and `tcpNoDelay` ([`mower_logic.cpp:1022`](../../mower_logic/src/mower_logic/mower_logic.cpp#L1022)), and it has
-**three producers**: this node ([`open_mower.launch:111`](../../open_mower/launch/open_mower.launch#L111)),
-`xbot_monitoring/remote_cmd_vel` ([`:103`](../../open_mower/launch/open_mower.launch#L103)) and the gamepad
-teleop ([`_teleop.launch:9`](../../open_mower/launch/include/_teleop.launch#L9), whose configs set
+**three producers**: this node ([`open_mower.launch.py`](../../open_mower/launch/open_mower.launch.py)),
+`xbot_monitoring/remote_cmd_vel` ([`open_mower.launch.py`](../../open_mower/launch/open_mower.launch.py)) and the gamepad
+teleop ([`_teleop.launch.py`](../../open_mower/launch/include/_teleop.launch.py), whose configs set
 `topic_name: joy_vel`).
 
 **And this is where the remote-control path leaves the mux.** `twist_mux`'s inputs are the entries under
 `topics:` in [`twist_mux_topics.yaml`](../../open_mower/params/twist_mux_topics.yaml) — `navigation`,
 `antislip`, `uss`, `logic`, on `nav_vel`, `antislip_vel`, `uss_vel`, `logic_vel` — and its output is remapped
-to `/cmd_vel` ([`open_mower.launch:86`](../../open_mower/launch/open_mower.launch#L86)). What the mux passes
+to `/cmd_vel` ([`open_mower.launch.py`](../../open_mower/launch/open_mower.launch.py)). What the mux passes
 on is a plain `geometry_msgs/msg/Twist` at every input and on that output — and that is a property of the
 file's `use_stamped` line together with `controller_server.ros__parameters.enable_stamped_cmd_vel` in
 [`nav2_controller_server.yaml`](../../open_mower/params/nav2_controller_server.yaml), which this tree does
@@ -129,7 +129,7 @@ establish is that if the websocket is reachable, it is **unauthenticated and pla
 - **Any websocket exception kills the process.** The server thread catches
   `websocketpp::exception` and `...` and calls **`exit(1)`**
   ([`:79-85`](src/xbot_remote.cpp#L79)) — from a non-main thread, which terminates the whole node. Combined with
-  `respawn="true"` ([`open_mower.launch:110`](../../open_mower/launch/open_mower.launch#L110)) that is a restart
+  `respawn="true"` ([`open_mower.launch.py`](../../open_mower/launch/open_mower.launch.py)) that is a restart
   loop, not a degraded service.
 - **Shutdown can stall.** The loop is `while (ros::ok()) echo_server.run_one();`
   ([`:76-78`](src/xbot_remote.cpp#L76)) — `run_one()` blocks until an event arrives, and nothing wakes it when ROS

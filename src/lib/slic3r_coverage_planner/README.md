@@ -97,8 +97,8 @@ start of an outline path to help the approach
 | `dynamic_reconfigure` | none — this is a plain node, not a plugin, and not configurable at runtime |
 | hard-coded | frame `map` (in `planPath` and throughout `createMarkers`), marker namespace `mower_map_service_lines`. **`header.seq` is gone**: `std_msgs/msg/Header` has no `seq` field in ROS 2, so the ROS 1 assignment was deleted rather than replaced |
 
-Launched in the product at [`open_mower.launch:83`](../../open_mower/launch/open_mower.launch#L83) and in the
-simulation at [`sim_mower_logic.launch:17`](../../open_mower/launch/sim_mower_logic.launch#L17) (there
+Launched in the product at [`open_mower.launch.py`](../../open_mower/launch/open_mower.launch.py) and in the
+simulation at [`sim_mower_logic.launch.py`](../../open_mower/launch/sim_mower_logic.launch.py) (there
 `required="true"`, so a planner that dies takes the sim down). **Both of those are ROS 1-line launch files,
 kept in the tree as a porting reference**; on this branch the node is started as
 `ros2 run slic3r_coverage_planner slic3r_coverage_planner`, and the ROS 2 launch tree does not yet reference

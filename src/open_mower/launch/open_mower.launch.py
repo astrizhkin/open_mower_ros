@@ -6,11 +6,13 @@ this repository — proves that against a generated baseline; it is not a claim 
 
 Two things a reader should not mistake for a redesign:
 
-* **Node entries name the ROS 1 packages.** `mower_comms`, `mower_logic`, `mower_map`,
-  `xbot_monitoring`, `xbot_remote`, `slic3r_coverage_planner`, `twist_mux` are not built on
-  this branch. `ros2 launch` will report the missing executables. That is the honest state
-  of a launch tree written before its nodes are ported — the alternative is inventing a
-  graph nobody has built.
+* **Node entries name the same packages the XML named.** Several of them now build on
+  this branch (`tools/PACKAGE_STATE.txt` is the authority and moves with every port; the
+  base-era claim that they "are not built" went false mid-epic and is corrected here);
+  the ones the image still cannot resolve are what `ros2 launch` reports as a
+  `package '<name>' not found` marker — re-run at your tree and quote that marker, as
+  `launch/AGENTS.md` requires. That is the honest state of a launch tree written ahead
+  of its last ports — the alternative is inventing a graph nobody has built.
 * **The parameter block is transcribed, not re-typed.** `mower_logic`'s ~50 parameters are
   the app-facing configuration; a typo here is a mower running on a default. The parity
   checker covers the environment names; the parameter *names* are covered by the diff

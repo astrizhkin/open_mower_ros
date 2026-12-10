@@ -7,9 +7,41 @@ and switch-by-switch detail. [`../README.md`](../README.md) is the entry point a
 graph; it links here rather than repeating this matrix. Two copies of an env-var table in one repository drift, and
 this repository has already shown that failure mode twice.
 
+## The shape of the tree — era: 2026-12-10 (task-83)
+
+The python launch tree lives at **this directory's root**: `launch/*.launch.py`, `launch/include/*.launch.py`,
+`launch/debug/*.launch.py`, plus [`om_env.py`](om_env.py) (it moved up from `launch/` with its tree; the old
+`launch/` directory is gone). FILENAMES did not change — only directories moved — so the start and gate forms
+`ros2 launch open_mower <name>.launch.py` are the same commands as before the move. `include/` and `debug/` keep the
+same shapes the ROS 1 tree had, so a pair's extension-stripped path (`include/_comms`, `debug/slip`) names the same
+file in both trees — the convention `env_parity.py` already used.
+
+**The ROS 1 XML tree was removed by ledger, not wholesale.** task-83 deleted the 20 XML files both reviews judge
+GREEN — the removal ledger is reviewer-t86's ruling in
+[`R86/review.md`](../../../../team/epic/epic-1-ros2/acceptance/R86/review.md) ("The HOLD list for task-83"),
+re-judging the 11-green baseline in [`LAUNCH-PARITY/report.md`](../../../../team/epic/epic-1-ros2/acceptance/LAUNCH-PARITY/report.md)
+§5. Four XML survive, and their reasons live **here**, not in the XML files — those files are behavioural specs,
+not ledgers:
+
+| surviving XML | why it stays (who holds it, and what releases it) |
+|---|---|
+| [`include/_odrive_can4x4.launch`](include/_odrive_can4x4.launch) | F2: the `subst_value` param pile the python twin does not restate — released by task-68's pile landing (R86 HOLD list) |
+| [`include/_hoverboard4x4.launch`](include/_hoverboard4x4.launch) | same F2 pile (R86 HOLD list) |
+| [`include/_gps.launch`](include/_gps.launch) | F15 `clear_params` unadjudicated + F13 unwrapped gps/radio yamls + F19 README row missing (R86 HOLD list; F13 detail in LAUNCH-PARITY §1 row 4) |
+| [`include/_ntrip_client.launch`](include/_ntrip_client.launch) | GREEN by the ledger but **held by the held**: [`_gps.launch:7`](include/_gps.launch) includes it, so deleting it would make a held spec unstartable. The ledger's "20 green, 3 hold" counts deletions, not decisions — the 21st green file is this one |
+
+**Era rule for citations:** everything below that counts `.launch` files, quotes `file=`/`arg` lines, or carries a
+`<name>.launch:<line>` citation describes the whole-XML era. The referent for a deleted file is its last text:
+`git show 27eb49254a6a:src/open_mower/launch/<path>` (the commit task-83 cut from). Links were re-pointed by
+referent on 2026-12-10: live claims link to the `.launch.py` that now owns the behaviour; dated claims keep the
+XML name as a code span. Dated era rows keep their dates and their counts — they are read as of their stamp,
+not as of today.
+
 ## Three kinds of switch, and they fail differently
 
-Counted over the 24 `.launch` files under this directory on `HW_0.1.X_ROS2 @ 1a98b87`. **Keep these three columns
+Counted over the 24 `.launch` files under this directory on `HW_0.1.X_ROS2 @ 1a98b87` — **a dated era row**: 20 of
+those files were deleted by task-83 (referents per the era rule above); the contract below is what the port is
+checked against and has not moved. **Keep these three columns
 separate — conflating them is how a missing variable becomes a mystery at 2 a.m.**
 
 | form | count | if the variable is unset |
@@ -46,11 +78,11 @@ Stated because a bare grep over these files gives a different number, and the di
 - **Three variables that look required are commented out and read by nothing.** `OM_ACCEL_BIAS_X`,
   `OM_ACCEL_BIAS_Y`, `OM_ACCEL_BIAS_Z` appear only inside a multi-line XML comment — the commented
   `accel_bias_x/y/z` `param` block inside the `xbot_positioning` node in
-  [`_localization.launch`](include/_localization.launch). A grep counts them; roslaunch does not. They
+  `_localization.launch`. A grep counts them; roslaunch does not. They
   are excluded from the 51.
 - **A fifth syntax is not matched by a `$(env X)` search at all:** `$(eval env('X') == '…')`, used in five places —
-  the `OM_GAMEPAD` `group` guards in [`_teleop.launch`](include/_teleop.launch) and
-  [`remote_gamepad_control.launch`](remote_gamepad_control.launch) and the radio `group` guard
+  the `OM_GAMEPAD` `group` guards in `_teleop.launch` and
+  `remote_gamepad_control.launch` and the radio `group` guard
   (`OM_RADIO_MODE == 'split'`) in [`_gps.launch`](include/_gps.launch). Same variable, different spelling, and it is the guard rather than
   the value that reads it.
 - **Guarded vs unguarded is decided per occurrence**, by whether the enclosing tag carries `if=`/`unless=`. A
@@ -67,34 +99,36 @@ Stated because a bare grep over these files gives a different number, and the di
 
 This is the sharpest hazard in the tree. A typo in these is not a wrong value, it is a missing file:
 
-| variable | what it selects | where |
+| variable | what it selects | where (live sites since task-83; the XML-era sites of the deleted files are referents per the era rule) |
 |---|---|---|
-| `OM_BODY` | a **directory** under `params/hardware_specific/` | the `hardware_specific/$(env OM_BODY)/…` path in every `rosparam file=` of [`_comms.launch`](include/_comms.launch), [`_gps.launch`](include/_gps.launch), [`_move_base.launch`](include/_move_base.launch), [`_hoverboard4x4.launch`](include/_hoverboard4x4.launch), [`_odrive_can4x4.launch`](include/_odrive_can4x4.launch) |
-| `OM_DRIVE_ESC_TYPE` | an **include file**, by name: `_$(env OM_DRIVE_ESC_TYPE).launch` | the ESC `include file=` of [`_comms.launch`](include/_comms.launch) |
-| `OM_RADIO_MODE` | a **params file**: `$(env OM_BODY)/$(env OM_RADIO_MODE)_gps_params.yaml` | the `rosparam file=` of the `xbot_driver_gps` node in [`_gps.launch`](include/_gps.launch) — and it also guards the radio `group` in the same file |
-| `OM_MAP_FILENAME` | a map file | the `map_filename` `param` of the `map_service` node in [`open_mower.launch`](open_mower.launch) |
+| `OM_BODY` | a **directory** under `params/hardware_specific/` | the `hardware_specific/<OM_BODY>/…` path built by `om_env` in [`include/_comms.launch.py`](include/_comms.launch.py), [`include/_gps.launch.py`](include/_gps.launch.py), [`include/_move_base.launch.py`](include/_move_base.launch.py), [`include/_hoverboard4x4.launch.py`](include/_hoverboard4x4.launch.py), [`include/_odrive_can4x4.launch.py`](include/_odrive_can4x4.launch.py) — and the `rosparam file=` of the surviving holds [`_gps.launch`](include/_gps.launch), [`_hoverboard4x4.launch`](include/_hoverboard4x4.launch), [`_odrive_can4x4.launch`](include/_odrive_can4x4.launch) |
+| `OM_DRIVE_ESC_TYPE` | an **include file**, by name: `_…<esc>.launch.py` | the ESC include computed in [`include/_comms.launch.py`](include/_comms.launch.py) |
+| `OM_RADIO_MODE` | a **params file**: `<OM_BODY>/<OM_RADIO_MODE>_gps_params.yaml` | the `xbot_driver_gps` parameters in [`include/_gps.launch.py`](include/_gps.launch.py) — and the radio `group` guard in the surviving [`_gps.launch`](include/_gps.launch) |
+| `OM_MAP_FILENAME` | a map file | the `map_filename` parameter of the `map_service` node in [`open_mower.launch.py`](open_mower.launch.py) |
 
 **The valid values are fixed by what exists in the tree.** `OM_DRIVE_ESC_TYPE` ∈ {`hoverboard4x4`, `odrive_can4x4`}
 — those are the only two includes that match the pattern. `OM_RADIO_MODE` ∈ {`direct`, `split`} — those are the only
 two `*_gps_params.yaml` files present. `OM_BODY` has exactly one value in this repository, `STRIGA`. **None of these
 is validated anywhere; a wrong value is a roslaunch file-not-found, not a configuration error.**
 
-## The include tree
+## The include tree — **ROS 1 era table** (whole-XML counts as of the era stamp; live graph = the `.launch.py` twins, same include shape)
+
+Unlinked names below are deleted files — read them at the era referent (`git show 27eb49254a6a:src/open_mower/launch/<name>.launch`); linked names still exist. The **python** include graph is the live one: same include names, same switches, per the LAUNCH-PARITY pair map.
 
 | include | what it starts | switches it reads | selected by |
 |---|---|---|---|
-| [`_comms.launch`](include/_comms.launch) | `mower_comms` (`unless` `OM_NO_COMMS`), `antislip`, `uss_slowdown_costmap`, then two includes | `OM_NO_COMMS`, `OM_EXT_COMMS_PARAMS`, `OM_WHEEL_RADIUS_M`, `OM_WHEEL_SEPARATION_M`, `OM_ENABLE_MOWER`, `OM_DRIVE_ESC_TYPE`, `OM_NO_GPS` | `OM_HW_SIMULATION` false (the `unless`/`if` include pair in [`open_mower.launch`](open_mower.launch)) |
-| [`_comms_sim.launch`](include/_comms_sim.launch) | `mower_comms_sim` **named `mower_comms`** — the simulator takes the real node's name | same geometry/enable switches, plus hard-coded `initial_pose_*` params | `OM_HW_SIMULATION` true (the same include pair in [`open_mower.launch`](open_mower.launch)) |
+| `_comms.launch` | `mower_comms` (`unless` `OM_NO_COMMS`), `antislip`, `uss_slowdown_costmap`, then two includes | `OM_NO_COMMS`, `OM_EXT_COMMS_PARAMS`, `OM_WHEEL_RADIUS_M`, `OM_WHEEL_SEPARATION_M`, `OM_ENABLE_MOWER`, `OM_DRIVE_ESC_TYPE`, `OM_NO_GPS` | `OM_HW_SIMULATION` false (the `unless`/`if` include pair in `open_mower.launch`) |
+| `_comms_sim.launch` | `mower_comms_sim` **named `mower_comms`** — the simulator takes the real node's name | same geometry/enable switches, plus hard-coded `initial_pose_*` params | `OM_HW_SIMULATION` true (the same include pair in `open_mower.launch`) |
 | [`_gps.launch`](include/_gps.launch) | `xbot_driver_gps`, and in `split` mode `xbot_radio` + `radio_bridge`; conditionally `_ntrip_client.launch` | `OM_EXT_GPS_PARAMS`, `OM_GPS_*`, `OM_USE_RELATIVE_POSITION`, `OM_DATUM_*`, `OM_RADIO_MODE`, `OM_RADIO_*`, `OM_EXT_RADIO_PARAMS`, `ROBOT_ID`, `OM_USE_NTRIP` | `OM_NO_GPS` false — it is included from `_comms.launch`, not from the top level |
 | [`_ntrip_client.launch`](include/_ntrip_client.launch) | `ntrip_client_node`, `respawn="true" respawn_delay="10"` | five no-default `OM_NTRIP_*` as `arg` defaults, two `OM_NTRIP_RECONNECT_*` with defaults | `$(env OM_USE_NTRIP)` true (the `if=` include at the top of [`_gps.launch`](include/_gps.launch)) |
 | [`_hoverboard4x4.launch`](include/_hoverboard4x4.launch) | `hoverboard_driver` + `controller_spawner` **twice**, in `front` and `rear` namespaces | `OM_BODY` (twice), `OM_EXT_DRIVE_PARAMS` | `OM_DRIVE_ESC_TYPE=hoverboard4x4` |
 | [`_odrive_can4x4.launch`](include/_odrive_can4x4.launch) | `odrive_ros_control_node`, `controller_spawner` | `OM_BODY`, `OM_EXT_DRIVE_PARAMS` | `OM_DRIVE_ESC_TYPE=odrive_can4x4` |
-| [`_localization.launch`](include/_localization.launch) | `xbot_positioning`, **`required="true"`** | `OM_EXT_LOCALIZATION`; `max_gps_accuracy` hard-coded `0.2` | every product graph |
-| [`_move_base.launch`](include/_move_base.launch) — **the ROS 1 include** | `mbf_costmap_nav` **`required="true"`**, `move_base_legacy_relay.py`, `robot_state_publisher`, a standalone `costmap_2d_node` named `uss_costmap` | `OM_BODY` / `OM_EXT_URDF` for `robot_model` | included by `open_mower.launch`, `move_around.launch`, `sim_*.launch` |
-| [`ros2/include/_move_base.launch.py`](ros2/include/_move_base.launch.py) — **the ROS 2 include: the navigation graph the product start reaches on this branch** | `robot_state_publisher` (node name `rob_st_pub`), `controller_server` (pkg `nav2_controller`) and `planner_server` (pkg `nav2_planner`) — both `LifecycleNode` with `autostart=True` — and a standalone `nav2_costmap_2d` node named `uss_costmap`. **No `mbf_costmap_nav`, no legacy relay, no ROS 1 `costmap_2d` node.** Parameters come from the `nav2_*` files in `params/`, not the ROS 1 costmap yamls | none read directly: `om_env` resolves `OM_BODY` / `OM_EXT_URDF` for the URDF and exits 2 if that file is missing | `launch/ros2/open_mower.launch.py` (unconditional include) |
-| [`_teleop.launch`](include/_teleop.launch) | `joy_node` + a teleop node, **all `required="true"`** | `OM_GAMEPAD` selects `xbox360` vs everything else (the two `group` guards); `OM_EXT_GAMEPAD_PARAMS` | `OM_TELEOP_ENABLED` (default `True`, the `group` guard in [`open_mower.launch`](open_mower.launch)) |
-| [`_record.launch`](include/_record.launch) | two `rosbag record` nodes | `OM_ENABLE_RECORDING`, `OM_ENABLE_RECORDING_ALL`, `RECORDINGS_PATH` | included unconditionally; the nodes are `if=`-guarded |
-| [`_rosbridge.launch`](include/_rosbridge.launch) | one line: includes `rosbridge_server/rosbridge_websocket.launch` | none | the remote graphs |
+| `_localization.launch` | `xbot_positioning`, **`required="true"`** | `OM_EXT_LOCALIZATION`; `max_gps_accuracy` hard-coded `0.2` | every product graph |
+| `_move_base.launch` — **the ROS 1 include** | `mbf_costmap_nav` **`required="true"`**, `move_base_legacy_relay.py`, `robot_state_publisher`, a standalone `costmap_2d_node` named `uss_costmap` | `OM_BODY` / `OM_EXT_URDF` for `robot_model` | included by `open_mower.launch`, `move_around.launch`, `sim_*.launch` |
+| [`include/_move_base.launch.py`](include/_move_base.launch.py) — **the ROS 2 include: the navigation graph the product start reaches on this branch** | `robot_state_publisher` (node name `rob_st_pub`), `controller_server` (pkg `nav2_controller`) and `planner_server` (pkg `nav2_planner`) — both `LifecycleNode` with `autostart=True` — and a standalone `nav2_costmap_2d` node named `uss_costmap`. **No `mbf_costmap_nav`, no legacy relay, no ROS 1 `costmap_2d` node.** Parameters come from the `nav2_*` files in `params/`, not the ROS 1 costmap yamls | none read directly: `om_env` resolves `OM_BODY` / `OM_EXT_URDF` for the URDF and exits 2 if that file is missing | `launch/open_mower.launch.py` (unconditional include) |
+| `_teleop.launch` | `joy_node` + a teleop node, **all `required="true"`** | `OM_GAMEPAD` selects `xbox360` vs everything else (the two `group` guards); `OM_EXT_GAMEPAD_PARAMS` | `OM_TELEOP_ENABLED` (default `True`, the `group` guard in `open_mower.launch`) |
+| `_record.launch` | two `rosbag record` nodes | `OM_ENABLE_RECORDING`, `OM_ENABLE_RECORDING_ALL`, `RECORDINGS_PATH` | included unconditionally; the nodes are `if=`-guarded |
+| `_rosbridge.launch` | one line: includes `rosbridge_server/rosbridge_websocket.launch` | none | the remote graphs |
 
 **Two things the table makes visible that a single file does not.**
 
@@ -121,7 +155,7 @@ The `OM_EXT_*` variables look uniform and are not. Two different shapes appear:
 
 - **Either/or.** For comms and GPS, the in-repo file is loaded **`unless`** the override is set:
   `<rosparam unless="$(eval optenv('OM_EXT_COMMS_PARAMS')!='')" file="…/hardware_specific/$(env OM_BODY)/comms_params.yaml"/>`
-  (the `unless`-guarded `rosparam` inside the `mower_comms` node in [`_comms.launch`](include/_comms.launch),
+  (the `unless`-guarded `rosparam` inside the `mower_comms` node in `_comms.launch`,
   with the `if=`-guarded override `rosparam` immediately after it). **Setting
   the override removes the in-repo parameters entirely** — it does not layer on top of them. Same shape for GPS (the
   `unless`/`if` `rosparam` pair inside the `xbot_driver_gps` node in [`_gps.launch`](include/_gps.launch)).
@@ -133,23 +167,36 @@ The `OM_EXT_*` variables look uniform and are not. Two different shapes appear:
 A reader who assumes one shape for all six seams will reason wrongly about which file a deployed machine is actually
 reading.
 
-## The top-level graphs
+## The top-level graphs — **ROS 1 era table** (deleted XMLs: referent `git show 27eb49254a6a:…`; the live entry points are the python twins in the next table)
 
 | graph | includes | purpose |
 |---|---|---|
-| [`open_mower.launch`](open_mower.launch) | `_record`, `_comms`/`_comms_sim` (the `OM_HW_SIMULATION` `unless`/`if` pair), `_move_base`, `_localization`, `_teleop` inside an `OM_TELEOP_ENABLED` group | the product graph |
-| [`move_around.launch`](move_around.launch) | `_comms`, `_move_base`, `_localization`; `_record` **commented out** | drive without mower logic |
-| [`gamepad_and_gps.launch`](gamepad_and_gps.launch) | `_comms`, `_localization`, `_record` | GPS + teleop bring-up |
-| [`gamepad_remote_control.launch`](gamepad_remote_control.launch) | `_comms`, `_localization`, `_teleop` | gamepad control |
-| [`remote_gamepad_control.launch`](remote_gamepad_control.launch) | reads `OM_GAMEPAD` and `OM_EXT_GAMEPAD_PARAMS` directly | the remote-side gamepad graph |
-| [`remote_rviz.launch`](remote_rviz.launch) | no includes | RViz only |
-| [`sim_mower_logic.launch`](sim_mower_logic.launch) | `mower_simulation/launch/_mower_simulation.launch`, `_move_base`, `_teleop` | simulation |
-| [`sim_navigation.launch`](sim_navigation.launch) | the same three | simulation |
-| [`test_playback.launch`](test_playback.launch) | no includes | rosbag playback; owned by the `mower_utils` page |
-| [`uss_slowdown_sim.launch`](uss_slowdown_sim.launch) | no includes; references `urdf.xml` | USS slowdown bench |
-| [`debug/mbf.launch`](debug/mbf.launch) | `_move_base` only | planner alone |
-| [`debug/positioning.launch`](debug/positioning.launch) | `_localization` only | positioning alone |
-| [`debug/slip.launch`](debug/slip.launch) | no includes | antislip bench |
+| `open_mower.launch` | `_record`, `_comms`/`_comms_sim` (the `OM_HW_SIMULATION` `unless`/`if` pair), `_move_base`, `_localization`, `_teleop` inside an `OM_TELEOP_ENABLED` group | the product graph |
+| `move_around.launch` | `_comms`, `_move_base`, `_localization`; `_record` **commented out** | drive without mower logic |
+| `gamepad_and_gps.launch` | `_comms`, `_localization`, `_record` | GPS + teleop bring-up |
+| `gamepad_remote_control.launch` | `_comms`, `_localization`, `_teleop` | gamepad control |
+| `remote_gamepad_control.launch` | reads `OM_GAMEPAD` and `OM_EXT_GAMEPAD_PARAMS` directly | the remote-side gamepad graph |
+| `remote_rviz.launch` | no includes | RViz only |
+| `sim_mower_logic.launch` | `mower_simulation/launch/_mower_simulation.launch`, `_move_base`, `_teleop` | simulation |
+| `sim_navigation.launch` | the same three | simulation |
+| `test_playback.launch` | no includes | rosbag playback; owned by the `mower_utils` page |
+| `uss_slowdown_sim.launch` | no includes; references `urdf.xml` | USS slowdown bench |
+| `debug/mbf.launch` | `_move_base` only | planner alone |
+| `debug/positioning.launch` | `_localization` only | positioning alone |
+| `debug/slip.launch` | no includes | antislip bench |
+
+**Live entry points since task-83** — the python tree, same names, started through the package
+(`ros2 launch open_mower <name>.launch.py`): [`open_mower.launch.py`](open_mower.launch.py) (product graph; the
+only one whose start is a product form), [`move_around.launch.py`](move_around.launch.py),
+[`gamepad_and_gps.launch.py`](gamepad_and_gps.launch.py),
+[`gamepad_remote_control.launch.py`](gamepad_remote_control.launch.py),
+[`remote_gamepad_control.launch.py`](remote_gamepad_control.launch.py),
+[`remote_rviz.launch.py`](remote_rviz.launch.py), [`sim_mower_logic.launch.py`](sim_mower_logic.launch.py),
+[`sim_navigation.launch.py`](sim_navigation.launch.py), [`test_playback.launch.py`](test_playback.launch.py),
+[`uss_slowdown_sim.launch.py`](uss_slowdown_sim.launch.py), [`debug/mbf.launch.py`](debug/mbf.launch.py),
+[`debug/positioning.launch.py`](debug/positioning.launch.py), [`debug/slip.launch.py`](debug/slip.launch.py).
+Which of these actually start is a package-resolvability question — the marker form and the current state are
+owned by [`AGENTS.md`](AGENTS.md), not by this page.
 
 **The sim graphs do not include `_comms_sim.launch`** — they include `mower_simulation`'s own
 `_mower_simulation.launch`, which is a different entry point from the product graph's simulation path. Two
@@ -188,7 +235,8 @@ env | grep '^OM_'                                 # what the shell actually expo
 Everything above counts the **ROS 1** XML tree, and that is still what the page owns. The ROS 2 tree is
 no longer a plan, so it gets a factual description rather than a wish:
 
-- **Location and entry point.** The ROS 2 launch tree is `launch/ros2/**`, and the product enters it at
+- **Location and entry point.** The ROS 2 launch tree is `launch/**` (`*.launch.py` at this directory's root,
+  in `include/` and in `debug/` — task-83 dissolved `launch/`), and the product enters it at
   `open_mower.launch.py`. On this branch that tree **is** the product launch tree: a start that names a
   file by path proves the file parses, not that the package resolves.
 - **The three kinds of switch survive, in a different spelling.** The abort / default / empty-string
@@ -199,9 +247,15 @@ no longer a plan, so it gets a factual description rather than a wish:
   checked against that record — so the env matrix on this page and the ROS 2 tree cannot quietly
   disagree. That sentence is now literally true: `check` **opens** the record it is given (task-86,
   LAUNCH-PARITY F12 — it used to accept the path and re-derive both trees instead, which made the file
-  decoration). It also compares the record against a fresh scan of the XML, so a record that has stopped
-  describing the tree fails the gate and prints the command that regenerates it; the record argument is
-  not optional, and a missing or unreadable one exits **2** — could not ask — rather than passing.
+  decoration). It also compares the record against a fresh scan of the surviving XML. **Since task-83 the
+  live form is `check <launch dir> <launch dir> OM_ENV_NAMES.txt --frozen-record`**: the XML-removal froze the
+  record as the pinned contract, so a record name no surviving XML reads is *era*, not staleness, but the ROS
+  2-vs-record name check (DROPPED/ADDED/kinds) and the guard that a surviving XML may read nothing outside the
+  record both stay enforced. The whole-XML-era check form stays correct against an extraction of the removal
+  commit `27eb49254a6a`; pointing it at the post-removal tree fails by design (that is the era rationale, not a
+  regression). The record argument is
+  not optional, a missing or unreadable one exits **2** — could not ask — rather than passing, and an empty or
+  nonexistent scanned tree now also exits **2** rather than answering vacuously.
 - **Two variants, not one graph.** `OM_HW_SIMULATION` selects the simulation or hardware branch and
   `OM_DRIVE_ESC_TYPE` selects an include file by name. The expected-node lists are therefore
   **per variant**: `tools/EXPECTED_NODES.simulation.txt` and `tools/EXPECTED_NODES.hardware.txt` are
@@ -209,7 +263,7 @@ no longer a plan, so it gets a factual description rather than a wish:
   never merged into one list. `tools/EXPECTED_NODES.txt` is the union and is a review aid, not a gate
   input — no single graph satisfies it.
 - **The lists are derived artifacts.** A hand-edited expected-node list stops being a check; a change
-  anywhere under `launch/ros2/**` is not finished until the lists are regenerated from it.
+  anywhere under `launch/**`'s `*.launch.py` is not finished until the lists are regenerated from it.
 - **The launch-side instruments split in two places.** In `tools/` **here** sit the two the branch
   runner invokes: the dependency cross-check (step 11) and the deployed-params freshness check (step 12),
   plus the pinned lists they read. The instruments nothing in CI invokes — the node-list generator, the
@@ -234,8 +288,8 @@ no longer a plan, so it gets a factual description rather than a wish:
 
 ### One environment name has no ROS 1 counterpart, and how that is allowed
 
-`OM_HWCOMMPUB` (default `False`) is read by `launch/ros2/include/_comms.launch.py` and twice by
-`launch/ros2/include/_gps.launch.py`, and feeds the `hwcomm_publish` parameter — the H5 radio-bridge
+`OM_HWCOMMPUB` (default `False`) is read by `launch/include/_comms.launch.py` and twice by
+`launch/include/_gps.launch.py`, and feeds the `hwcomm_publish` parameter — the H5 radio-bridge
 addition. **No ROS 1 XML ever had it**, so the generated record cannot contain it and the ROS 2 tree
 cannot be compared against a record that omits it: the check reported `ADDED: ['OM_HWCOMMPUB']` and
 exited **1** (LAUNCH-PARITY F12), which is the correct verdict for an unrecorded addition and the wrong
@@ -253,8 +307,8 @@ addition nobody decided.
 ### Bags: what `rosbag` became, and which half of the split policy did not survive
 
 The ROS 1 recorder line is `rosbag record -j --split --duration 1h --max-splits 6 -o … -e <regex>`
-([`include/_record.launch`](include/_record.launch)). The ROS 2 recorder is the Jazzy CLI, run as an
-`ExecuteProcess` in [`launch/ros2/include/_record.launch.py`](launch/ros2/include/_record.launch.py),
+(`include/_record.launch`). The ROS 2 recorder is the Jazzy CLI, run as an
+`ExecuteProcess` in [`include/_record.launch.py`](include/_record.launch.py),
 and the flag mapping is **measured against the pinned image's own `--help`**, not from upstream prose:
 
 | ROS 1 | Jazzy (`ros2 bag record`) | status |
@@ -340,7 +394,7 @@ lifecycle host is a behaviour decision, and `costmap_2d` is not installed in the
 on `paramNh`. A private handle resolves against the **node name**, so the wire names carried the
 `xbot_positioning/` prefix because that is what the launch called the node — no namespaced handle
 (`ros::NodeHandle nh("xbot_positioning")`) was ever involved, which is what the comment above the new remap in
-`launch/ros2/include/_localization.launch.py` claims. The remap is right; that sentence is a one-line comment
+`launch/include/_localization.launch.py` claims. The remap is right; that sentence is a one-line comment
 correction for a code task, and this page states the mechanism instead of editing the launch file.
 
 **What the port did.** `include/_localization.launch.py` sets the **node name**
@@ -358,8 +412,8 @@ neither switch is set by the converted parameter copy
 node's only data publishers besides `/tf`
 (`team/epic/epic-1-ros2/reviews/task-12-probes/rev297-E-xbot-positioning-node-info.txt`). Enable either switch
 and the five go out unprefixed
-while the entry points that use them spell the prefixed form — `launch/ros2/debug/positioning.launch.py` and
-`launch/ros2/test_playback.launch.py` remap `/xbot_positioning/kalman_state`,
+while the entry points that use them spell the prefixed form — `launch/debug/positioning.launch.py` and
+`launch/test_playback.launch.py` remap `/xbot_positioning/kalman_state`,
 `/xbot_positioning/odom_2d_out` and `/xbot_positioning/debug_expected_motion_vector`, and
 `rviz/playback.rviz` displays `/xbot_positioning/odom_3d_out`. **A remap whose "from" name is not a name the
 node publishes binds to nothing**, which is how a name lost in a port survives every check and still ships.
@@ -393,7 +447,7 @@ thing it left out was `tools/`, so **the ROS 1 XML tree rode into the ROS 2 pack
 problem. `ros2 launch <pkg> <name>` resolves the name by **exact match over the whole share directory,
 with no extension appended** (`ros2launch/api/api.py`, `get_share_file_path_from_package`), so the
 command `ros2 launch open_mower open_mower.launch` — which is the `CMD` in both `docker/Dockerfile` and
-`docker/Dockerfile.proxy` — reached the **ROS 1 XML**, not `launch/ros2/open_mower.launch.py`. And
+`docker/Dockerfile.proxy` — reached the **ROS 1 XML**, not `launch/open_mower.launch.py`. And
 `launch/include/_move_base.launch` loads `params/move_base_flex.yaml` and
 `params/global_planner_params.yaml` with two `rosparam` tags, which this branch deleted in `72eaacd`: an installed launch file
 naming files the package does not ship.
@@ -411,12 +465,15 @@ ROS 2 launch files (the provenance comments in `ros2/include/_record.launch.py` 
 nav2 parameter files' provenance comments, which name the deleted files *as deleted*, and in six rviz
 configs.
 
-**What did not change.** The ROS 1 XML tree is still in the source tree, and this page still owns it: the
-switch tables above, and the abort / default / empty contract `om_env.py` reproduces, are transcribed
-from those files line by line. §7.3.2 allows migration material on the integration branch and forbids it
-crossing into `WORKING_BRANCH`, so the tree stays here and is **not installed**; deleting it from the
-branch is a separate task, and it must land before any final port is cut. Two related items are recorded
-and not fixed here: `params/costmap_common_params.yaml`, `params/local_costmap_params.yaml` and
+**What changed at task-83 (dated 2026-12-10), and what did not.** The ROS 1 XML tree is no longer whole: 20 of
+the 24 are deleted (removal ledger at the top of this page), and the four survivors are still **not installed** —
+the `PATTERN "*.launch"` from task-223 is exactly what keeps the held specs out of the start command's reach. The
+switch tables above and the abort / default / empty contract `om_env.py` reproduces were transcribed line by line
+from the whole XML tree; the tree's last whole text is the era referent `git show 27eb49254a6a`, and this page
+remains the transcription that owns the contract. The installed count over the moved tree is **again 27**: 24
+`.launch.py`, `om_env.py`, and the two markdown files — same number as the task-223 reading by arithmetic
+coincidence (24 XML out either way), which is why the probe, not the number, is the proof. Two related items are
+recorded and not fixed here: `params/costmap_common_params.yaml`, `params/local_costmap_params.yaml` and
 `params/global_costmap_params.yaml` are still installed although only the ROS 1 tree reads them, and
 `src/mower_simulation/CMakeLists.txt` installs its own ROS 1 `launch/_mower_simulation.launch` from a
 package this branch does build.

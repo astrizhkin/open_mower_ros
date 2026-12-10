@@ -27,8 +27,8 @@ There is no upstream ROS 2 equivalent. Nobody will port this for us.
 
 | executable | built at | launched? | what it is |
 |---|---|---|---|
-| `xbot_monitoring` | [`CMakeLists.txt:55`](CMakeLists.txt#L55) | **yes**, `respawn="true" respawn_delay="10"` — [`open_mower.launch:91-100`](../../open_mower/launch/open_mower.launch#L91) | the bridge |
-| `heatmap_generator` | [`CMakeLists.txt:65`](CMakeLists.txt#L65) | **only if `OM_HEATMAP_SENSOR_IDS` is set** — [`open_mower.launch:102-104`](../../open_mower/launch/open_mower.launch#L102) | per-sensor occupancy grid built with `grid_map` (see below) |
+| `xbot_monitoring` | [`CMakeLists.txt:55`](CMakeLists.txt#L55) | **yes**, `respawn="true" respawn_delay="10"` — [`open_mower.launch.py`](../../open_mower/launch/open_mower.launch.py) | the bridge |
+| `heatmap_generator` | [`CMakeLists.txt:65`](CMakeLists.txt#L65) | **only if `OM_HEATMAP_SENSOR_IDS` is set** — [`open_mower.launch.py`](../../open_mower/launch/open_mower.launch.py) | per-sensor occupancy grid built with `grid_map` (see below) |
 | `xbot_sensor_example` | [`CMakeLists.txt:60`](CMakeLists.txt#L60) | never | reference implementation of the sensor protocol; the only executable documentation of how a sensor gets onto the wire |
 
 `respawn="true"` matters: every crash-restart re-publishes the retained payloads (`version`, `actions`,
@@ -52,7 +52,7 @@ There is no upstream ROS 2 equivalent. Nobody will port this for us.
 
 | topic | type | line | consumer |
 |---|---|---|---|
-| `xbot_monitoring/remote_cmd_vel` | `Twist` | [`:853`](src/xbot_monitoring.cpp#L853) | **remapped to `/joy_vel`** ([`open_mower.launch:99`](../../open_mower/launch/open_mower.launch#L99)) → `mower_logic` ([`mower_logic.cpp:1022`](../../mower_logic/src/mower_logic/mower_logic.cpp#L1022)) |
+| `xbot_monitoring/remote_cmd_vel` | `Twist` | [`:853`](src/xbot_monitoring.cpp#L853) | **remapped to `/joy_vel`** ([`open_mower.launch.py`](../../open_mower/launch/open_mower.launch.py)) → `mower_logic` ([`mower_logic.cpp:1022`](../../mower_logic/src/mower_logic/mower_logic.cpp#L1022)) |
 | `xbot/action` | `std_msgs/String` | [`:854`](src/xbot_monitoring.cpp#L854) | `mower_logic` ([`mower_logic.cpp:1025`](../../mower_logic/src/mower_logic/mower_logic.cpp#L1025)) |
 | `xbot/action_ext` | `xbot_msgs/ActionData` | [`:855`](src/xbot_monitoring.cpp#L855) | `mower_logic` ([`mower_logic.cpp:1026`](../../mower_logic/src/mower_logic/mower_logic.cpp#L1026)) |
 
@@ -190,7 +190,7 @@ not about the feature.
 
 | parameter | default | set from |
 |---|---|---|
-| `software_version` | `"UNKNOWN VERSION"` if empty | `OM_SOFTWARE_VERSION` ([`open_mower.launch:98`](../../open_mower/launch/open_mower.launch#L98)) |
+| `software_version` | `"UNKNOWN VERSION"` if empty | `OM_SOFTWARE_VERSION` ([`open_mower.launch.py`](../../open_mower/launch/open_mower.launch.py)) |
 | `external_mqtt_enable` | `false` | `OM_MQTT_ENABLE` (`:92`) |
 | `external_mqtt_hostname` / `_port` / `_username` / `_password` / `_topic_prefix` | `""`, port defaults to `1883` | `OM_MQTT_*` (`:93-97`) |
 | `publish_json` | `false` | `OM_MQTT_PUBLISH_JSON` — **only on `task/T1.1-mqtt-tooling`**, not on this branch |

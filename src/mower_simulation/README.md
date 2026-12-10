@@ -10,11 +10,11 @@ executables and not the other**, and the shipped launch graphs run different one
 | | `mower_comms_sim` | `mower_simulation` |
 |---|---|---|
 | stands in for | **`mower_comms`** — same node name, same parameter block | the **low-level board + positioning**, plus a `mobile_robot_simulator` partner |
-| started by | [`open_mower.launch:7`](../open_mower/launch/open_mower.launch#L7) →
-[`_comms_sim.launch:8`](../open_mower/launch/include/_comms_sim.launch#L8) when `OM_HW_SIMULATION` is true |
+| started by | [`open_mower.launch.py`](../open_mower/launch/open_mower.launch.py) →
+[`_comms_sim.launch.py`](../open_mower/launch/include/_comms_sim.launch.py) when `OM_HW_SIMULATION` is true |
 [`launch/_mower_simulation.launch:10`](launch/_mower_simulation.launch#L10), included by
-[`sim_mower_logic.launch:6`](../open_mower/launch/sim_mower_logic.launch#L6) and
-[`sim_navigation.launch:5`](../open_mower/launch/sim_navigation.launch#L5) |
+[`sim_mower_logic.launch.py`](../open_mower/launch/sim_mower_logic.launch.py) and
+[`sim_navigation.launch.py`](../open_mower/launch/sim_navigation.launch.py) |
 | node name on the wire | **`mower_comms`** — `rosnode list` never shows `mower_comms_sim` | `mower_simulation` |
 | dynamic_reconfigure | **none** | `dynamic_reconfigure::Server<MowerSimulationConfig>`
 ([`mower_simulation.cpp:216`](src/mower_simulation.cpp#L216)) — the 8 parameters live **here** |
@@ -251,7 +251,7 @@ are the *timeout and fault* flags (`uss_timeout`, `imu_timeout`, `bms_timeout`, 
 - **The axis remapping is not exercised.** The real node routes each axis through `imu_accel_idx` /
   `imu_accel_multiplier` / `imu_gyro_idx` / `imu_gyro_multiplier`, set by the `imu_accel_axes` / `imu_gyro_axes`
   parameters — which are **commented out** in the sim launch
-  ([`_comms_sim.launch:14-15`](../open_mower/launch/include/_comms_sim.launch#L14)). A wrong axis mapping is one of
+  ([`_comms_sim.launch.py`](../open_mower/launch/include/_comms_sim.launch.py)). A wrong axis mapping is one of
   the easier ways to break a real machine, and the simulator has no path that can reveal it.
 - **The unset covariances are *not* a sim artefact** — the real node leaves them unset too, so this is a shared
   property rather than a divergence. Worth recording anyway, because under the REP-103 convention the "unknown"
@@ -323,12 +323,12 @@ emergency-bit semantics are readable without hardware.
 ([`mower_comms_sim.cpp:371-420`](src/mower_comms_sim.cpp#L371)): `wheel_radius_m`, `wheel_separation_m`,
 `mower_esc_enabled`, `initial_pose_x`, `initial_pose_y`, `initial_pose_z`, `initial_pose_yaw`. The launch supplies
 them from **`$(env)` with no default** — `OM_WHEEL_RADIUS_M`, `OM_WHEEL_SEPARATION_M`, `OM_ENABLE_MOWER`
-([`_comms_sim.launch:11-16`](../open_mower/launch/include/_comms_sim.launch#L11)) — and loads the **same**
+([`_comms_sim.launch.py`](../open_mower/launch/include/_comms_sim.launch.py)) — and loads the **same**
 `params/hardware_specific/$(env OM_BODY)/comms_params.yaml` block the real node loads, or
 `$(env PARAMS_PATH)/$(env OM_EXT_COMMS_PARAMS)` when that is set
-([`:9-10`](../open_mower/launch/include/_comms_sim.launch#L9)). **So the sim inherits the real parameter seam**,
+([`_comms_sim.launch.py`](../open_mower/launch/include/_comms_sim.launch.py)). **So the sim inherits the real parameter seam**,
 which is good for fidelity and means a parameter typo fails the sim exactly as it fails the robot. The fixed
-starting pose is `x=0, y=3, z=30, yaw=0` ([`:18-21`](../open_mower/launch/include/_comms_sim.launch#L18)).
+starting pose is `x=0, y=3, z=30, yaw=0` ([`_comms_sim.launch.py`](../open_mower/launch/include/_comms_sim.launch.py)).
 
 ## What is stubbed, and what that means for a test that looks like it covers it
 
