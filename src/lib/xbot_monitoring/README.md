@@ -194,6 +194,7 @@ not about the feature.
 | `external_mqtt_enable` | `false` | `OM_MQTT_ENABLE` (`:92`) |
 | `external_mqtt_hostname` / `_port` / `_username` / `_password` / `_topic_prefix` | `""`, port defaults to `1883` | `OM_MQTT_*` (`:93-97`) |
 | `publish_json` | `false` | `OM_MQTT_PUBLISH_JSON` — **only on `task/T1.1-mqtt-tooling`**, not on this branch |
+| `e3kv_enabled` | `true` (bool; the node default is hardware behavior) | **launch-derived, not an env name**: `(not truthy(OM_HW_SIMULATION)) and (OM_RADIO_MODE == 'split')` in [`open_mower.launch.py`](../../open_mower/launch/open_mower.launch.py) — true only on split-radio hardware, false in simulation and on `direct`. False is not a failed attempt: the `call_schedule_e3kv` choke point returns `DISABLED`, so no `/radio_bridge/schedule_e3kv` call is made and no WARN is printed — silent by design (task-93 owner rule) |
 | `sensor_ids` (heatmap_generator) | **required**, node exits without it | `OM_HEATMAP_SENSOR_IDS` (`:103`) |
 
 When `external_mqtt_enable` is false the broker URI is **hard-coded** to `tcp://127.0.0.1:1883`

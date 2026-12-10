@@ -236,6 +236,17 @@ def generate_launch_description():
             "publish_json": om_env.boolean(
                 "publish_json", om_env.defaulted("OM_MQTT_PUBLISH_JSON", "False")),
             "software_version": om_env.optional("OM_SOFTWARE_VERSION"),
+            # task-93 owner rule: E3KV scheduling is for the radio bridge, and the bridge only
+            # exists on the split-radio hardware path. Derivation per the owner's design:
+            #   simulation                     -> false (the node attempts nothing, no WARN spam)
+            #   hardware, OM_RADIO_MODE=split  -> true  (the joined pair per acceptance/H6)
+            #   hardware, direct radio         -> false (no radio_bridge in the graph)
+            # `sim` is the same om_env.flag() the include pair above reads — flag() goes through
+            # truthy(), the tree's one deployment-string comparison (om_env.py: do not re-decide
+            # it at a call site). `optional` per the owner's spelling: unlike include/_gps this
+            # read must NOT hard-require the name on the sim path, where _gps is never included.
+            # The node default stays true (hardware unchanged); this line is what turns it off.
+            "e3kv_enabled": (not sim) and (om_env.optional("OM_RADIO_MODE") == "split"),
         }],
         remappings=[("xbot_monitoring/remote_cmd_vel", "/joy_vel")],
     ))
