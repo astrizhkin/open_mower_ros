@@ -197,7 +197,11 @@ no longer a plan, so it gets a factual description rather than a wish:
   pinned in `OM_ENV_NAMES.txt` — in the harness area at `team/tools/launch/` since task-256, because it
   is the input of a checker CI does not invoke — generated from the ROS 1 tree, and the ROS 2 tree is
   checked against that record — so the env matrix on this page and the ROS 2 tree cannot quietly
-  disagree.
+  disagree. That sentence is now literally true: `check` **opens** the record it is given (task-86,
+  LAUNCH-PARITY F12 — it used to accept the path and re-derive both trees instead, which made the file
+  decoration). It also compares the record against a fresh scan of the XML, so a record that has stopped
+  describing the tree fails the gate and prints the command that regenerates it; the record argument is
+  not optional, and a missing or unreadable one exits **2** — could not ask — rather than passing.
 - **Two variants, not one graph.** `OM_HW_SIMULATION` selects the simulation or hardware branch and
   `OM_DRIVE_ESC_TYPE` selects an include file by name. The expected-node lists are therefore
   **per variant**: `tools/EXPECTED_NODES.simulation.txt` and `tools/EXPECTED_NODES.hardware.txt` are
@@ -213,8 +217,121 @@ no longer a plan, so it gets a factual description rather than a wish:
   (`TEAM.md` §5 rule 19) to the harness area at `team/tools/launch/`. `stub_graph.launch.py` and
   `stub_node.py`, which existed only to stand up a graph for the readiness gate, were deleted: test
   scaffolding does not ship in the product tree.
+- **The sim graphs include the simulation again.** The two paragraphs above this list count the ROS 1 tree,
+  and they are right about it: `sim_mower_logic.launch:6` and `sim_navigation.launch:5` include
+  `mower_simulation`'s own `_mower_simulation.launch`. The ROS 2 twins did **not** — they included
+  `_move_base` and `_teleop` and nothing else, so `sim_navigation` started a navigation stack with nothing
+  simulating a mower under it, and the only trace that the entry ever had a simulated board was this page
+  (LAUNCH-PARITY F4). They now include `mower_simulation/launch/_mower_simulation.launch.py`, the twin that
+  task-86 added, at the same place in the include graph. Both of its entries are **inert** at this tip by
+  the rule in [`../../../AGENTS.md`](../../../AGENTS.md): `mobile_robot_simulator` is not in the dev pin
+  (`ros2 pkg prefix` → not found), and this branch does not build `mower_simulation`'s own node
+  (`src/mower_simulation/CMakeLists.txt:9-15` — the target is undeclared because the node runs a
+  `dynamic_reconfigure` server and that has no Jazzy release). Restoring the include puts the graph back;
+  it does not make the simulation run, and the page that would claim otherwise should be read with suspicion.
 - **What is still not true.** The product start does not come up on this branch: the transcription names
   packages the branch does not build. A green gate against stubs is not a bring-up.
+
+### One environment name has no ROS 1 counterpart, and how that is allowed
+
+`OM_HWCOMMPUB` (default `False`) is read by `launch/ros2/include/_comms.launch.py` and twice by
+`launch/ros2/include/_gps.launch.py`, and feeds the `hwcomm_publish` parameter — the H5 radio-bridge
+addition. **No ROS 1 XML ever had it**, so the generated record cannot contain it and the ROS 2 tree
+cannot be compared against a record that omits it: the check reported `ADDED: ['OM_HWCOMMPUB']` and
+exited **1** (LAUNCH-PARITY F12), which is the correct verdict for an unrecorded addition and the wrong
+verdict for a decided one. The record therefore has a marked section, and this page is where the
+decision is written:
+
+| name | where it is recorded | what makes it legitimate |
+|---|---|---|
+| `OM_HWCOMMPUB` | a `+`-prefixed row in `OM_ENV_NAMES.txt` — the only hand-written rows in that file, and `check` fails if the name stops being read | the H5 ladder step (`team/epic/epic-1-ros2/acceptance/H4/`, `H5/`), and `src/lib/xbot_driver_gps/package.xml` naming the parameter it forwards |
+
+A `+` row is how an addition says *"this was decided"*; a name that simply appears in the ROS 2 tree
+still reads as `ADDED` and still fails, which is the whole value of the instrument — a rename is an
+addition nobody decided.
+
+### Bags: what `rosbag` became, and which half of the split policy did not survive
+
+The ROS 1 recorder line is `rosbag record -j --split --duration 1h --max-splits 6 -o … -e <regex>`
+([`include/_record.launch`](include/_record.launch)). The ROS 2 recorder is the Jazzy CLI, run as an
+`ExecuteProcess` in [`launch/ros2/include/_record.launch.py`](launch/ros2/include/_record.launch.py),
+and the flag mapping is **measured against the pinned image's own `--help`**, not from upstream prose:
+
+| ROS 1 | Jazzy (`ros2 bag record`) | status |
+|---|---|---|
+| `-e <regex>` | `--regex <regex>` (same short form, one value) | ported, pattern carried verbatim — the pattern is a negated lookahead, i.e. an include filter that excludes, which is how the XML expressed it too |
+| `--split --duration 1h` | `--max-bag-duration 3600` | ported (`-d`; seconds) |
+| `--max-splits 6` | **no counterpart** | **not ported.** `--max-bag-files` is not an option in this Jazzy build, so splits accumulate instead of rolling. Nothing on a field machine bounds that directory except the deployment's own disk hygiene |
+| `-j` (bz2) | `--compression-mode file --compression-format zstd` | **deliberately not used** — a different codec, chosen away from a parity fix |
+
+The recorder is not theoretical here: the deployment turns it on (`OM_ENABLE_RECORDING=True` in the
+owner's file `striga-container/striga.env:271`), so the leg runs in both product variants. Its argv was
+run through that same file against a live publisher and a `/heatmap/*` publisher, and the bag listed the
+first and not the second — transcript `team/epic/epic-1-ros2/acceptance/L86/raw/05-*`. The playback legs
+of `test_playback`, `uss_slowdown_sim`, `debug/positioning` and `debug/slip` went the same way: the port
+had them as `Node(package="rosbag2_cli", executable="rosbag2")` with Noetic flags, `rosbag2_cli` is not
+a package in the pin, and `--use-sim-time` is not a play flag (`raw/06`) — they are now `ros2 bag play`
+processes with `--clock`, `--start-offset`, `--rate`, `--playback-duration`, `-i`, `--topics`.
+
+`use_sim_time` is the other half of `--clock`, and it belongs to the nodes: the four graphs whose XML set
+it at global scope (`debug/mbf.launch:2`, `debug/positioning.launch:6`, `debug/slip.launch:6`,
+`uss_slowdown_sim.launch:71`) had it dropped entirely in the port (F5). ROS 2 has no global parameter, so
+it is set per node, and where a bag-driven graph reaches an include the value crosses as a declared launch
+argument (`_localization.launch.py`, `_move_base.launch.py`, default `false` — the product graph never set
+it in the XML, and still does not).
+
+### The parameter files the port hands to nodes, and which of them are still ROS 1-shaped
+
+The sanctioned divergence list allows a parameter file's **format** to differ where the values match. That
+sentence was covering half the list, so the list is written out (measured per file at this tip; the audit's
+wrapper audit is `LAUNCH-PARITY/raw/06`):
+
+| handed to a ROS 2 node as `parameters=[…]` | has a `ros__parameters` wrapper? |
+|---|---|
+| `params/twist_mux_topics.yaml`, `params/nav2_*.yaml` (5), `params/mower_ftc_local_planner.yaml`, `params/docking_ftc_local_planner.yaml`, `params/hardware_specific/STRIGA/comms_params.yaml` | **yes** — rclcpp reads them |
+| `params/hardware_specific/STRIGA/{drive4x4,hoverboard4x4,odrive4x4,split_gps_params,direct_gps_params,radio_params}.yaml`, all five `params/gamepads/*.yaml`, `params/uss_costmap_params.yaml` | **no** — ROS 1-shaped; rclcpp refuses an unwrapped file with *"root parameter namespace must be a fully-qualified node name"*, so the node that is handed one does not come up |
+
+The second row is the state of the port, not a bug in the checker: those entries name real files and real
+nodes, and the files have to be wrapped (or the nodes given inline parameters) before those graphs can
+start. `params/hardware_specific/STRIGA/urdf.xml` is a different class again — it is read as a **string**
+into `robot_description` by `_move_base.launch.py`, so it has no wrapper to acquire.
+
+### The two gamepad graphs, and where the gamepad YAMLs actually go
+
+`include/_teleop.launch.py` and `remote_gamepad_control.launch.py` had disagreed with each other
+as well as with the XML (LAUNCH-PARITY F7, F8), so the truth is written once here:
+
+* `_teleop.launch`: **one** `joy_teleop` node (`:29-31`) and **two** parameter files — the gamepad
+  YAML (`:26`) and the `OM_EXT_GAMEPAD_PARAMS` overlay (`:27`). The port had turned the overlay
+  into a second node, `joy_teleop_ext`, which put a second teleop node on the same `/teleop_joy`
+  input. One node, both files, base first then overlay — the order that made the overlay overrule
+  the base file in ROS 1.
+* `remote_gamepad_control.launch`: **two** nodes, both `remote_joy`, one per `OM_GAMEPAD` guard, and
+  nothing else. The port added a `joy_teleop` node that neither XML ever started; it is gone. The
+  file's two top-level `rosparam … command="load"` lines are kept as comments because they are part
+  of what the file says: they wrote into the ROS 1 **global parameter server**, which is how a gamepad
+  YAML reached a teleop node started by a *different* launch run. ROS 2 has no global parameter
+  server, so there is no equivalent at that site — the YAMLs belong to the graph that starts the node
+  that reads them, which is the bullet above. If the remote-control case is supposed to run its own
+  teleop node, that is a behaviour decision someone has to make deliberately (it would be a node the
+  XML never had), and it is reported rather than assumed.
+* Both graphs keep the XML's `required="true"` as `on_exit=Shutdown()`. The executable name is the
+  Jazzy one, measured: `ros2 pkg executables joy_teleop` → `joy_teleop` (the XML's
+  `joy_teleop.py` is a ROS 1 script name and is not an executable in this distro).
+
+
+### The two ROS 2 files that disagree about the same ultrasonic costmap
+
+`uss_slowdown_sim.launch.py` used to start its costmap inside `namespace="costmap"` while its own replay
+and record topic lists named `/uss_costmap/costmap/…`, and `include/_move_base.launch.py` had already
+removed that namespace for the same node with a written reason (the ROS 1 sub-namespace came from
+`Costmap2DROS("costmap")` inside the node, not from launch). The namespace is gone from both, so the
+lists name topics the graph has (F9). The two files still differ in **which package** they name for that
+node — the sim graph keeps the XML's `costmap_2d/costmap_2d_node`, the product include uses
+`nav2_costmap_2d` — and that difference is reported rather than unified: switching a sim bench to nav2's
+lifecycle host is a behaviour decision, and `costmap_2d` is not installed in the dev pin anyway
+(`ros2 pkg prefix costmap_2d` → not found), which makes the sim entry inert by the rule in
+[`../../../AGENTS.md`](../../../AGENTS.md).
 
 ### The `xbot_positioning/` prefix — one private handle, one name restored, five still bare
 

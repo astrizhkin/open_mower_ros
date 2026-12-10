@@ -17,6 +17,7 @@ One supplied name is not declared by the node — `battery_critical_voltage` is 
 """
 import os
 
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
@@ -35,8 +36,22 @@ def _include(name):
         PythonLaunchDescriptionSource(os.path.join(LAUNCH_DIR, "include", name)))
 
 
+def _include_package(package, name):
+    """An include that lives in ANOTHER package's share directory.
+
+    The ROS 1 form was `$(find <package>)/launch/<name>`; the ROS 2 equivalent of `$(find)` is
+    the ament index lookup, not a path relative to this file.
+    """
+    return IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(
+        get_package_share_directory(package), "launch", name)))
+
+
 def generate_launch_description():
     ld = LaunchDescription()
+    # F4 (LAUNCH-PARITY): this is the XML's first include (`sim_mower_logic.launch:6`), the
+    # simulated board. The port dropped it, which left a "sim" entry that started a navigation
+    # stack, a gamepad and a planner with nothing pretending to be a mower on the other end.
+    ld.add_action(_include_package("mower_simulation", "_mower_simulation.launch.py"))
     ld.add_action(_include("_move_base.launch.py"))
     ld.add_action(_include("_teleop.launch.py"))
 
