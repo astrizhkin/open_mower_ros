@@ -4,9 +4,28 @@
 guard lives in `open_mower.launch.py`, as it does in the XML.
 
 `OM_GAMEPAD` selects between the `teleop_twist_joy` path and the `joy_teleop` YAML-mapping
-path. In ROS 1 the second path uses `joy_teleop`, which has no ROS 2 equivalent in this
-tree; the node entry is kept as the graph says it is rather than substituted with something
-nobody chose. `required="true"` in ROS 1 becomes `on_exit=Shutdown()` in ROS 2.
+path. `required="true"` in ROS 1 becomes `on_exit=Shutdown()` in ROS 2.
+
+**F8 — the second node is gone.** The ROS 1 non-xbox360 group has ONE `joy_teleop` node
+(`_teleop.launch:29-31`) and loads TWO parameter files next to it: the gamepad YAML (`:26`)
+and, guarded by `if="$(eval optenv('OM_EXT_GAMEPAD_PARAMS') != '')"`, the deployment overlay
+(`:27`). The port turned the second file into a second node, `joy_teleop_ext` — a node the XML
+never started, with its own `remappings` and no `on_exit`, so an overlay intended to *add
+mappings to the teleop node* instead started a second teleop node on the same `/teleop_joy`
+input. One node, both files, is what the XML does and what the sibling
+`remote_gamepad_control.launch.py` already did correctly (the audit's row #16 says so).
+
+Executable name, measured rather than copied: the XML's `type="joy_teleop.py"` is the ROS 1
+script name. In the pinned Jazzy image `ros2 pkg executables joy_teleop` prints
+`incrementer_server` and **`joy_teleop`** — there is no `joy_teleop.py` executable — so the
+entry names the one that exists. That is a mechanism change (the script-vs-entry-point form),
+not a redesign.
+
+What is still true and still not fixed here: the gamepad YAMLs (`params/gamepads/*.yaml`) have
+no `ros__parameters` wrapper and their root key is `teleop`, so as `--params-file` arguments
+rclcpp refuses them before anything else is asked. That is LAUNCH-PARITY F13, and
+`launch/README.md` is where the wrapped-vs-raw truth is kept; making those files wrapped is
+parameter-side work, not a launch edit.
 """
 import os
 
@@ -53,18 +72,18 @@ def generate_launch_description():
         ))
     else:
         ld.add_action(_joy("joy", [("joy", "/teleop_joy")]))
-        ld.add_action(Node(
-            package="joy_teleop", executable="joy_teleop.py", name="joy_teleop",
-            output="screen", remappings=[("joy", "/teleop_joy")], on_exit=Shutdown(),
-            parameters=[os.path.join(PARAMS_DIR, "gamepads", gamepad + ".yaml")],
-        ))
+        # One node (the XML's :29), two parameter files (the XML's :26 and the guarded :27),
+        # in the XML's order: base gamepad YAML first, deployment overlay second, so an
+        # overlay overrules the base file the way a second `rosparam load` did in ROS 1.
+        params = [os.path.join(PARAMS_DIR, "gamepads", gamepad + ".yaml")]
         ext = om_env.optional("OM_EXT_GAMEPAD_PARAMS")
         if ext != "":
-            ld.add_action(Node(
-                package="joy_teleop", executable="joy_teleop.py", name="joy_teleop_ext",
-                output="screen", remappings=[("joy", "/teleop_joy")],
-                parameters=[os.path.join(om_env.required("PARAMS_PATH"),
-                                         "%s_%s" % (gamepad, ext))],
-            ))
+            params.append(os.path.join(om_env.required("PARAMS_PATH"),
+                                       "%s_%s" % (gamepad, ext)))
+        ld.add_action(Node(
+            package="joy_teleop", executable="joy_teleop", name="joy_teleop",
+            output="screen", remappings=[("joy", "/teleop_joy")], on_exit=Shutdown(),
+            parameters=params,
+        ))
 
     return ld
