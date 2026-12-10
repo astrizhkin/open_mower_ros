@@ -40,9 +40,11 @@ def generate_launch_description():
                          "velocity_topic": "/cmd_vel", "odometry_topic": "/mower/odom"}],
         ),
         # The simulated board (XML :10). Not built on this branch — CMakeLists.txt:9-15.
+        # No `output=`: the XML omits it on THIS node (the simulator above carries it), and the
+        # default on both sides is the log, not the screen (review R86 #2).
         Node(
             package="mower_simulation", executable="mower_simulation",
-            name="mower_simulation", output="screen", on_exit=Shutdown(),
+            name="mower_simulation", on_exit=Shutdown(),
         ),
         # <node pkg="rqt_reconfigure" type="rqt_reconfigure" name="rqt_reconfigure"/>
         # … commented out in the XML too; kept as a comment so the name surface does not move.
