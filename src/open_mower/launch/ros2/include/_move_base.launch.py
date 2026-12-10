@@ -45,7 +45,10 @@ import os
 import sys
 
 from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import LifecycleNode, Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
@@ -77,12 +80,24 @@ def generate_launch_description():
     with open(urdf, "r", encoding="utf-8") as handle:
         robot_description = handle.read()
 
-    ld = LaunchDescription()
+    # `use_sim_time` (LAUNCH-PARITY F5). ROS 1's caller could set it once, globally —
+    # `debug/mbf.launch:2` does exactly that and the parameter server pushed it into every
+    # node below, this include's included. ROS 2 has no global parameter, so it crosses the
+    # include boundary as a launch argument and is typed on the way in (a raw
+    # LaunchConfiguration is the TEXT "true", which a typed node drops — see om_env.py's typed
+    # readers). Default `false` is the product graph's behaviour: `open_mower.launch` never set
+    # it. It is the FIRST parameter entry of every node here so a params file can still
+    # overrule it deliberately.
+    sim_time = {"use_sim_time": ParameterValue(LaunchConfiguration("use_sim_time"),
+                                               value_type=bool)}
+
+    ld = LaunchDescription([DeclareLaunchArgument("use_sim_time", default_value="false")])
 
     ld.add_action(Node(
         package="robot_state_publisher", executable="robot_state_publisher",
         name="rob_st_pub", output="screen",
-        parameters=[{"robot_description": robot_description, "publish_frequency": 5.0}],
+        parameters=[sim_time,
+                    {"robot_description": robot_description, "publish_frequency": 5.0}],
         remappings=[("joint_states", "different_joint_states")],
     ))
 
@@ -98,8 +113,8 @@ def generate_launch_description():
         package="nav2_controller", executable="controller_server",
         name="controller_server", namespace="", output="screen", autostart=True,
         remappings=[("cmd_vel", "/nav_vel"), ("follow_path", "/follow_path")],
-        parameters=_params("nav2_controller_server.yaml", "nav2_local_costmap.yaml",
-                           "mower_ftc_local_planner.yaml", "docking_ftc_local_planner.yaml"),
+        parameters=[sim_time] + _params("nav2_controller_server.yaml", "nav2_local_costmap.yaml",
+                              "mower_ftc_local_planner.yaml", "docking_ftc_local_planner.yaml"),
     )
     ld.add_action(controller_server)
 
@@ -109,7 +124,7 @@ def generate_launch_description():
         package="nav2_planner", executable="planner_server",
         name="planner_server", namespace="", output="screen", autostart=True,
         remappings=[("compute_path_to_pose", "/compute_path_to_pose")],
-        parameters=_params("nav2_planner_server.yaml", "nav2_global_costmap.yaml"),
+        parameters=[sim_time] + _params("nav2_planner_server.yaml", "nav2_global_costmap.yaml"),
     )
     ld.add_action(planner_server)
 
@@ -123,7 +138,7 @@ def generate_launch_description():
     uss_costmap = LifecycleNode(
         package="nav2_costmap_2d", executable="nav2_costmap_2d",
         name="uss_costmap", namespace="", output="screen", autostart=True,
-        parameters=_params("nav2_uss_costmap.yaml"),
+        parameters=[sim_time] + _params("nav2_uss_costmap.yaml"),
     )
     ld.add_action(uss_costmap)
 
