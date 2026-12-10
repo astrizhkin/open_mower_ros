@@ -32,7 +32,7 @@ its retry budget. Both are exercised on a real CAN link by
 
 ## This is the ODrive stack the shipped launch starts
 
-[`_odrive_can4x4.launch.py:30-35`](../../../open_mower/launch/ros2/include/_odrive_can4x4.launch.py#L30) starts
+[`_odrive_can4x4.launch.py:30-35`](../../../open_mower/launch/include/_odrive_can4x4.launch.py#L30) starts
 `odrive_ros_control_node` under the node name **`odrive_driver`**, and
 [`_odrive_can4x4.launch:18-21`](../../../open_mower/launch/include/_odrive_can4x4.launch#L18) spawns
 `/front/joint_publisher /front/velocity_controller /rear/joint_publisher /rear/velocity_controller`. The sibling
@@ -189,7 +189,7 @@ The two velocity controllers get their input on **`/cmd_vel_safe`**:
 `/front/velocity_controller/cmd_vel` and `/rear/velocity_controller/cmd_vel` to it — **the same remap appears in
 `_hoverboard4x4.launch:8,14`**. **No node in this repository publishes `/cmd_vel_safe`.** `twist_mux` is launched
 with `cmd_vel_out` remapped to **`/cmd_vel`**
-([`open_mower.launch:85-88`](../../../open_mower/launch/open_mower.launch#L85), the entries under `topics:` in [`twist_mux_topics.yaml`](../../../open_mower/params/twist_mux_topics.yaml)), and
+([`open_mower.launch.py`](../../../open_mower/launch/open_mower.launch.py), the entries under `topics:` in [`twist_mux_topics.yaml`](../../../open_mower/params/twist_mux_topics.yaml)), and
 `/cmd_vel` is consumed by `mower_comms` ([`mower_comms.cpp:1237`](../../../mower_comms/src/mower_comms.cpp#L1237)).
 **What arrives on that path is a plain `geometry_msgs/msg/Twist`, and that is not a fact about this package
 or about `twist_mux`'s code**: it is set by `use_stamped` in the mux file together with

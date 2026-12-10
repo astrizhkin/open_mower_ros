@@ -25,7 +25,7 @@ a `LICENSE` file** ([`package.xml:9`](package.xml#L9)); the contrast with `mower
 
 | type | producer (as this repo ships it) | consumer |
 |---|---|---|
-| `AbsolutePose` | GPS driver [`driver_gps_node.cpp:483`](../xbot_driver_gps/src/driver_gps_node.cpp#L483) (`xb_pose`); fusion node [`xbot_positioning.cpp:567`](../xbot_positioning/src/xbot_positioning.cpp#L567) (`xb_pose_out`); simulator [`mower_simulation.cpp:256`](../../mower_simulation/src/mower_simulation.cpp#L256) | `xbot_positioning` (`~xb_pose_in` remapped to `xbot_driver_gps/xb_pose`, [`_localization.launch:5-6`](../../open_mower/launch/include/_localization.launch#L5)), `mower_logic` (the `isGpsGood()` gate, [`mower_logic.cpp:461-469`](../../mower_logic/src/mower_logic/mower_logic.cpp#L461)), `mower_map` |
+| `AbsolutePose` | GPS driver [`driver_gps_node.cpp:483`](../xbot_driver_gps/src/driver_gps_node.cpp#L483) (`xb_pose`); fusion node [`xbot_positioning.cpp:567`](../xbot_positioning/src/xbot_positioning.cpp#L567) (`xb_pose_out`); simulator [`mower_simulation.cpp:256`](../../mower_simulation/src/mower_simulation.cpp#L256) | `xbot_positioning` (`~xb_pose_in` remapped to `xbot_driver_gps/xb_pose`, [`_localization.launch.py`](../../open_mower/launch/include/_localization.launch.py)), `mower_logic` (the `isGpsGood()` gate, [`mower_logic.cpp:461-469`](../../mower_logic/src/mower_logic/mower_logic.cpp#L461)), `mower_map` |
 | `GNSSInfo` | [`driver_gps_node.cpp:485`](../xbot_driver_gps/src/driver_gps_node.cpp#L485) (`gnss_info`) | `mower_logic` ([`:1027`](../../mower_logic/src/mower_logic/mower_logic.cpp#L1027), **queue size 0**) — and the app/MQTT side, which is out of tree |
 | `RobotState` | [`monitoring.cpp:319`](../../mower_logic/src/monitoring/monitoring.cpp#L319) (`xbot_monitoring/robot_state`) | [`xbot_monitoring.cpp:839,565`](../xbot_monitoring/src/xbot_monitoring.cpp#L839) → MQTT + E3 telemetry ([`:156`](../xbot_monitoring/src/xbot_monitoring.cpp#L156)) |
 | `SensorInfo` / `SensorDataDouble` / `SensorDataString` | [`monitoring.cpp:288,290`](../../mower_logic/src/monitoring/monitoring.cpp#L288); example node [`xbot_sensor_example.cpp:38-39`](../xbot_monitoring/src/xbot_sensor_example.cpp#L38) | [`xbot_monitoring.cpp:516,544,879`](../xbot_monitoring/src/xbot_monitoring.cpp#L516), [`heatmap_generator.cpp:218`](../xbot_monitoring/src/heatmap_generator.cpp#L218) |
@@ -65,7 +65,7 @@ Other conventions:
   accuracy threshold. **Not verified** whether a fusion message ever arrives with that flag clear; that needs a
   running machine.
 - The pose chain is remapped, not renamed: the driver publishes `xb_pose`, the fusion node reads `~xb_pose_in` and
-  writes `~xb_pose_out`, and [`_localization.launch:5-6`](../../open_mower/launch/include/_localization.launch#L5)
+  writes `~xb_pose_out`, and [`_localization.launch.py`](../../open_mower/launch/include/_localization.launch.py)
   maps both onto `xbot_positioning/xb_pose`. The simulator publishes the **absolute** topic
   `/xbot_positioning/xb_pose` directly ([`mower_simulation.cpp:256`](../../mower_simulation/src/mower_simulation.cpp#L256)),
   i.e. it injects at the fusion node's *output*.

@@ -130,7 +130,7 @@ it is not excluded either, and it is recorded rather than explained away.
 
 All advertised on the global node handle under `mower_map_service/…`
 ([`src/mower_map_service.cpp:1409-1420`](src/mower_map_service.cpp#L1409)) — note the node is *named* `map_service`
-in the launch ([`open_mower.launch:18`](../open_mower/launch/open_mower.launch#L18)) while its service and topic
+in the launch ([`open_mower.launch.py`](../open_mower/launch/open_mower.launch.py)) while its service and topic
 namespace is `mower_map_service/`, so the node name and the namespace disagree.
 
 | service | mutates? | client in this repo |
@@ -202,7 +202,7 @@ a running-machine question — `echo $OM_MAP_FILENAME` — not a repository one.
 
 **Where the files live.** `map_filename` defaults to the **relative** path `map.geojson`
 ([`:1397`](src/mower_map_service.cpp#L1397)), and the launch sets it from `$(env OM_MAP_FILENAME)`
-([`open_mower.launch:21`](../open_mower/launch/open_mower.launch#L21)) — **`$(env)` with no default**, so roslaunch
+([`open_mower.launch.py`](../open_mower/launch/open_mower.launch.py)) — **`$(env)` with no default**, so roslaunch
 refuses to start if that variable is unset, and the code default is unreachable through the shipped launch. A
 relative value resolves against the node's working directory, which is wherever `roslaunch` was started; the two
 `autoload.*` files land there too. Per §4.1, this is what the repository says; the actual path on a robot is
@@ -284,12 +284,12 @@ in the launch tree**, these are fixed at startup.
 
 | parameter | code default | shipped launch | note |
 |---|---|---|---|
-| `areaPerimeterTolerance` | 0.05 ([`:107`](src/mower_map_service.cpp#L107)) | **commented out** ([`open_mower.launch:19`](../open_mower/launch/open_mower.launch#L19)) | out of range `[0-1]` ⇒ `ROS_FATAL` + `return 1` ([`:1345-1347`](src/mower_map_service.cpp#L1345)) |
-| `mapResolution` | 0.1 m ([`:108`](src/mower_map_service.cpp#L108)) | **commented out** ([`open_mower.launch:20`](../open_mower/launch/open_mower.launch#L20)) | out of range `(0-1]` ⇒ `ROS_FATAL` + `return 1` ([`:1353-1355`](src/mower_map_service.cpp#L1353)) |
+| `areaPerimeterTolerance` | 0.05 ([`:107`](src/mower_map_service.cpp#L107)) | **commented out** ([`open_mower.launch.py`](../open_mower/launch/open_mower.launch.py)) | out of range `[0-1]` ⇒ `ROS_FATAL` + `return 1` ([`:1345-1347`](src/mower_map_service.cpp#L1345)) |
+| `mapResolution` | 0.1 m ([`:108`](src/mower_map_service.cpp#L108)) | **commented out** ([`open_mower.launch.py`](../open_mower/launch/open_mower.launch.py)) | out of range `(0-1]` ⇒ `ROS_FATAL` + `return 1` ([`:1353-1355`](src/mower_map_service.cpp#L1353)) |
 | `simplifyOnLoad` | false ([`:109`](src/mower_map_service.cpp#L109)) | not set | see the load-time drop below |
-| `mode` | `"absolute"` ([`:1370`](src/mower_map_service.cpp#L1370)) | `absolute` unless `OM_USE_RELATIVE_POSITION` ([`open_mower.launch:22-23`](../open_mower/launch/open_mower.launch#L22)) | absolute mode **requires** `datum_lat/long/height` or the node exits with code 2 ([`:1378-1382`](src/mower_map_service.cpp#L1378)) |
-| `datum_lat/long/height` | none | `$(env OM_DATUM_LAT/OM_DATUM_LONG/OM_DATUM_HEIGHT)` ([`open_mower.launch:24-26`](../open_mower/launch/open_mower.launch#L24)) | `$(env)`, no default |
-| `map_filename` | `map.geojson` ([`:1397`](src/mower_map_service.cpp#L1397)) | `$(env OM_MAP_FILENAME)` ([`:21`](../open_mower/launch/open_mower.launch#L21)) | `$(env)`, no default |
+| `mode` | `"absolute"` ([`:1370`](src/mower_map_service.cpp#L1370)) | `absolute` unless `OM_USE_RELATIVE_POSITION` ([`open_mower.launch.py`](../open_mower/launch/open_mower.launch.py)) | absolute mode **requires** `datum_lat/long/height` or the node exits with code 2 ([`:1378-1382`](src/mower_map_service.cpp#L1378)) |
+| `datum_lat/long/height` | none | `$(env OM_DATUM_LAT/OM_DATUM_LONG/OM_DATUM_HEIGHT)` ([`open_mower.launch.py`](../open_mower/launch/open_mower.launch.py)) | `$(env)`, no default |
+| `map_filename` | `map.geojson` ([`:1397`](src/mower_map_service.cpp#L1397)) | `$(env OM_MAP_FILENAME)` ([`open_mower.launch.py`](../open_mower/launch/open_mower.launch.py)) | `$(env)`, no default |
 
 Three of these exit the process rather than degrading: a bad tolerance, a bad resolution, or absolute mode without
 a datum. Since the node is launched unconditionally in `open_mower.launch`, that is a bringup failure with a

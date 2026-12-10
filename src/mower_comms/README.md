@@ -29,10 +29,10 @@ will port it.
 
 | executable | built at | runs in production? | what it is |
 |---|---|---|---|
-| `mower_comms` | [`CMakeLists.txt:171`](CMakeLists.txt#L171) | **yes** — [`_comms.launch:8-17`](../open_mower/launch/include/_comms.launch#L8) | the bridge described here |
-| `antislip` | [`CMakeLists.txt:179`](CMakeLists.txt#L179) | **yes** — [`_comms.launch:19-23`](../open_mower/launch/include/_comms.launch#L19) | slip detector; publishes a capped twist on `/antislip_vel` |
-| `uss_slowdown_costmap` | [`CMakeLists.txt:191`](CMakeLists.txt#L191) | **yes** — [`_comms.launch:28-32`](../open_mower/launch/include/_comms.launch#L28) | time-to-collision slowdown from the fused ultrasonic costmap |
-| `uss_slowdown` | **not built on this branch — the target does not exist here.** The `add_executable(uss_slowdown …)` line of the ROS 1 base ([`CMakeLists.txt:185`](CMakeLists.txt#L185) in the base) was **withheld at its old position** on port: [the comment at `CMakeLists.txt:97-99`](CMakeLists.txt#L97) carries the reason (H5 brief §0.2: not ported by H5; a ported copy would double-drive `/uss_vel` with the costmap node); the source file stays on disk **unedited and uncompiled** | **no** — even in the base it was commented out at [`_comms.launch:33-44`](../open_mower/launch/include/_comms.launch#L33) | the older raw-range version; kept as the choose-one alternative, deferred at the target like `odrive_ros_control`'s sibling node is deferred in its launch file — the build-set signal is the table row, not only the CMake comment |
+| `mower_comms` | [`CMakeLists.txt:171`](CMakeLists.txt#L171) | **yes** — [`_comms.launch.py`](../open_mower/launch/include/_comms.launch.py) | the bridge described here |
+| `antislip` | [`CMakeLists.txt:179`](CMakeLists.txt#L179) | **yes** — [`_comms.launch.py`](../open_mower/launch/include/_comms.launch.py) | slip detector; publishes a capped twist on `/antislip_vel` |
+| `uss_slowdown_costmap` | [`CMakeLists.txt:191`](CMakeLists.txt#L191) | **yes** — [`_comms.launch.py`](../open_mower/launch/include/_comms.launch.py) | time-to-collision slowdown from the fused ultrasonic costmap |
+| `uss_slowdown` | **not built on this branch — the target does not exist here.** The `add_executable(uss_slowdown …)` line of the ROS 1 base ([`CMakeLists.txt:185`](CMakeLists.txt#L185) in the base) was **withheld at its old position** on port: [the comment at `CMakeLists.txt:97-99`](CMakeLists.txt#L97) carries the reason (H5 brief §0.2: not ported by H5; a ported copy would double-drive `/uss_vel` with the costmap node); the source file stays on disk **unedited and uncompiled** | **no** — even in the base it was commented out at [`_comms.launch.py`](../open_mower/launch/include/_comms.launch.py) | the older raw-range version; kept as the choose-one alternative, deferred at the target like `odrive_ros_control`'s sibling node is deferred in its launch file — the build-set signal is the table row, not only the CMake comment |
 
 `uss_slowdown` and `uss_slowdown_costmap` both publish `/uss_vel` and are **mutually exclusive by
 construction** — see [`uss_slowdown_costmap.cpp:1-12`](src/uss_slowdown_costmap.cpp#L1). Only the
@@ -93,8 +93,8 @@ While the commanded twist is zero for ≥ 10 s, the node also resets the velocit
 |---|---|---|---|
 | `mower/status` | `mower_msgs/Status` | `:1224` | `monitoring` ([`monitoring.cpp:316`](../mower_logic/src/monitoring/monitoring.cpp#L316)) → the MQTT `robot_state` payload |
 | `mower/uss` | `sensor_msgs/Range` × `USS_COUNT` | `:1225` | `range_sensor_layer`, but only in the **standalone** ultrasonic costmap — **ROS 1:** [`uss_costmap_params.yaml:40`](../open_mower/params/uss_costmap_params.yaml#L40), **ROS 2 product:** [`nav2_uss_costmap.yaml`](../open_mower/params/nav2_uss_costmap.yaml) (`uss_layer.topics: ["/mower/uss"]`) — and it is **not** a plugin of the navigation costmaps in either graph: commented out of the ROS 1 ones ([`costmap_common_params.yaml:16`](../open_mower/params/costmap_common_params.yaml#L16)), absent from the ROS 2 lists (`nav2_local_costmap.yaml` names `static_layer` + `contact_layer`, `nav2_global_costmap.yaml` names `static_layer` only) |
-| `mower/bumper` | `contact_sensor_layer/Contact` × `CONTACT_COUNT` | `:1226` | `contact_sensor_layer` in the **local** costmap only ([`local_costmap_params.yaml:25`](../open_mower/params/local_costmap_params.yaml#L25)); it is **commented out** of the global one ([`global_costmap_params.yaml:14`](../open_mower/params/global_costmap_params.yaml#L14)), so the `contact_layer:` block in [`costmap_common_params.yaml:26`](../open_mower/params/costmap_common_params.yaml#L26) — loaded into **both** namespaces at [`_move_base.launch:14-15`](../open_mower/launch/include/_move_base.launch#L14) — is read by nothing in the global costmap. Subscription at [`contact_sensor_layer.cpp:85`](../lib/navigation_layers/contact_sensor_layer/src/contact_sensor_layer.cpp#L85). The frame-name contract — and a mismatch with the STRIGA urdf — is stated once on the [`contact_sensor_layer` page](../lib/navigation_layers/contact_sensor_layer/README.md) |
-| `imu/data_raw` | `sensor_msgs/Imu` | `:1228` | `robot_localization` via the `~imu_in` remap in [`_localization.launch:3`](../open_mower/launch/include/_localization.launch#L3) |
+| `mower/bumper` | `contact_sensor_layer/Contact` × `CONTACT_COUNT` | `:1226` | `contact_sensor_layer` in the **local** costmap only ([`local_costmap_params.yaml:25`](../open_mower/params/local_costmap_params.yaml#L25)); it is **commented out** of the global one ([`global_costmap_params.yaml:14`](../open_mower/params/global_costmap_params.yaml#L14)), so the `contact_layer:` block in [`costmap_common_params.yaml:26`](../open_mower/params/costmap_common_params.yaml#L26) — loaded into **both** namespaces at [`_move_base.launch.py`](../open_mower/launch/include/_move_base.launch.py) — is read by nothing in the global costmap. Subscription at [`contact_sensor_layer.cpp:85`](../lib/navigation_layers/contact_sensor_layer/src/contact_sensor_layer.cpp#L85). The frame-name contract — and a mismatch with the STRIGA urdf — is stated once on the [`contact_sensor_layer` page](../lib/navigation_layers/contact_sensor_layer/README.md) |
+| `imu/data_raw` | `sensor_msgs/Imu` | `:1228` | `robot_localization` via the `~imu_in` remap in [`_localization.launch.py`](../open_mower/launch/include/_localization.launch.py) |
 | `imu/mag` | `sensor_msgs/MagneticField` | `:1230` | `mag_calibration`; **only advertised when `publish_mag` is true** (default false, `:1196`) |
 | `cmd_vel_safe` | `geometry_msgs/Twist` | `:1232` | the wheel controllers — see the velocity path above |
 | `mower/measured_vel` | `geometry_msgs/TwistStamped` | `:1233` | `antislip` (`twist_in`) and `uss_slowdown_costmap` (`measured_vel_topic`); built from wheel ticks at [`:497-572`](src/mower_comms.cpp#L497) |
@@ -197,7 +197,7 @@ ROS 1).**
 | `hwcomm_topic` | `/hwcomm/serial_traffic` | optional | — (new, seam) | only honoured when `hwcomm_publish` is true |
 
 `ll_serial_port`, `wheel_radius_m`, `wheel_separation_m` and `mower_esc_enabled` are supplied by
-[`_comms.launch.py`](../open_mower/launch/ros2/include/_comms.launch.py) from
+[`_comms.launch.py`](../open_mower/launch/include/_comms.launch.py) from
 `params/deployed/comms_params.yaml` (STRIGA; plus the `OM_*` env overrides), and the
 `mower_xesc.*` values live in that same file — the ROS 1 `$(find open_mower)/params/hardware_specific/`
 per-body layout collapsed with the deploy rework (task-65 chain).
@@ -240,7 +240,7 @@ before sending anything ([`:1266-1282`](src/mower_comms.cpp#L1266)).
   [`ODriveDrive.hpp:23`](src/ODriveDrive.hpp#L23)); `hoverboard` →
   [`HoverboardDrive.hpp`](src/HoverboardDrive.hpp). Which ESC stack actually starts is chosen one level up,
   by `OM_DRIVE_ESC_TYPE` → `_$(OM_DRIVE_ESC_TYPE).launch`
-  ([`_comms.launch.py`](../open_mower/launch/ros2/include/_comms.launch.py)); the shipped value is
+  ([`_comms.launch.py`](../open_mower/launch/include/_comms.launch.py)); the shipped value is
   `odrive_can4x4`, and the only two options in the tree are `_odrive_can4x4.launch.py` and
   `_hoverboard4x4.launch.py` — the hoverboard one starts on this branch only as the msgs-only carve-out
   (driver deferred at the target, §0.4 of the H5 brief).
@@ -310,9 +310,9 @@ Everything below runs in the dev image against the branch; no gate here needs a 
    `drive_type`** — the default `"odrive"` (`:1201`) is always used. Do not "fix" it by setting the value;
    fix the `if` first.
 6. **The documented choose-one switch for the ultrasonic nodes does not exist.** The comment at
-   [`_comms.launch:25-27`](../open_mower/launch/include/_comms.launch#L25) says
+   [`_comms.launch.py`](../open_mower/launch/include/_comms.launch.py) says
    `uss_slowdown_use_costmap=true → new node (default) / false → old raw-range node`, and the commented-out
-   node at [`:33`](../open_mower/launch/include/_comms.launch#L33) uses
+   node at [`_comms.launch.py`](../open_mower/launch/include/_comms.launch.py) uses
    `unless="$(arg uss_slowdown_use_costmap, default=true)"`. But **no `<arg>` with that name is declared
    anywhere in the file or the repository** (searched), and `$(arg name, default=true)` is not a valid
    roslaunch substitution form. So switching between the two nodes today means editing the launch file, and
@@ -332,6 +332,6 @@ Everything below runs in the dev image against the branch; no gate here needs a 
 - `antislip` names its node **`slip_detector`** at construction (`make_shared<rclcpp::Node>("slip_detector")`,
   [`antislip.cpp:161`](src/antislip.cpp#L161) — the ROS 1 `ros::init(…, "slip_detector")` at base :148,
   ported) while the launch names the
-  launch names the node `antislip` ([`_comms.launch:19`](../open_mower/launch/include/_comms.launch#L19)).
+  launch names the node `antislip` ([`_comms.launch.py`](../open_mower/launch/include/_comms.launch.py)).
   Harmless, but it means the graph name and the binary's own name disagree.
 - Is `uss_slowdown` (the raw-range node) still wanted, or is it dead weight kept only as a rollback?

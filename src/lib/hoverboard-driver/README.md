@@ -155,7 +155,7 @@ file in this repository**.
   `velocity_controller` and are converted rad/s → RPM on every loop iteration
   ([`:246-263`](src/hoverboard.cpp#L246)).
 - **`joint_states`** in each namespace, from `joint_publisher` (`joint_state_controller`, 10 Hz). **Nothing in
-  the product consumes it** — [`_move_base.launch:8`](../../open_mower/launch/include/_move_base.launch#L8)
+  the product consumes it** — [`_move_base.launch.py`](../../open_mower/launch/include/_move_base.launch.py)
   remaps `joint_states` to `different_joint_states`.
 - **subscribes to nothing itself.** Motion enters through `velocity_controller/cmd_vel` ← `/cmd_vel_safe`.
 - The state topic's consumer is `mower_comms`: `HoverboardDrive` subscribes to
@@ -185,7 +185,7 @@ file in this repository**.
    `/mower/measured_vel` by averaging front and rear per side, then the differential
    ([`mower_comms.cpp:497-537`](../../mower_comms/src/mower_comms.cpp#L497)).
 5. `xbot_positioning` consumes that as `~twist_in`
-   ([`_localization.launch:4`](../../open_mower/launch/include/_localization.launch#L4),
+   ([`_localization.launch.py`](../../open_mower/launch/include/_localization.launch.py),
    [`xbot_positioning.cpp:577`](../xbot_positioning/src/xbot_positioning.cpp#L577)).
 
 The `diff_drive_controller` odom topics are published (`/front_raw_odom`, `/rear_raw_odom` frames, no TF) but

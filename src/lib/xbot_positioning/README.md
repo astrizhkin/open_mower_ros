@@ -53,7 +53,7 @@ The odometry topics are named as if they were wheel odometry and are not:
 [`main`](src/xbot_positioning.cpp#L548) calls `findStaticTransform("base_link", "gps", antenna_offset, n)` and
 **returns 1 if it fails** ([`:548-550`](src/xbot_positioning.cpp#L548)); the lookup waits 2 s
 ([`:497-499`](src/xbot_positioning.cpp#L497)). The node is launched with **`required="true"`**
-([`_localization.launch:2`](../../open_mower/launch/include/_localization.launch#L2)), so a missing
+([`_localization.launch.py`](../../open_mower/launch/include/_localization.launch.py)), so a missing
 `base_link → gps` static transform does not degrade positioning — **it takes the whole roslaunch down**. The
 antenna offset is then pushed into the filter ([`:552`](src/xbot_positioning.cpp#L552)). As this repo ships it,
 that transform comes from the robot description; whether a given machine publishes it is a
@@ -99,15 +99,15 @@ what the node gets at startup, from yaml or from the defaults.
 
 | parameter | code default | shipped launch value | note |
 |---|---|---|---|
-| `max_gps_accuracy` | **0.1** ([`:535`](src/xbot_positioning.cpp#L535)) | **0.2** ([`_localization.launch:7`](../../open_mower/launch/include/_localization.launch#L7)) | the launch wins; the code default is the stricter one, so any machine whose launch is replaced by an external file silently reverts to 0.1 |
+| `max_gps_accuracy` | **0.1** ([`:535`](src/xbot_positioning.cpp#L535)) | **0.2** ([`_localization.launch.py`](../../open_mower/launch/include/_localization.launch.py)) | the launch wins; the code default is the stricter one, so any machine whose launch is replaced by an external file silently reverts to 0.1 |
 | `min_speed` | 0.1 ([`:534`](src/xbot_positioning.cpp#L534)) | not set | below this the wheel-speed input is not used |
-| `debug` | false ([`:536`](src/xbot_positioning.cpp#L536)) | false ([`_localization.launch:8`](../../open_mower/launch/include/_localization.launch#L8)) | gates four debug publishers ([`:569-574`](src/xbot_positioning.cpp#L569)) |
+| `debug` | false ([`:536`](src/xbot_positioning.cpp#L536)) | false ([`_localization.launch.py`](../../open_mower/launch/include/_localization.launch.py)) | gates four debug publishers ([`:569-574`](src/xbot_positioning.cpp#L569)) |
 | `publish_2d_odom` | false ([`:537`](src/xbot_positioning.cpp#L537)) | not set | `odom_2d_out` is **not advertised at all** unless set ([`:563-565`](src/xbot_positioning.cpp#L563)) |
 | `skip_gyro_calibration` | false ([`:531`](src/xbot_positioning.cpp#L531)) | not set | see below |
 | `gyro_offset` | 0.0 ([`:533`](src/xbot_positioning.cpp#L533)) | not set | **only honoured if `skip_gyro_calibration` is also true** ([`:556-559`](src/xbot_positioning.cpp#L556)) — a two-key dependency with no comment saying so |
-| `accel_bias_x/y/z` | 0.0 ([`:540-542`](src/xbot_positioning.cpp#L540)) | commented out ([`_localization.launch:10-12`](../../open_mower/launch/include/_localization.launch#L10)) | any non-zero value sets `skip_accelermoter_calibration = true` ([`:543-547`](src/xbot_positioning.cpp#L543), the misspelling is in the source) |
+| `accel_bias_x/y/z` | 0.0 ([`:540-542`](src/xbot_positioning.cpp#L540)) | commented out ([`_localization.launch.py`](../../open_mower/launch/include/_localization.launch.py)) | any non-zero value sets `skip_accelermoter_calibration = true` ([`:543-547`](src/xbot_positioning.cpp#L543), the misspelling is in the source) |
 
-The external seam is real: [`_localization.launch:9`](../../open_mower/launch/include/_localization.launch#L9)
+The external seam is real: [`_localization.launch.py`](../../open_mower/launch/include/_localization.launch.py)
 loads `$(env PARAMS_PATH)/$(env OM_EXT_LOCALIZATION)` when that variable is set, which can replace the whole
 block above. Per §4.1, everything in this table is *"as this repo ships it"*; on a robot the answer is
 `rosparam get /xbot_positioning/...`.
@@ -116,12 +116,12 @@ block above. Per §4.1, everything in this table is *"as this repo ships it"*; o
 
 | direction | topic / service | wiring |
 |---|---|---|
-| in | `imu_in` | remapped to `/imu/data_raw` ([`_localization.launch:3`](../../open_mower/launch/include/_localization.launch#L3)) — published by `mower_comms`, **not** by the GPS receiver, whose own `~imu` has no subscriber (see [the GPS page](../xbot_driver_gps/README.md)) |
-| in | `twist_in` | remapped to `/mower/measured_vel` ([`_localization.launch:4`](../../open_mower/launch/include/_localization.launch#L4)) |
-| in | `xb_pose_in` | remapped to `xbot_driver_gps/xb_pose` ([`_localization.launch:5`](../../open_mower/launch/include/_localization.launch#L5)) |
+| in | `imu_in` | remapped to `/imu/data_raw` ([`_localization.launch.py`](../../open_mower/launch/include/_localization.launch.py)) — published by `mower_comms`, **not** by the GPS receiver, whose own `~imu` has no subscriber (see [the GPS page](../xbot_driver_gps/README.md)) |
+| in | `twist_in` | remapped to `/mower/measured_vel` ([`_localization.launch.py`](../../open_mower/launch/include/_localization.launch.py)) |
+| in | `xb_pose_in` | remapped to `xbot_driver_gps/xb_pose` ([`_localization.launch.py`](../../open_mower/launch/include/_localization.launch.py)) |
 | in | `/initialpose` | RViz initial-pose tool, absolute topic ([`:579`](src/xbot_positioning.cpp#L579)) → `setPose` |
 | out | `odom_3d_out` → **wire `/odom_3d_out`** | `odometry_3d_pub` in [`xbot_positioning.cpp`](src/xbot_positioning.cpp) publishes the bare literal on a node built as `std::make_shared<rclcpp::Node>("xbot_positioning")` — **no namespace**, so no prefix; consumers are `odom_3d_sub` in [`mower_logic.cpp`](../../mower_logic/src/mower_logic/mower_logic.cpp) and `odom_3d_sub` in [`monitoring.cpp`](../../mower_logic/src/monitoring/monitoring.cpp), and both name the **ROS 1** spelling — see the note under the table |
-| out | `xb_pose_out` → `xbot_positioning/xb_pose` | [`:567`](src/xbot_positioning.cpp#L567), remapped at [`_localization.launch:6`](../../open_mower/launch/include/_localization.launch#L6); consumers `mower_logic` ([`:1020`](../../mower_logic/src/mower_logic/mower_logic.cpp#L1020), **queue 0**), `AreaRecordingBehavior` ([`:156,420,429`](../../mower_logic/src/mower_logic/behaviors/AreaRecordingBehavior.cpp#L156), including `waitForMessage`), `monitoring`, `heatmap_generator` |
+| out | `xb_pose_out` → `xbot_positioning/xb_pose` | [`:567`](src/xbot_positioning.cpp#L567), remapped at [`_localization.launch.py`](../../open_mower/launch/include/_localization.launch.py); consumers `mower_logic` ([`:1020`](../../mower_logic/src/mower_logic/mower_logic.cpp#L1020), **queue 0**), `AreaRecordingBehavior` ([`:156,420,429`](../../mower_logic/src/mower_logic/behaviors/AreaRecordingBehavior.cpp#L156), including `waitForMessage`), `monitoring`, `heatmap_generator` |
 | out | `odom_2d_out`, `kalman_state`, `debug_expected_motion_vector`, `gps_vel`, `gps_baselink` | only when the gates above open ([`:563-574`](src/xbot_positioning.cpp#L563)) |
 | service | `xbot_positioning/set_gps_state` | [`:528`](src/xbot_positioning.cpp#L528); client `mower_logic.cpp:999` — this is the live one; the identically-shaped twin in `mower_msgs` (`srv/GPSControlSrv.srv`) has **no server and no client anywhere in this repo**, and [the `mower_msgs` page](../../mower_msgs/README.md#L178) records it as an owner decision, not ours |
 | service | `xbot_positioning/set_robot_pose` | [`:529`](src/xbot_positioning.cpp#L529) |
@@ -142,8 +142,8 @@ is only advertised when `debug` is true — so the filter's internal state (incl
 angular-rate states) is invisible in normal operation.
 
 Two wiring facts worth knowing before debugging: the `uss_slowdown` node's `~odom3d_in` remap is **commented
-out** ([`_comms.launch:22`](../../open_mower/launch/include/_comms.launch#L22)), and in simulation
-`odom_3d_out` is remapped to `/mower/odom` ([`sim_mower_logic.launch:43`](../../open_mower/launch/sim_mower_logic.launch#L43)).
+out** ([`_comms.launch.py`](../../open_mower/launch/include/_comms.launch.py)), and in simulation
+`odom_3d_out` is remapped to `/mower/odom` ([`sim_mower_logic.launch.py`](../../open_mower/launch/sim_mower_logic.launch.py)).
 
 ## A bug in a debug-only topic
 

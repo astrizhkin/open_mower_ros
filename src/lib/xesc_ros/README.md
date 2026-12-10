@@ -72,7 +72,7 @@ Instead, **`mower_comms` links `xesc_driver` and constructs it in its own proces
 [`:112`](../../mower_comms/src/mower_comms.cpp#L112),
 [`:1219`](../../mower_comms/src/mower_comms.cpp#L1219)), guarded by two conditions:
 `mower_esc_enabled` — which is `$(env OM_ENABLE_MOWER)`
-([`_comms.launch:16`](../../open_mower/launch/include/_comms.launch#L16)) — and the presence of the
+([`_comms.launch.py`](../../open_mower/launch/include/_comms.launch.py)) — and the presence of the
 `~/mower_xesc/xesc_type` parameter ([`mower_comms.cpp:1218`](../../mower_comms/src/mower_comms.cpp#L1218),
 the namespace from [`:1164`](../../mower_comms/src/mower_comms.cpp#L1164)). It then calls the interface
 directly: `setDutyCycle(speed_mow)` ([`:257`](../../mower_comms/src/mower_comms.cpp#L257)),
@@ -101,7 +101,7 @@ allows — and `ros::init` names the node **`xesc_2040_driver_node`** whatever t
 | `OM_MOWER_ESC_TYPE` | **nothing in this repository** | see below |
 
 `xesc_type` comes from the body's parameter file, loaded at
-[`_comms.launch:9`](../../open_mower/launch/include/_comms.launch#L9) from
+[`_comms.launch.py`](../../open_mower/launch/include/_comms.launch.py) from
 `params/hardware_specific/$(env OM_BODY)/comms_params.yaml`. **The only such file in the tree sets it to
 `xesc_mini`** ([`STRIGA/comms_params.yaml:17`](../../open_mower/params/hardware_specific/STRIGA/comms_params.yaml#L17)).
 
