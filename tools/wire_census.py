@@ -82,7 +82,7 @@ PROFILES = {
     # the machine-checkable form of that table, and the OFF/ON pair below is the seam condition.
     "mower-comms": {
         "launch": [
-            "src/open_mower/launch/ros2/include/_comms.launch.py",
+            "src/open_mower/launch/include/_comms.launch.py",
         ],
         "packages": {
             "mower_comms": {
@@ -149,7 +149,7 @@ PROFILES = {
     },
     "gps-radio": {
         "launch": [
-            "src/open_mower/launch/ros2/include/_gps.launch.py",
+            "src/open_mower/launch/include/_gps.launch.py",
         ],
         "packages": {
             # package -> (root dir, source-file -> launch node name)
