@@ -18,6 +18,15 @@ Consequence, named rather than papered over: those two YAMLs are still ROS 1-sha
 startup — the same parser error the sim comms node hit. They are NOT converted here, because a
 parameter file is only proven by the node that reads it and that node is not built on this
 branch.
+
+Not fixed here, cross-referenced instead (LAUNCH-PARITY F2, and it is not a launch-side fix): the
+XML loads these files with `command="load" subst_value="true"` (`_hoverboard4x4.launch:2-3`), and
+`params/hardware_specific/STRIGA/drive4x4.yaml` contains `wheel_separation : $(env
+OM_WHEEL_SEPARATION_M)` / `wheel_radius : $(env OM_WHEEL_RADIUS_M)` — roslaunch substituted those
+inside the parameter file. ROS 2 launch does not substitute inside a `--params-file` argument, so
+the substitution has no counterpart here and the literals arrive as text. That half belongs with
+the parameter-file work (the same pile that owns the wrapper question), not with this file; the
+entry is inert today because `odrive_ros_control`/`hoverboard_driver` are not built on this branch.
 """
 import os
 
