@@ -179,5 +179,22 @@ install(TARGETS mower_logic_node
 install(DIRECTORY include/ DESTINATION include/mower_logic)
 ament_export_include_directories(include/mower_logic)
 
+# task-87: the controller -> goal_checker pairing (nav_adapters.h, goalCheckerIdForController)
+# is a pure string mapping whose other half lives in the controller host's parameter file; the
+# test pins the three cases the product seam depends on. The end-to-end proof is NOT here —
+# it is the mowing-bench app-seam run (team/epic/epic-1-ros2/acceptance/T87/).
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_nav_adapters test/test_nav_adapters.cpp)
+  target_include_directories(test_nav_adapters PRIVATE include)
+  ament_target_dependencies(test_nav_adapters
+          geometry_msgs
+          nav2_msgs
+          nav_msgs
+          rclcpp
+          rclcpp_action
+  )
+endif()
+
 ament_export_dependencies(rosidl_default_runtime)
 ament_package()

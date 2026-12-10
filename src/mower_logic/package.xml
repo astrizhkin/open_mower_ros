@@ -56,6 +56,9 @@
   -->
   <build_depend>libssl-dev</build_depend>
 
+  <!-- task-87: unit test for the controller->goal_checker pairing (test/test_nav_adapters.cpp). -->
+  <test_depend>ament_cmake_gtest</test_depend>
+
   <!-- Manual mode reads /joy; the joystick node itself is started by the open_mower launch. -->
   <exec_depend>joy</exec_depend>
 

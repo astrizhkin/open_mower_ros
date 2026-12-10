@@ -31,8 +31,13 @@
 //     controller host. plan §11.1 already established those three fields were INERT on the ROS 1
 //     line (the FTC plugin never read them), so dropping them changes no reached behaviour; the
 //     values now live in src/open_mower/params/mower_ftc_local_planner.yaml.
-//   * FollowPath also offers `goal_checker_id` / `progress_checker_id` per goal. Left empty, which
-//     means "the controller's configured default" — the same choice task-181's bring-up made.
+//   * FollowPath also offers `goal_checker_id` / `progress_checker_id` per goal. `progress_checker_id`
+//     is left empty (the host registers ONE neutralised progress checker — nav2_controller_server.yaml).
+//     `goal_checker_id` is NOT left empty: an empty id makes the host fall back to its
+//     `current_goal_checker` parameter, which the product config deliberately does not set, and the
+//     goal aborts at the host ("FollowPath called with goal_checker name  in parameter
+//     'current_goal_checker'"). That was the client-side half of the task-160 mapping that never
+//     landed — fixed in task-87; the carrier is set per goal by goalCheckerIdForController below.
 
 #ifndef MOWER_LOGIC_NAV_ADAPTERS_H
 #define MOWER_LOGIC_NAV_ADAPTERS_H
@@ -134,10 +139,50 @@ class PollableNav {
 };
 
 // The MoveBase goal shape the behaviour classes build: a target pose and a controller name.
+// (No checker field: the completion checker belongs to the CONTROLLER and is derived once, in
+// FollowPathClient::sendGoal — see goalCheckerIdForController.)
 struct DriveToPoseGoal {
   geometry_msgs::msg::PoseStamped target_pose;
   std::string controller;
 };
+
+// task-87 — the client-side half of the task-160 per-goal mapping (plan §12.3).
+//
+// WHY THE GOAL CARRIES THE CHECKER. nav2 1.3.14 controller_server resolves the FollowPath
+// completion predicate from the GOAL's `goal_checker_id`, and only falls back to the node
+// parameter `current_goal_checker` when the goal leaves it empty. The product host
+// (src/open_mower/params/nav2_controller_server.yaml) deliberately registers TWO checker
+// instances and sets NO `current_goal_checker`, so an empty goal id aborts the goal at the host
+// ("FollowPath called with goal_checker name  in parameter 'current_goal_checker', which does
+// not exist") — the failure the task-84 mowing bench caught and that sat untriaged in sim logs
+// since Dec-07. plan §12.3 names the per-goal carrier as the mechanism ("that is the native
+// carrier §11.1 promised"); the FTC harness proves it live on the pinned image
+// (src/lib/ftc_local_planner/test/ftc_controller_harness_node.cpp sets exactly this field).
+//
+// WHY KEYED ON THE CONTROLLER, NOT ON THE BEHAVIOUR NAME. An FTCGoalChecker reads the completion
+// state of ONE FTC controller instance — its `controller_name` parameter, see
+// ftc_local_planner/src/ftc_goal_checker.cpp initialize() -> CompletionRegistry::find — so a
+// goal's checker must be the instance bound to the controller that RUNS that goal. The host
+// bindings (nav2_controller_server.yaml): mower_goal_checker -> FTCPlanner, docking_goal_checker
+// -> DockingFTCPlanner. The task-160 behaviour mapping falls out of that pairing: mowing/debug
+// goals and the docking APPROACH legs run on FTCPlanner and take mower_goal_checker; the
+// straight-in dock hop (DockingBehavior::dock_straight) and undocking take docking_goal_checker.
+// Deriving from `controller_id` at construction makes a checker/controller mismatch
+// unconstructable here; a per-behaviour literal could name a checker bound to the other
+// controller and be judged by a predicate that never observes the running controller.
+//
+// An unknown (or empty) controller id maps to an empty checker id: the goal then hits the
+// host's loud resolution error instead of a guessed checker — the loud abort stays the honest
+// failure mode, and sendGoal() names it client-side first.
+inline std::string goalCheckerIdForController(const std::string& controller_id) {
+  if (controller_id == "FTCPlanner") {
+    return "mower_goal_checker";
+  }
+  if (controller_id == "DockingFTCPlanner") {
+    return "docking_goal_checker";
+  }
+  return std::string();
+}
 
 /**
  * The ExePath replacement: send a path to controller_server's FollowPath and poll it.
@@ -161,12 +206,19 @@ class FollowPathClient : public PollableNav {
     return action_name_;
   }
 
-  // The shape the behaviour classes build (an ExePath-shaped goal struct).
+  // The shape the behaviour classes build (an ExePath-shaped goal struct). An explicit
+  // goal_checker_id on the struct wins (that is how the FTC harness and any future caller
+  // selects); empty means "derive it from controller_id" — the task-160 pairing.
   void sendGoal(const ActionT::Goal& goal) {
-    sendGoal(goal.path, goal.controller_id);
+    sendGoal(goal.path, goal.controller_id, goal.goal_checker_id);
   }
 
   void sendGoal(const nav_msgs::msg::Path& path, const std::string& controller_id) {
+    sendGoal(path, controller_id, std::string());
+  }
+
+  void sendGoal(const nav_msgs::msg::Path& path, const std::string& controller_id,
+                const std::string& goal_checker_id) {
     std::lock_guard<std::mutex> lk(mutex_);
     result_.reset();
     goal_handle_.reset();
@@ -181,6 +233,13 @@ class FollowPathClient : public PollableNav {
     ActionT::Goal goal;
     goal.path = path;
     goal.controller_id = controller_id;
+    goal.goal_checker_id = goal_checker_id.empty() ? goalCheckerIdForController(controller_id) : goal_checker_id;
+    if (goal.goal_checker_id.empty()) {
+      RCLCPP_WARN(node_->get_logger(),
+                  "[mower_logic] %s: no goal_checker_id for controller_id '%s' — the host will abort this goal "
+                  "unless its current_goal_checker parameter resolves (the product config sets none).",
+                  action_name_.c_str(), controller_id.c_str());
+    }
 
     auto options = rclcpp_action::Client<ActionT>::SendGoalOptions();
     auto send_future = client_->async_send_goal(goal, options);
@@ -207,7 +266,7 @@ class FollowPathClient : public PollableNav {
   // behaviour that used it (DebugBehavior) sends and then blocks until the goal is terminal; this
   // does the same, bounded, and returns LOST if the context goes away under it.
   NavState sendGoalAndWait(const ActionT::Goal& goal) {
-    sendGoal(goal.path, goal.controller_id);
+    sendGoal(goal.path, goal.controller_id, goal.goal_checker_id);
     return waitTerminal();
   }
 
