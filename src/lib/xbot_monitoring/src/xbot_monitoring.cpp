@@ -182,6 +182,13 @@ geometry_msgs::msg::Twist last_cmd_vel;
 
 bool publish_json = false;
 
+// Owner rule (task-93, design 2026-12-10): E3KV scheduling talks to the radio bridge, which
+// only exists on the split-radio hardware path; the launch tree derives `e3kv_enabled` and
+// turns it off where there is no bridge (simulation). While false, the node must neither
+// touch the schedule service nor log an attempt it did not make. The node default is TRUE —
+// hardware behavior, including the failure WARNs, is unchanged.
+bool e3kv_enabled = true;
+
 // properties for external mqtt
 bool external_mqtt_enable = false;
 std::string external_mqtt_username = "";
@@ -273,28 +280,43 @@ bool waitFuture(FutureT &future, std::chrono::nanoseconds timeout = kParamTimeou
     return true;
 }
 
-static bool call_schedule_e3kv(const e3_lib::srv::ScheduleE3KV::Request::SharedPtr &request,
-                               std::string *response_message = nullptr) {
+// Outcome of one schedule call through the choke point. The senders tie their failure WARNs
+// to FAILED; DISABLED carries the owner-rule silence (task-93) to a branch that logs nothing,
+// so "attempt failed" and "attempt suppressed by configuration" stay distinguishable in the
+// log without inventing a fake service response.
+enum class E3KvCall { SCHEDULED, FAILED, DISABLED };
+
+static E3KvCall call_schedule_e3kv(const e3_lib::srv::ScheduleE3KV::Request::SharedPtr &request,
+                                   std::string *response_message = nullptr) {
+    // One guard for both senders (send_e3kv and send_robot_state_telemetry): every E3KV
+    // scheduling path in this node runs through this choke point, so the owner-rule
+    // suppression is written once and any future sender inherits it instead of re-deriving
+    // it. Returning DISABLED rather than FAILED is what makes the senders' WARNs stay tied
+    // to real attempts — a disabled path makes no attempt, so nothing logs. With the node
+    // default (true) every line this function can emit is the line it emitted before.
+    if (!e3kv_enabled) {
+        return E3KvCall::DISABLED;
+    }
     if (!e3_schedule_client || !rclcpp::ok()) {
-        return false;
+        return E3KvCall::FAILED;
     }
     if (!e3_schedule_client->service_is_ready()) {
-        return false;
+        return E3KvCall::FAILED;
     }
     try {
         auto future = e3_schedule_client->async_send_request(request);
         while (future.wait_for(kWaitSlice) == std::future_status::timeout) {
             if (!rclcpp::ok() || !e3_schedule_client || !e3_schedule_client->service_is_ready()) {
-                return false;
+                return E3KvCall::FAILED;
             }
         }
         if (response_message) {
             *response_message = future.get()->message;
         }
-        return true;
+        return E3KvCall::SCHEDULED;
     } catch (const std::exception &e) {
         RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] E3KV call failed: " << e.what());
-        return false;
+        return E3KvCall::FAILED;
     }
 }
 
@@ -302,11 +324,16 @@ static void send_e3kv(const e3_lib::msg::E3KVInput &kv_msg) {
     auto request = std::make_shared<e3_lib::srv::ScheduleE3KV::Request>();
     request->kvs.push_back(kv_msg);
     std::string message;
-    if (call_schedule_e3kv(request, &message)) {
-        RCLCPP_DEBUG_STREAM(lg(), "[xbot_monitoring] E3KV scheduled: key=0x" << std::hex << kv_msg.key
-                                                                            << " -> " << message);
-    } else {
-        RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] Failed to schedule E3KV: key=0x" << std::hex << kv_msg.key);
+    switch (call_schedule_e3kv(request, &message)) {
+        case E3KvCall::SCHEDULED:
+            RCLCPP_DEBUG_STREAM(lg(), "[xbot_monitoring] E3KV scheduled: key=0x" << std::hex << kv_msg.key
+                                                                                << " -> " << message);
+            break;
+        case E3KvCall::FAILED:
+            RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] Failed to schedule E3KV: key=0x" << std::hex << kv_msg.key);
+            break;
+        case E3KvCall::DISABLED:
+            break;  // silent by the task-93 owner rule — see the guard in call_schedule_e3kv
     }
 }
 
@@ -420,7 +447,7 @@ static void send_robot_state_telemetry(const xbot_msgs::msg::RobotState::ConstSh
                                  reinterpret_cast<const uint8_t*>(job) + sizeof(job))));
     }
 
-    if (!call_schedule_e3kv(request)) {
+    if (call_schedule_e3kv(request) == E3KvCall::FAILED) {
         RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] Failed to schedule robot_state E3KV telemetry ("
                                  << request->kvs.size() << " keys)");
     }
@@ -1390,6 +1417,9 @@ int main(int argc, char **argv) {
     const auto descriptor = dynamicDescriptor();
     n->declare_parameter("software_version", rclcpp::ParameterValue(std::string("UNKNOWN VERSION")), descriptor);
     n->declare_parameter("publish_json", rclcpp::ParameterValue(false), descriptor);
+    // task-93 owner rule: default TRUE keeps the hardware path exactly as it was; the launch
+    // tree hands false to this node where no radio bridge exists (simulation).
+    n->declare_parameter("e3kv_enabled", rclcpp::ParameterValue(true), descriptor);
     n->declare_parameter("external_mqtt_enable", rclcpp::ParameterValue(false), descriptor);
     n->declare_parameter("external_mqtt_topic_prefix", rclcpp::ParameterValue(std::string("")), descriptor);
     n->declare_parameter("external_mqtt_hostname", rclcpp::ParameterValue(std::string("")), descriptor);
@@ -1407,6 +1437,7 @@ int main(int argc, char **argv) {
     }
 
     publish_json = readBoolParameter("publish_json", false);
+    e3kv_enabled = readBoolParameter("e3kv_enabled", true);
 
     external_mqtt_enable = readBoolParameter("external_mqtt_enable", false);
     external_mqtt_topic_prefix = readStringParameter("external_mqtt_topic_prefix", "");
