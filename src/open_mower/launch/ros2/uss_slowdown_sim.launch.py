@@ -76,7 +76,7 @@ RECORDED_TOPICS = [
     "/uss_vel", "/uss_costmap_ttc", "/uss_costmap_front_dist",
     "/uss_costmap/costmap/costmap", "/uss_costmap/costmap/footprint",
     "/uss_slowdown_costmap/local_footprint", "/cmd_vel", "/mower/measured_vel",
-    "/mower/uss", "/tf",
+    "/mower/bumper", "/mower/uss", "/tf",
 ]
 
 
