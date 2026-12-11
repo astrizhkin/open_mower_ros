@@ -108,13 +108,21 @@ planner_server:
     GridBased.use_astar: false
     GridBased.allow_unknown: false
 
-    # 0.0 is nav2's default and it is stated rather than inherited because the ROS 1 graph
-    # replanned continuously (move_base_flex.yaml:15 planner_frequency: 1.0, deleted with
-    # this task's parameter set). The two-step does not want that: it plans once per segment
-    # and the replan loop is the thing that would re-cut a docking approach out from under
-    # the controller (plan §12.3).
-    planner_frequency: 0.0
-
-    # Transcribed from move_base_flex.yaml:16 (planner_patience: 5.0). It equals nav2's own
-    # default, so it is written here as a record of the transcription, not as a change.
-    planner_patience: 5.0
+    # NO REPLAN-LOOP PARAMS HERE — MEASURED, task-108 (2026-12-11).
+    # Two keys used to sit here as real parameters: `planner_frequency: 0.0` and
+    # `planner_patience: 5.0`, transcribed from move_base_flex.yaml:15-16 (era values
+    # 1.0 / 5.0) with the §12.3 decision to stop continuous replanning. Neither name is
+    # declared by ANY node of this nav2: `ros2 param dump /planner_server` and
+    # `/controller_server` on a booted product graph (nav2 1.3.14-1noble, prod image,
+    # acceptance/T108/raw/run-b-slot*/param-*.yaml) return no such key on either host —
+    # the replan loop these knobs drove lived in nav2's controller_server of earlier
+    # series and is gone from Jazzy, and rclcpp silently ignores undeclared parameters,
+    # so both lines were inert from the day they were written. They are comments now:
+    # zero wire change (an undeclared parameter never had a value), and the transcription
+    # record stays where a reader looks for it.
+    #   era planner_frequency: 1.0 (mbf ExePathAction — replan gated on the goal's
+    #     planner_id, which the product's goals never set; no periodic replan observed
+    #     in the owner's ROS 2 captures either: plans change only on ladder retries)
+    #   era planner_patience: 5.0
+    # The §12.3 decision ("plan once per segment") holds by structure in this nav2 —
+    # nothing replans periodically at all. If a future host grows the knob, re-decide there.
