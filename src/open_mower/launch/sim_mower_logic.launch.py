@@ -28,6 +28,7 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 del _os, _sys
 import om_env
+import heatmap_archive
 from om_env import LAUNCH_DIR, PARAMS_DIR, RVIZ_DIR
 
 
@@ -149,6 +150,10 @@ def generate_launch_description():
     ld.add_action(Node(package="mower_logic", executable="monitoring", name="monitoring",
                        output="log", respawn=True, respawn_delay=10.0))
     if om_env.defaulted("OM_HEATMAP_SENSOR_IDS", "UNSET") != "UNSET":
+        # Same plumbing as open_mower.launch.py (task-117): rotate the previous boot's fixed-name
+        # heatmap outputs aside, or Jazzy's rosbag2 refuses the writer and the archive on disk
+        # never refreshes. Rationale and era citation: heatmap_archive.py.
+        ld.add_action(heatmap_archive.rotation_action(om_env.optional("OM_HEATMAP_SENSOR_IDS")))
         ld.add_action(Node(package="xbot_monitoring", executable="heatmap_generator",
                            name="heatmap_generator", output="screen", respawn=True,
                            respawn_delay=10.0,
