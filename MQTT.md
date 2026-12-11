@@ -104,7 +104,7 @@ All produced by `xbot_monitoring.cpp`. "Topic" column is the name **as it exists
 | `robot_state/bson` | BSON `{"d": {…}}` | no / 0 | `:565-590` | field list below |
 | `actions/bson` | BSON `{"d": [ … ]}` | yes / 1 | `:600-619` | `d[]`: `action_id` (`<prefix>/<id>`), `action_name`, `enabled` |
 | `map/bson` | BSON `{"d": {…}}` | yes / 1 | `:622-625`, built `:637-675` | `d.meta.mapWidth/mapHeight/mapCenterX/mapCenterY` (`:645-648`), `d.docking_pose{x,y,heading}` (`:641-643`), `d.areas[]` with `name`, `area_type`, `outline[{x,y}]` (`:651-669`) |
-| `map_overlay/bson` | BSON `{"d": {polygons:[…]}}` | no / 0 | `:628-634`, built `:677-706` | `polygons[]`: `poly[{x,y}]`, `is_closed`, `line_width`, `color` |
+| `map_overlay/bson` | BSON `{"d": {polygons:[…]}}` | no / 0 | `publish_map_overlay()` (retain=false), built `convert_to_json_and_publish_map_overlay()`; two ROS-side feeds: `xbot_monitoring/map_overlay` (`map_overlay_callback`) and the **current followed path** (`plan_callback`, fed from ROS `FTCPlanner/global_plan` + `DockingFTCPlanner/global_plan` — task-107) | `polygons[]`: `poly[{x,y}]`, `is_closed`, `line_width`, `color` |
 | `sensor_infos/bson` | BSON `{"d": [ … ]}` | yes / 1 | `:421-504` | `d[]`: `sensor_id`, `sensor_name` (`:430-431`), `value_type` (`DOUBLE`/`STRING`/`UNKNOWN`), `value_description` (`TEMPERATURE`, `VOLTAGE`, `CURRENT`, `PERCENT`, `RPM`-as-`REVOLUTIONS`, `DEGREE`, `SIGNAL`, …), `unit`, `has_min_max`, `min_value`, `max_value`, `has_critical_low`, `lower_critical_value`, `has_critical_high`, `upper_critical_value`, `e3_key` (`:493-501`) |
 | `sensors/<id>/bson` | BSON `{"d": <scalar>}` | no / 0 | `:525` (double), `:554` (string) | the value itself |
 | `parameterState/bson` | BSON `{"d": {"node","config"}}` | yes / 1 | `:336` | `config`: only `mower_power`, `sensor_behavior`, `perimeter_dry_run`, `dock_station_at_home` (`:331-334`) |
@@ -187,6 +187,28 @@ The app **negates every y coordinate** it reads (`:86,:89,:104,:106,:129,:138,:1
 map y points up. That convention is part of the contract: a producer that pre-negates will make the app
 draw the map upside down.
 
+### `map_overlay` carries the current followed path (task-107)
+
+While a plan is being followed, `plan_callback` re-publishes the planner's live global plan on
+`map_overlay` as a polyline: one `polygons[]` entry with `color: "blue"`, `line_width: 0.1`
+(double), `is_closed: 0` (int — the msg-bool rule above), and `poly[{x,y}]` in map-frame metres
+(`Point32` float widened to double by the json build; the app negates `y` per its own rule and
+draws it). On the ROS side the node subscribes `FTCPlanner/global_plan` and
+`DockingFTCPlanner/global_plan` — the nav2 `controller_server` **plugin-instance** topics
+(`ftc_planner.cpp` creates `name_ + "/global_plan"` with `name_` = the id in
+`params/nav2_controller_server.yaml controller_plugins`; `controller_server` runs in the root
+namespace). In the ROS 1-era graph the same feature subscribed `move_base_flex/<plugin>/global_plan`,
+where `move_base_flex/` was the navigation host node's name — a name this tree no longer has
+(the repository-root `AGENTS.md` wire-name rule). The plan publisher is `transient_local`-latched and
+the subscription matches that durability, so a restarting `xbot_monitoring` receives the last plan
+immediately — the app keeps showing the last plan in `IDLE`, exactly as the latched ROS 1 planner
+behaved. MQTT retention is false (`publish_map_overlay()`'s area-recording flood comment is why) and
+the overlay republishes on every setPlan. The app subscribes `map_overlay/bson` atMostOnce
+(`mqtt_connection.dart:308`) and parses it (`:123-141`) — the bench webui is the same bundle.
+Drift and fix evidence: the epic's `team/epic/epic-1-ros2/acceptance/T107/` (before: `map_overlay`
+absent from the wildcard capture during a moving MOWING session while the ROS plan carried 129
+poses; after: polygon present, replay green).
+
 ---
 
 ## Inbound topics (broker → mower)
@@ -241,6 +263,7 @@ run (`IdleBehavior.cpp:207-209` → `MowingBehavior.cpp:65-79`, a comma-separate
 | `sensors/<id>/bson` | the app's sensor widgets via the regex `sensors/(.*)/bson` (`:45,:287-301`); the `<id>` also appears in `sensor_infos` and in the E3 radio key table (`xbot_monitoring.cpp:528-538`) |
 | `actionJson` / `action` | every action the app and `botctrl` send. Both directions must change together, and the deprecated slash-prefixed twins must not be revived |
 | `xbot_monitoring/robot_state` (ROS) | the MQTT bridge stops feeding: `xbot_monitoring.cpp:839` is the only subscriber |
+| `FTCPlanner/global_plan`, `DockingFTCPlanner/global_plan` (ROS) | the current followed path silently disappears from the app — `plan1_sub`/`plan2_sub` in `xbot_monitoring` `main()` are the only subscribers, and the plugin's publish name is derived from the plugin-instance id in `params/nav2_controller_server.yaml` `controller_plugins`, so renaming an instance there silently breaks the consumer literal (task-107) |
 | `mower_logic/current_state` (ROS) | five consumers, none of them the app directly — see `src/mower_logic/README.md` |
 | a `MowerLogic.cfg` field | four packages, and the app's parameter screen (`xbot_monitoring.cpp:316-334`) |
 

@@ -1495,12 +1495,29 @@ int main(int argc, char **argv) {
     map_overlay_sub = n->create_subscription<xbot_msgs::msg::MapOverlay>(
         "xbot_monitoring/map_overlay", rclcpp::QoS(10), map_overlay_callback);
 
-    ///move_base_flex/DockingFTCPlanner/global_plan
-    ///move_base_flex/FTCPlanner/global_plan
+    // The two plan subscriptions: the CURRENT FOLLOWED PATH feed for the app's `map_overlay`.
+    // ROS 1 (HW_0.1.X line) subscribed "move_base_flex/FTCPlanner/global_plan" and
+    // "move_base_flex/DockingFTCPlanner/global_plan". The `move_base_flex/` prefix was never
+    // typed for its own sake — it was the name of the ROS 1 navigation host node (the mbf
+    // costmap nav ran in the /move_base_flex namespace), i.e. the private-handle case of the
+    // wire-name rule in the repository-root AGENTS.md, and that host name does not exist on
+    // Jazzy. Re-derived consumer side (task-107): the replacement publishes under the nav2
+    // controller_server PLUGIN INSTANCE id — FTCPlanner::configure() takes `name` = the id from
+    // params/nav2_controller_server.yaml `controller_plugins` and ftc_planner.cpp creates
+    // name_ + "/global_plan" relative to controller_server (namespace "") — so the live wire
+    // names are /FTCPlanner/global_plan and /DockingFTCPlanner/global_plan. Relative literals
+    // on the root-namespace xbot_monitoring node resolve to exactly those names, the same
+    // resolution the ROS 1 root-handle literals had. Proof of the drift: acceptance/T107
+    // raw/before-* at ros2_dev @ c8af393 — pub=1 on the live names (retained sample 129 poses),
+    // pub=0 + sub=1 on the stale ones, and map_overlay ABSENT on the MQTT wire during MOWING.
+    // goal_sub below KEEPS the ROS 1 name deliberately: its handler is a warning-only stub in
+    // both eras, and the port graph carries no current_goal producer at all (acceptance/T107
+    // before-capture: pub=0 on this name, /controller_server/current_goal answered "Unknown
+    // topic") — reported drifted, not repaired.
     plan1_sub = n->create_subscription<nav_msgs::msg::Path>(
-        "move_base_flex/DockingFTCPlanner/global_plan", rclcpp::QoS(1).transient_local(), plan_callback);
+        "DockingFTCPlanner/global_plan", rclcpp::QoS(1).transient_local(), plan_callback);
     plan2_sub = n->create_subscription<nav_msgs::msg::Path>(
-        "move_base_flex/FTCPlanner/global_plan", rclcpp::QoS(1).transient_local(), plan_callback);
+        "FTCPlanner/global_plan", rclcpp::QoS(1).transient_local(), plan_callback);
     goal_sub = n->create_subscription<geometry_msgs::msg::PoseStamped>(
         "move_base_flex/current_goal", rclcpp::QoS(10), goal_callback);
 
