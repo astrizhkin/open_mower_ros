@@ -319,15 +319,29 @@ and the flag mapping is **measured against the pinned image's own `--help`**, no
 
 | ROS 1 | Jazzy (`ros2 bag record`) | status |
 |---|---|---|
-| `-e <regex>` | `--regex <regex>` (same short form, one value) | ported, pattern carried verbatim — the pattern is a negated lookahead, i.e. an include filter that excludes, which is how the XML expressed it too |
+| `-e <regex>` | `--regex <regex>` (same short form, one value) | ported, and the pattern now has **two parts** (task-106): the ROS 1 alternation carried verbatim — `/heatmap/`, `/rosout_agg$`, `/move_base_flex/global_costmap/costmap_updates$`, `/move_base_flex/GlobalPlanner/potential$` — plus one **shape** alternation added by task-106 for the nav2 map-republish family: a topic whose **whole last path segment** is `costmap` or `layer` — optionally with a leading word joined by an underscore (`static_layer`, `uss_layer`) and the optional `_raw` / `_updates` suffixes — at any depth, with or without a host prefix. The ROS 1 **intent** is unchanged — keep the heavy map streams out of the diag bag — the names moved, the intent did not. The pattern is still a negated lookahead, i.e. an include filter that excludes, which is how the XML expressed it too |
 | `--split --duration 1h` | `--max-bag-duration 3600` | ported (`-d`; seconds) |
 | `--max-splits 6` | **no counterpart** | **not ported.** `--max-bag-files` is not an option in this Jazzy build, so splits accumulate instead of rolling. Nothing on a field machine bounds that directory except the deployment's own disk hygiene |
 | `-j` (bz2) | `--compression-mode file --compression-format zstd` | **deliberately not used** — a different codec, chosen away from a parity fix |
 
+The shape half of the pattern is deliberately future-covering: a topic whose whole last segment is a
+`costmap`/`<layer>` republish spelling stays out of a diag bag **the day it appears**, not the day somebody
+remembers to name it — while map-adjacent names that are *not* that spelling (`*/published_footprint`,
+`/FTCPlanner/costmap_marker`) are measured to stay in, so the word `costmap` in a topic name is not itself a
+drop. Wanting a costmap in a bag is not a reason to widen the regex: `OM_ENABLE_RECORDING_ALL` already runs an
+unfiltered `-a` twin of the same recorder, writing `all_<prefix>` beside the diag bag — same artifact format,
+and that is the gated way to ask for one.
+
 The recorder is not theoretical here: the deployment turns it on (`OM_ENABLE_RECORDING=True` in the
 owner's file `striga-container/striga.env:271`), so the leg runs in both product variants. Its argv was
 run through that same file against a live publisher and a `/heatmap/*` publisher, and the bag listed the
-first and not the second — transcript `team/epic/epic-1-ros2/acceptance/L86/raw/05-*`. The playback legs
+first and not the second — transcript `team/epic/epic-1-ros2/acceptance/L86/raw/05-*`. The leg was re-run
+as a mechanism experiment under task-106, and the stronger form is what the shape rule rests on: launched with
+`ros2 launch` under the **era-only** pattern of the time, the same file dropped a publisher named **exactly**
+like the era entry `/move_base_flex/global_costmap/costmap_updates` while keeping `/global_costmap/costmap_updates`
+— the same leaf, no era host prefix — and a no-`--regex` control recorded both, which proves the era pattern
+still fires and only its names have gone: transcript
+`team/epic/epic-1-ros2/acceptance/T106/raw/step0-mechanism-experiment.txt`. The playback legs
 of `test_playback`, `uss_slowdown_sim`, `debug/positioning` and `debug/slip` went the same way: the port
 had them as `Node(package="rosbag2_cli", executable="rosbag2")` with Noetic flags, `rosbag2_cli` is not
 a package in the pin, and `--use-sim-time` is not a play flag (`raw/06`) — they are now `ros2 bag play`
