@@ -125,9 +125,12 @@ Four rules this page owns:
 - The thin variant `docker/Dockerfile.omdebug-ros2` (FROM the dev pin + apt GUI closure, image
   `de3c3119…` 2.93 GB docker-reported) is a **toolchain-family** member — dev pin, not the shipping
   install — superseded for bench use by the desktop-prod image under the same owner order.
-- PlotJuggler on Jazzy is apt `ros-jazzy-plotjuggler` (the desktop-prod addendum layer;
-  `ros-jazzy-plotjuggler-ros` stays out — native ROS 2 transport in P3 3.x, rationale in the recipe
-  comment).
+- PlotJuggler on Jazzy: the desktop-prod addendum layer installs **both** `ros-jazzy-plotjuggler` and
+  `ros-jazzy-plotjuggler-ros` — the `-ros` plugin layer re-added per **OWNER ORDER 2026-12-11**
+  ("it was present in original Dockerfile.omdebug"); lineage parity with the noetic-era
+  `docker/Dockerfile.omdebug`, which added `ros-noetic-plotjuggler-ros` over its desktop-full base.
+  The task-109 exclusion rationale is superseded — do not resurrect it. Still NOT rqt-plot territory
+  (task-85 precedent stands).
 - Proposal (flag-not-fix): add `docker/Dockerfile.desktop-prod-ros2` to `DEFAULT_RECIPES` in
   `tools/recipe_source_delete_check.py` so runner step 7 covers it automatically; until then run it
   with an explicit `--dockerfile` (task-109 round form).
