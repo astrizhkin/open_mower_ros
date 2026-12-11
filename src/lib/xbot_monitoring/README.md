@@ -200,16 +200,16 @@ build. Here is precisely what `heatmap_generator` uses it for — five responsib
 
    **`.bag.tmp` and `.bag.old` are the node's own names.** They are **fixed, not timestamped**, and both
    are swept at the start of every save, so an interrupted save cannot accumulate litter across a 600 s
-   cadence; they also fell outside the `_<sensor>.bag` shape task-117's launch rotation matched — that module is
-    deleted by board **task-119**, so nothing in the launch tree touches these names — and a
+   cadence; they also fell outside the `_<sensor>.bag` shape task-117's launch rotation matched — that
+   module is deleted by board **task-119**, so nothing in the launch tree touches these names — and a
    prune by the `map_om_*.bag` shape does not reach them — which is why the sweep lives here and not in
    a runbook. The same move repairs the two shapes an upgraded machine carries at the fixed name — the
    era rosbag1 **single FILE** and a **half-written directory** — so saving recovers from both on its
    own: at library level (`acceptance/T118/harness/save_cycle_probe.cpp` checks 6b/7b), at **product** level
    on boots whose map home was seeded with each shape (`acceptance/T119/raw/eraA-window.txt` with
    `eraB-window.txt` for a real era rosbag1 FILE, `dirA-window.txt` with `dirB-window.txt` for a half-written
-   directory), and on a live upgraded-machine archive (`acceptance/T118/raw/afterA-window.txt`). One cosmetic detail, so an operator does not read it as a
-   leftover: after the swap the directory carries the fixed name while the db3 inside keeps the temp
+   directory), and on a live upgraded-machine archive (`acceptance/T118/raw/afterA-window.txt`). One
+   cosmetic detail, so an operator does not read it as a leftover: after the swap the directory carries the fixed name while the db3 inside keeps the temp
    stem — `map_om_height.bag/map_om_height.bag.tmp_0.db3` — and both `ros2 bag info` (`Files:
    map_om_height.bag.tmp_0.db3  Messages: 1  Topic: gridmap | Count: 1`) and `load()` read it
    (`Opened database … for READ_ONLY` → `Copying 3 layers`,
@@ -227,8 +227,8 @@ build. Here is precisely what `heatmap_generator` uses it for — five responsib
    product that touches the fixed name, and that removal is where the two shapes above stopped being a library
    result: a boot over a map home seeded with a real era rosbag1 single FILE, and one seeded with a half-written
    directory, each saved with the seed moved to `.bag.old` and deleted and no `.bag.tmp`/`.bag.old` left behind,
-   and the boot after it read that archive back — `Copying 3 layers`, and the sampled cell count **continuing**
-   where the previous boot left it rather than restarting
+   and the boot after it read that archive back — `Copying 3 layers`, and the sampled cell count
+   **continuing** from the archive the previous boot wrote rather than restarting
    (`acceptance/T119/raw/eraA-window.txt`, `eraB-window.txt`, `dirA-window.txt`, `dirB-window.txt`).
 5. **Rendering**: `GridMapRosConverter::toPointCloud(map, layers, "elevation", msg)` → latched
    `sensor_msgs/PointCloud2` on `heatmap/<sensor_id>` ([`:153-154`](src/heatmap_generator.cpp#L153),
