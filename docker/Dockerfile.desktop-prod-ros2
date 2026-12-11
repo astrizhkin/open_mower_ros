@@ -278,11 +278,17 @@ CMD ["ros2", "launch", "open_mower", "open_mower.launch.py"]
 # measured osrf/ros:jazzy-desktop-full 0.11.0 shipping rviz2 (1), the rqt family (20 pkgs) and gz —
 # and PlotJuggler ZERO. The REP-2003 desktop metapackage family has never carried PlotJuggler, and the
 # bench's plot tool is PlotJuggler (owner layouts live under striga-container/ros_home/plotjuggler/).
-# Precedent: the noetic-era docker/Dockerfile.omdebug added plotjuggler explicitly over its
-# osrf/ros:noetic-desktop-full base — same shape, translated. ros-jazzy-plotjuggler-ros deliberately
-# NOT added: PlotJuggler 3.x streams standard ROS 2 topics through its own transport, the -ros deb
-# carries legacy helpers the bench seam does not need; if a custom-message gap ever appears, adding
-# it is a decision with measured closure numbers, not a silent default (task-85 rqt-plot precedent).
+# Precedent + OWNER ORDER (2026-12-11, relayed by lead, board task-112 mid-round): the noetic-era
+# docker/Dockerfile.omdebug added the plot tool explicitly over its osrf/ros:noetic-desktop-full base
+# — line 17 added ros-noetic-plotjuggler-ros itself — and the owner's words: "im new omdebug image you
+# skipped to install important projuggler package. apt install ros-${ROS_DISTRO}-plotjuggler-ros — it
+# was present in original Dockerfile.omdebug". So BOTH ros-jazzy-plotjuggler and
+# ros-jazzy-plotjuggler-ros are installed explicitly here: this is lineage parity with the era omdebug
+# recipe. The task-109 exclusion reasoning (PlotJuggler 3.x streams standard ROS 2 topics through its
+# own transport, so -ros was left out) is SUPERSEDED by the owner order + precedent — do not resurrect it.
+# Still NOT rqt-plot territory (task-85 precedent stands: the rqt_plot replacement was declined; this is
+# the PlotJuggler ROS-2 plugin layer only).
 RUN apt-get update && apt-get install --no-install-recommends --yes \
       ros-jazzy-plotjuggler \
+      ros-jazzy-plotjuggler-ros \
     && rm -rf /var/lib/apt/lists/*
