@@ -546,6 +546,46 @@ Consumers checked: the launch tree's recording lists and the parameter files (th
 `src/open_mower/launch/ros2/...` recording entries that still name the old topics are listed in
 PORT-NOTES §2; they are not this package's files to fix).
 
+**The rows above are exact about names and types; what they do not say is what the seam does with
+the path it gets, and that silence is what made a bench `start_mowing` run move nowhere
+(task-101, `0fae343`).** The port's planner returns path poses with **identity orientations**: this
+tree's `GridBased.plugin` is
+`nav2_navfn_planner::NavfnPlanner` (`src/open_mower/params/nav2_planner_server.yaml`), which has no
+orientation support — measured 2176/2176 poses exactly `(0,0,0,1)` on live `/compute_path_to_pose`
+results before the fix (`team/epic/epic-1-ros2/acceptance/T101/raw/before-run4/plan-stream.txt`).
+The reference filled them: the ROS 1 line ran `global_planner/GlobalPlanner` with
+`orientation_mode: 1` = FORWARD (`src/open_mower/params/global_planner_params.yaml` on `HW_0.1.X`) —
+path-forward yaw on every pose except the last, which keeps the goal pose's own orientation — and
+the FTCPlanner was written against that contract: `PRE_ROTATE` aligns the robot to
+`plan[0].pose.orientation`, and the `FOLLOWING` angle control slerps consecutive plan orientations
+(the plugin's own harness feeds yaw-carrying plan poses,
+`src/lib/ftc_local_planner/test/ftc_controller_harness_node.cpp`). The port swapped the planner and
+`global_planner_params.yaml` did not cross, and nothing else in the tree restored the fill — so the
+robot was never turned to face the route: `PRE_ROTATE` reported finished ~5 ms after `setPlan` on
+every boot, the dead-reckoned control point ran away from a robot that never moved, `forward_only`
+clamped linear speed to 0, and the 1.0 m `max_follow_distance` guard tripped ~2 s into `FOLLOWING`
+at a frozen ~1.203 m distance (error 105) — net: zero motion, on every DriveToPose leg.
+
+`DriveToPoseClient::sendGoal` (`include/mower_logic/nav_adapters.h`) therefore runs
+`fillPathOrientations()` between the planner result and `follow_->sendGoal`: every pose but the last
+gets the yaw of the segment toward the next pose (segment yaw — the same convention the slic3r
+coverage paths use), a duplicate consecutive point keeps the previous segment's yaw instead of
+inventing one, and the **last pose keeps the orientation the behaviour put on the target pose** —
+the shape GlobalPlanner FORWARD produced. **Every leg that drives to a pose inherits the fill**
+(FIRST POINT, inter-segment moves, the docking approach and creep — all go through
+`DriveToPoseClient`). **Coverage never sees it**: coverage routes are sent through
+`FollowPathClient` straight to `/follow_path`, and the slic3r planner fills their orientations
+itself — which is why the one T87 boot whose FIRST POINT was skipped by a glitch drove its coverage
+segments normally (explained in the task-101 record) while every DriveToPose leg froze.
+
+The gate consequence, learned the hard way: **wire-level checks are blind to this class** — the
+census and QoS pairing were 100% green while motion was 0%. A regression gate for this seam must
+assert orientation **content** on live `/compute_path_to_pose` results (the identity-orientation
+share of non-final poses, and the last pose equalling the goal orientation), not merely that the
+two actions exist and join. The named instrument, the before/after captures and the reviewer's QA
+recommendation are in the task-101 acceptance record
+(`team/epic/epic-1-ros2/acceptance/T101/` — FINDINGS + REPORT; `team/epic/epic-1-ros2/acceptance/R101/REVIEW.md`).
+
 ### Parameters: the same 61 names, types and defaults — but the launch's string spelling is accepted
 
 `dynamic_reconfigure` is gone; the 61 parameters of `cfg/MowerLogic.cfg` are declared on the node with
