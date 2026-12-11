@@ -141,6 +141,12 @@ WORKDIR /opt/slic3r_workspace
 # An empty list is not an error to apt-get - `apt-get install --yes` with no arguments prints its
 # summary and exits 0 - so emptiness is checked here rather than inherited as a silent no-op that
 # surfaces two steps later as a compiler error.
+# Emptiness has TWO shapes and the guard names them apart (task-109, first contact during the
+# BASE_IMAGE=desktop-full build): on the ros-base class an empty list meant UNSEEN (the only shape
+# then) and stayed FATAL; a desktop-class base may PRE-INSTALL the wrapper's libboost-*-dev, so
+# simulate has no name to print and the empty list is the SATISFIED shape. The guard distinguishes
+# them by the installed fact itself (dpkg), not by the base's name - an UNSEEN shape fails on
+# either class, a SATISFIED shape proceeds with a printed note.
 # The layer's own apt closure, from the wrapper's manifest. Same rule as the main build's step below:
 # a key rosdep cannot resolve is fatal here rather than skipped by `-r` and discovered later as a
 # missing header.
@@ -149,7 +155,7 @@ RUN rosdep install --from-paths src/lib/slic3r_wrapper --ignore-src --rosdistro 
     if [ -n "$layer_unresolved" ]; then echo "FATAL: rosdep cannot resolve a key the slic3r layer declares:" ; echo "$layer_unresolved" | sed 's/^/   /' ; echo "It would be silently absent and the layer would stop later at a find_package() that reads like a compiler bug. Name the rosdep key in the manifest (rosdep db | grep -i <name> finds it)." ; exit 1 ; fi ; \
     apt_install_list=$(sed --expression '1d' /rosdep-layer.txt | sort | tr -d '\n' | sed --expression 's/  apt-get install//g') && \
     echo "apt list: [$apt_install_list]" && \
-    if [ -z "$apt_install_list" ]; then echo "FATAL: rosdep resolved no system dependencies for the slic3r layer. The wrapper declares libboost-*-dev, so an empty list means the wrapper was not seen."; exit 1; fi && \
+    if [ -z "$apt_install_list" ]; then if dpkg-query -W -f='${Package}\n' 2>/dev/null | grep -qE '^libboost[a-z0-9.+-]*-dev$'; then echo "NOTE: SATISFIED shape of the empty list - the wrapper's libboost-*-dev is already installed in this base, so simulate named nothing to install (see the comment above; desktop-class base, task-109)."; else echo "FATAL: rosdep resolved no system dependencies for the slic3r layer AND no libboost-*-dev is installed. The wrapper declares libboost-*-dev, so an empty list with the deps absent means the wrapper was not seen."; exit 1; fi; fi && \
     apt-get update && apt-get install --no-install-recommends --yes $apt_install_list && \
     rm -rf /var/lib/apt/lists/*
 
