@@ -17,8 +17,33 @@
 #
 # BUILD (this host requires the legacy builder):
 #   DOCKER_BUILDKIT=0 docker build --platform linux/arm64 -f docker/Dockerfile -t striga-om:jazzy .
+# DESKTOP VARIANT (task-109, team bench/interactive use — discipline in docker/AGENTS.md §Headless QA):
+#   the SAME recipe through docker/Dockerfile.desktop-prod-ros2 (this file with one line changed, see
+#   the BASE_IMAGE block below):  -f docker/Dockerfile.desktop-prod-ros2 --platform linux/amd64
 
-FROM docker.io/ros:jazzy-ros-base AS base
+# ---- BASE IMAGE PARAMETER (task-109, owner order 2026-12-11) ----
+# Owner order: "we need this image to be build from osrf/ros:jazzy-desktop-full". That re-founds the
+# omdebug desktop family ON THIS RECIPE: the era file docker/Dockerfile.omdebug built from
+# osrf/ros:noetic-desktop-full with the same stage structure (desktop base, fetch/slic3r/dependencies/
+# assemble, plotjuggler-ros added on top), and Dockerfile.desktop-prod-ros2 is the Jazzy translation —
+# this exact file with ONLY the ARG default below set to osrf/ros:jazzy-desktop-full. Same stages,
+# same installs, same entrypoint contract: the desktop image then carries the SHIPPING mower install,
+# not a toolchain-only derivation. The default here stays the base today's prod images were built on,
+# so the shipping image is unchanged-class.
+# DO NOT hand-edit the desktop file — regenerate it, then diff:
+#   sed 's|^ARG BASE_IMAGE=.*|ARG BASE_IMAGE=osrf/ros:jazzy-desktop-full|' docker/Dockerfile \
+#     > docker/Dockerfile.desktop-prod-ros2
+#   diff docker/Dockerfile docker/Dockerfile.desktop-prod-ros2   # must print EXACTLY one changed
+#                                                                # line: this ARG's default
+# (A textual include is not available here: DOCKER_BUILDKIT=0 is mandatory on this host, TEAM.md §1.2,
+#  and the legacy builder has no INCLUDE directive — this generated-file + drift-diff pair is the
+#  no-fork pattern that survives that.)
+# Cost, named honestly: the FROM string of the prod recipe changes text (it becomes ${BASE_IMAGE}),
+# so the next prod round misses the layer cache from the base stage ONCE; the recipe blob recorded in
+# team/epic/epic-1-ros2/artifacts/image-pins.md (b24f25bd…) moves with this edit and is re-recorded
+# there by the task-109 round.
+ARG BASE_IMAGE=docker.io/ros:jazzy-ros-base
+FROM ${BASE_IMAGE} AS base
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install --yes \
