@@ -12,20 +12,31 @@ this repository has already shown that failure mode twice.
 The python launch tree lives at **this directory's root**: `launch/*.launch.py`, `launch/include/*.launch.py`,
 `launch/debug/*.launch.py`, plus [`om_env.py`](om_env.py) (it moved up from `launch/` with its tree; the old
 `launch/` directory is gone), plus [`heatmap_archive.py`](heatmap_archive.py) (task-117 — not a graph: filesystem
-plumbing. **What:** renames every stale `<anything>_<sensor>.bag` — rosbag2 dir, era single-file bag, or
+plumbing. **Status, once: this module is transient — board task-119 is the queued removal**, so this row states
+what it does and what it costs today, and does not re-argue the rationale for a file that is scheduled to go.
+**What:** renames every stale `<anything>_<sensor>.bag` — rosbag2 dir, era single-file bag, or
 half-written leftover — for a configured sensor id to `<name>_prev_<UTC>`; nothing is deleted, `map.geojson` /
-`autoload.geojson` / `checkpoint/` never match. **Why Jazzy needs it:** the `heatmap_generator` node writes that
-fixed relative name itself and rosbag2 refuses an existing output (grid_map_ros 2.2.2's `saveToBag` has no
-overwrite flag) — without the rotation the on-disk archive froze for the machine's lifetime; the node's own
-refusal cadence and the era contrast are in the module docstring. **Where:** the launch process CWD — the CWD the
-`Node` inherits, the same resolution rule as the node's own output name — so the module installs with the tree
+`autoload.geojson` / `checkpoint/` never match. **Why it was written:** before the save-side fix (board
+task-116, this branch) the `heatmap_generator` node targeted that fixed relative name itself and Jazzy's
+rosbag2 refused an existing output (grid_map_ros 2.2.2's `saveToBag` has no overwrite flag), so the on-disk
+archive froze for the machine's lifetime. **That reason no longer stands:** the node now writes
+`<name>.bag.tmp` and moves it into the fixed name, and the two scratch names are the node's own — swept at the
+start of every save, and never eligible here because the rotation matches the `_<sensor>.bag` suffix only. The
+node also repairs the era single-file and half-written shapes itself, which is the other thing this plumbing
+was doing. **Where:** the launch process CWD — the CWD the `Node` inherits, the same resolution rule as the
+node's own output name — so the module installs with the tree
 (`../CMakeLists.txt` `install(DIRECTORY launch …)` excludes only `tools/` and `*.launch`). **When:** both hosts
 that gate `heatmap_generator` on `OM_HEATMAP_SENSOR_IDS` call `heatmap_archive.rotation_action(...)` immediately
 before the `Node` (`open_mower.launch.py`, `sim_mower_logic.launch.py`) as an `OpaqueFunction`, which runs to
 completion while the description is being visited — it cannot race the writer, and it adds neither a `Node` nor
-an `ExecuteProcess` row, so the pinned expected-node lists do not move. **Granularity, stated not implied:** boot
-only — the in-session save 600 s later still refuses; per-save parity is a queued save-side follow-up in
-`xbot_monitoring`.) FILENAMES did not change — only directories moved — so the start and gate forms
+an `ExecuteProcess` row, so the pinned expected-node lists do not move. **What that ordering costs at this tip,
+stated not implied:** the rename lands in front of `load()`, so heatmap history **resets at every boot** while
+this module is in the tree — measured with the save-side fix present: `Unable to load heatmap` ×3, `load-ok 0`,
+published `count` back to **191** where the same binary with no rotation reached **1249**, and one `_<sensor>.bag`
+rotated per configured sensor per boot at 5,292,032 B each with nothing pruning them
+(`acceptance/T118/raw/tip1-window.txt`, `tip2-window.txt`). The per-save refresh inside a session is the node's
+own now — see [`../../lib/xbot_monitoring/README.md`](../../lib/xbot_monitoring/README.md) — so this row
+says nothing about the save path any more.) FILENAMES did not change — only directories moved — so the start and gate forms
 `ros2 launch open_mower <name>.launch.py` are the same commands as before the move. `include/` and `debug/` keep the
 same shapes the ROS 1 tree had, so a pair's extension-stripped path (`include/_comms`, `debug/slip`) names the same
 file in both trees — the convention `env_parity.py` already used.
