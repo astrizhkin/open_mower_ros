@@ -48,6 +48,7 @@
 #include <rclcpp_action/rclcpp_action.hpp>
 
 #include <chrono>
+#include <cmath>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -390,6 +391,75 @@ class FollowPathClient : public PollableNav {
 };
 
 /**
+ * task-101 — restore the ROS 1 plan-orientation contract before handing a planned path to the
+ * controller.
+ *
+ * THE DEAD EDGE THIS CLOSES (measured on the bench, prod image e9666d0, acceptance/T101/raw/):
+ * nav2's GridBased plugin (NavFn) returns path poses with IDENTITY orientations — measured
+ * 128/128 and 127/127 pose.orientation = (0,0,0,1) on live /compute_path_to_pose results. The
+ * FTCPlanner consumes pose orientations structurally: PRE_ROTATE aligns the robot to
+ * plan[0].pose.orientation (so it finishes instantly, "PRE_ROTATE finished" 5 ms after setPlan,
+ * on every boot), and the interpolated control-point orientation drives angle_error. With identity
+ * orientations the robot is never aligned to the route: on the FIRST POINT the route runs away
+ * from the robot's facing, the dead-reckoned control point lands BEHIND the robot
+ * (debug_pid lon_err = -0.612 while the robot never moves), forward_only clamps lin_speed to 0
+ * (nav_vel: 55 msgs, lin nonzero 0), the control point keeps advancing at speed_slow/fast
+ * regardless, and max_follow_distance (1.0 m) is crossed ~2.0 s after FOLLOWING ("Robot is far
+ * away from global plan. distance (1.2039) > max_follow_distance (1.0)" — 17x per attempt burst).
+ * Zero linear command out, zero motion in, on the whole command->sim->odom chain.
+ *
+ * WHY HERE AND NOT IN THE PLANNER OR THE PLUGIN. The ROS 1 producer of these paths was
+ * move_base_flex's global_planner/GlobalPlanner, and the product configured it with
+ * orientation_mode: 1 = FORWARD (src/open_mower/params/global_planner_params.yaml on the ROS 1
+ * line: every pose except the last gets the path-forward yaw, the last keeps the goal pose's own
+ * orientation). FTCPlanner was written against THAT contract (see its own test config: plan poses
+ * carry yaw). The ROS 2 port swapped the producer to nav2's GridBased (NavFn) — which has NO
+ * orientation support and leaves every pose identity, measured here — and global_planner_params.yaml
+ * was not carried across; nothing else in the tree fills them. The adapter is the seam where the
+ * ROS 1 MoveBase plan->control handoff lived (plan §12.3), so restoring the producer-side contract
+ * here is the ROS 1 parity fix: fillPathOrientations() below IS orientation_mode FORWARD. Every
+ * DriveToPose caller (FIRST POINT, inter-segment moves, docking legs) gets the same shaped path
+ * the plugin expects, and neither the nav2 plugin (vendored host) nor the vendored planner has to
+ * change.
+ *
+ * ALTERNATIVES CONSIDERED AND REJECTED. (a) CONSUMER-SIDE DERIVE inside ftc_local_planner
+ * (derive yaw from consecutive control points when plan orientations are identity): rejected —
+ * it edits the vendored plugin, breaks byte-parity with the ROS 1 FTC that reviewers diff against,
+ * and the plugin's own harness proves it was built to CONSUME filled paths, not to repair them.
+ * (b) nav2 map-filter PathOrientationSmoother on the planner plugin (nav2_params edit): rejected
+ * — it silently mutates paths for EVERY /compute_path_to_pose consumer (including debug/Dock
+ * flows not going through this adapter) and its smoothing semantics differ from the ROS 1
+ * segment-yaw fill this plugin's states were tuned against; also hides the contract instead of
+ * restoring it at the seam. (c) FTC parameter changes (disable forward_only / raise
+ * max_follow_distance): rejected — they mask the symptom (the robot still never faces the route;
+ * reverse driving is not the ROS 1 behaviour) and do not produce forward FIRST POINT progress.
+ *
+ * WHAT IT DOES NOT TOUCH: the LAST pose keeps the orientation the behaviour put on the target
+ * pose (in ROS 1 the goal pose's orientation reached POST_ROTATE the same way); paths sent
+ * through FollowPathClient directly (coverage routes from the slic3r planner, which DO carry
+ * orientations) are not seen by this function at all.
+ */
+inline void fillPathOrientations(nav_msgs::msg::Path& path) {
+  auto& poses = path.poses;
+  const size_t n = poses.size();
+  double last_yaw = 0.0;
+  for (size_t i = 0; i + 1 < n; ++i) {
+    const auto& p0 = poses[i].pose.position;
+    const auto& p1 = poses[i + 1].pose.position;
+    const double dx = p1.x - p0.x;
+    const double dy = p1.y - p0.y;
+    if (dx * dx + dy * dy > 1e-12) {
+      last_yaw = std::atan2(dy, dx);
+    }
+    // else: duplicate point — keep the previous segment's yaw rather than invent one.
+    poses[i].pose.orientation.z = std::sin(last_yaw / 2.0);
+    poses[i].pose.orientation.w = std::cos(last_yaw / 2.0);
+    poses[i].pose.orientation.x = 0.0;
+    poses[i].pose.orientation.y = 0.0;
+  }
+}
+
+/**
  * The MoveBase replacement: plan to a pose, then follow that path. One helper, two nav2 actions
  * (plan §12.3). The caller sees the same send / poll / cancel shape it had with actionlib.
  */
@@ -467,6 +537,10 @@ class DriveToPoseClient : public PollableNav {
       return;
     }
     planned_path_ = result->path;
+    // task-101: nav2's NavFn leaves every pose orientation identity; FTCPlanner's rotation states
+    // and its angle control consume them (ROS 1 GlobalPlanner orientation_mode: 1 = FORWARD
+    // filled them). Restore them here.
+    fillPathOrientations(*planned_path_);
     // Second half of the old MoveBase interaction.
     follow_->sendGoal(*planned_path_, controller_id);
   }
