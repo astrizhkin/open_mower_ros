@@ -164,37 +164,69 @@ build. Here is precisely what `heatmap_generator` uses it for — five responsib
    per cell: `new = (old*count + value)/(count+1)`, then `count++`
    ([`:136-144`](src/heatmap_generator.cpp#L136)). The `elevation` layer mirrors `intensity` **only** for the
    sensor id `om_height` ([`:143`](src/heatmap_generator.cpp#L143)); for every other sensor it stays 0.
-4. **Persistence to rosbag** — rewritten on task-117: the old "autosaved every **600 s** … survive
-   restarts" wording is now only half true, and per the rule that a page keeps one version, it is deleted
-   here rather than annotated. What ships on this branch: `GridMapRosConverter::saveToBag` /
-   `loadFromBag` on topic `gridmap`, file `<mapName>_<sensor_id>.bag` — a **relative** name resolved
-   against the node's CWD, which the product profiles set to the map home (`save()`
-   [`:72-75`](src/heatmap_generator.cpp#L72), `load()`
-   [`:96-99`](src/heatmap_generator.cpp#L96)). A save is **attempted** every **600 s** — that is an
+4. **Persistence to rosbag** — rewritten on task-117, and rewritten again by the save-side fix that
+   lands here (board **task-116**; the save-side commit's subject says `task-118`, which is the epic
+   label `T118` and not a second task). Each
+   earlier version of this row was true of its own tree, and per the rule that a page keeps one
+   version the superseded sentences are deleted here rather than annotated. What ships on this branch:
+   `GridMapRosConverter::saveToBag` / `loadFromBag` on topic `gridmap`, archive
+   `<mapName>_<sensor_id>.bag` — a **relative** name resolved against the node's CWD, which the
+   product profiles set to the map home (`save()`
+   [`:83`](src/heatmap_generator.cpp#L83), `load()`
+   [`:181`](src/heatmap_generator.cpp#L181)). A save is **attempted** every **600 s** — that is an
    attempt cadence, not a write guarantee (`last_save + 600.0` gate
-   [`:201-203`](src/heatmap_generator.cpp#L201); `kZeroSaveTime` [`:70`](src/heatmap_generator.cpp#L70)
+   [`:286-288`](src/heatmap_generator.cpp#L286); `kZeroSaveTime` [`:81`](src/heatmap_generator.cpp#L81)
    makes the first sensor sample after the map arrive save immediately), and a reload happens on each
-   latched `xbot_monitoring/map` arrival ([`:238-239`](src/heatmap_generator.cpp#L238), `load()` called
-   at [`:146`](src/heatmap_generator.cpp#L146)). What those attempts reach the disk with depends on era,
-   and since this branch on boot: the era's rosbag1 `bagmode::Write` **truncated** (the rejected
-   alternative is kept commented at [`:91`](src/heatmap_generator.cpp#L91)), so every 600 s save
-   replaced the archive and each boot reloaded the previous grid — *that* is when "autosaved … survive
-   restarts" was true. Jazzy's rosbag2 **refuses an existing output** and grid_map_ros 2.2.2's
-   `saveToBag` has no overwrite flag, so before task-117 a boot over an existing map home loaded the
-   stale archive, threw `Bag directory already exists` on every save, and froze the archive for the
-   machine's lifetime (`acceptance/T117/raw/12-13`, measured 2026-12-11). This branch's launch tree
-   rotates the stale outputs aside before the node starts — `<mapName>_<sensor>.bag` →
-   `<name>_prev_<UTC>`, kept on disk, never deleted
-   ([`../../open_mower/launch/heatmap_archive.py`](../../open_mower/launch/heatmap_archive.py), wired
-   under the same `OM_HEATMAP_SENSOR_IDS` guard in both hosts). So on this branch the refresh is at
-   **boot granularity**: the boot's **first** save succeeds, the previous boot's archive survives as
-   `_prev_`, and the reload logs `Unable to load heatmap` — restarts survive with a **fresh** grid and
-   the loaded history **restarts**. The second save *inside* a session (600 s later) still refuses, now
-   over the archive that boot itself just wrote (`acceptance/T117/raw/28`): era-faithful **per-save**
-   parity — and cross-boot history — needs a save-side change in this package (write a temporary
-   archive, rename over the fixed name). That change is a **queued follow-up task routed by the lead**
-   (T117 §11), not this branch — when it merges, this row rides its docs commit and will be reworded
-   again there, so do not read this wording as the final shape.
+   latched `xbot_monitoring/map` arrival ([`:323-324`](src/heatmap_generator.cpp#L323), `load()` called
+   at [`:231`](src/heatmap_generator.cpp#L231)).
+
+   **The archive is replaced at every save — that is era parity, measured.** Era rosbag1 opened the
+   fixed name with `bagmode::Write`, which **truncates** (the rejected alternative is kept commented
+   at [`:174`](src/heatmap_generator.cpp#L174); two rosbag1 opens of one name leave **1** message —
+   `acceptance/T118/raw/06-era-rosbag1-write-mode.txt`), while Jazzy's rosbag2 **refuses an existing
+   output** and grid_map_ros 2.2.2 gives no way round it: `saveToBag` takes no storage options and
+   `rosbag2_cpp::Writer::open` is documented "The bagfile must not exist". So before this branch a boot
+   over an existing map home loaded the stale archive, threw `Bag directory already exists` on every
+   save after its first, and froze the archive for the machine's lifetime
+   (`acceptance/T117/raw/12-13`). The era behaviour is restored **around** that call rather than inside
+   it: `save()` writes `<mapName>_<sensor_id>.bag.tmp` in the same directory, moves whatever sits at
+   the fixed name to `<mapName>_<sensor_id>.bag.old`, renames the temp into the fixed name, and deletes
+   `.old` only once that succeeded (`bagName` / `tmpName` / `oldName` and the two `rename`s in `save()`
+   [`:100-159`](src/heatmap_generator.cpp#L100)). One `rename` cannot move a directory onto a
+   **non-empty** directory (measured `error_code 39`, `Directory not empty`), hence the old output goes
+   aside first and is deleted last: every handled failure path leaves an archive at the fixed name that
+   `load()` can read, which the era's truncate-first order did not offer. Measured write size is
+   5,292,032 B per save per sensor (`acceptance/T118/FINDINGS.md` §8).
+
+   **`.bag.tmp` and `.bag.old` are the node's own names.** They are **fixed, not timestamped**, and both
+   are swept at the start of every save, so an interrupted save cannot accumulate litter across a 600 s
+   cadence; they also fall outside the `_<sensor>.bag` shape the launch rotation below matches, and a
+   prune by the `map_om_*.bag` shape does not reach them — which is why the sweep lives here and not in
+   a runbook. The same move repairs the two shapes an upgraded machine carries at the fixed name — the
+   era rosbag1 **single FILE** and a **half-written directory** — so saving recovers from both on its
+   own (`acceptance/T118/harness/save_cycle_probe.cpp` checks 6b/7b; a live upgraded-machine boot at
+   `acceptance/T118/raw/afterA-window.txt`). One cosmetic detail, so an operator does not read it as a
+   leftover: after the swap the directory carries the fixed name while the db3 inside keeps the temp
+   stem — `map_om_height.bag/map_om_height.bag.tmp_0.db3` — and both `ros2 bag info` (`Files:
+   map_om_height.bag.tmp_0.db3  Messages: 1  Topic: gridmap | Count: 1`) and `load()` read it
+   (`Opened database … for READ_ONLY` → `Copying 3 layers`,
+   `acceptance/T118/raw/afterA-window.txt`, `afterB-window.txt`).
+
+   **In-session parity is measured; cross-boot survival is not this tip's behaviour.** The second save
+   *inside* a session (600 s later) now **lands** — `refusals 0` in both boots at the tip against
+   `refusals 2` at base; task-117's row saying it still refuses over the archive the boot itself just
+   wrote (`acceptance/T117/raw/28`) is no longer true. The other half is not: while
+   [`../../open_mower/launch/heatmap_archive.py`](../../open_mower/launch/heatmap_archive.py) is in the
+   tree it renames `<mapName>_<sensor>.bag` → `<name>_prev_<UTC>` (kept on disk, never deleted)
+   **before the node starts**, so it renames the very archive `load()` reads and the loaded history
+   **resets at every boot**: `Unable to load heatmap` ×3, `load-ok 0`, published `count` back to **191**
+   where the same binary **without** the rotation reached **1249** (`acceptance/T118/raw/tip1-window.txt`,
+   `tip2-window.txt`; the 1237 → 1249 continuity pair is the no-rotation leg,
+   `acceptance/T118/raw/afterA-window.txt`, `afterB-window.txt`), at ≈10.2 MB per boot of `_prev_` that
+   nothing prunes. **That rotation is transient — board task-119 removes it**, and the review's §8
+   ruling (R118) endorses the removal precisely because the node now covers every shape the rotation
+   was written for. Until task-119 lands, read the two rows above as the **node's** behaviour and this
+   paragraph as the **tip's**: they are different claims, and neither is the shipped end state.
 5. **Rendering**: `GridMapRosConverter::toPointCloud(map, layers, "elevation", msg)` → latched
    `sensor_msgs/PointCloud2` on `heatmap/<sensor_id>` ([`:153-154`](src/heatmap_generator.cpp#L153),
    [`:216`](src/heatmap_generator.cpp#L216)). Because `elevation` is the height source and is zero for
