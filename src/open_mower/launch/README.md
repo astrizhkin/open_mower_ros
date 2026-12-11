@@ -11,7 +11,21 @@ this repository has already shown that failure mode twice.
 
 The python launch tree lives at **this directory's root**: `launch/*.launch.py`, `launch/include/*.launch.py`,
 `launch/debug/*.launch.py`, plus [`om_env.py`](om_env.py) (it moved up from `launch/` with its tree; the old
-`launch/` directory is gone). FILENAMES did not change — only directories moved — so the start and gate forms
+`launch/` directory is gone), plus [`heatmap_archive.py`](heatmap_archive.py) (task-117 — not a graph: filesystem
+plumbing. **What:** renames every stale `<anything>_<sensor>.bag` — rosbag2 dir, era single-file bag, or
+half-written leftover — for a configured sensor id to `<name>_prev_<UTC>`; nothing is deleted, `map.geojson` /
+`autoload.geojson` / `checkpoint/` never match. **Why Jazzy needs it:** the `heatmap_generator` node writes that
+fixed relative name itself and rosbag2 refuses an existing output (grid_map_ros 2.2.2's `saveToBag` has no
+overwrite flag) — without the rotation the on-disk archive froze for the machine's lifetime; the node's own
+refusal cadence and the era contrast are in the module docstring. **Where:** the launch process CWD — the CWD the
+`Node` inherits, the same resolution rule as the node's own output name — so the module installs with the tree
+(`../CMakeLists.txt` `install(DIRECTORY launch …)` excludes only `tools/` and `*.launch`). **When:** both hosts
+that gate `heatmap_generator` on `OM_HEATMAP_SENSOR_IDS` call `heatmap_archive.rotation_action(...)` immediately
+before the `Node` (`open_mower.launch.py`, `sim_mower_logic.launch.py`) as an `OpaqueFunction`, which runs to
+completion while the description is being visited — it cannot race the writer, and it adds neither a `Node` nor
+an `ExecuteProcess` row, so the pinned expected-node lists do not move. **Granularity, stated not implied:** boot
+only — the in-session save 600 s later still refuses; per-save parity is a queued save-side follow-up in
+`xbot_monitoring`.) FILENAMES did not change — only directories moved — so the start and gate forms
 `ros2 launch open_mower <name>.launch.py` are the same commands as before the move. `include/` and `debug/` keep the
 same shapes the ROS 1 tree had, so a pair's extension-stripped path (`include/_comms`, `debug/slip`) names the same
 file in both trees — the convention `env_parity.py` already used.

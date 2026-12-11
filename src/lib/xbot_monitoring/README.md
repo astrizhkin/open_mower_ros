@@ -164,11 +164,37 @@ build. Here is precisely what `heatmap_generator` uses it for — five responsib
    per cell: `new = (old*count + value)/(count+1)`, then `count++`
    ([`:136-144`](src/heatmap_generator.cpp#L136)). The `elevation` layer mirrors `intensity` **only** for the
    sensor id `om_height` ([`:143`](src/heatmap_generator.cpp#L143)); for every other sensor it stays 0.
-4. **Persistence to rosbag**: `GridMapRosConverter::saveToBag` / `loadFromBag` on topic `gridmap`, file
-   `<mapName>_<sensor_id>.bag` in the node's working directory, autosaved every **600 s**
-   ([`:32`](src/heatmap_generator.cpp#L32), [`:56`](src/heatmap_generator.cpp#L56),
-   [`:156-159`](src/heatmap_generator.cpp#L156)) and reloaded whenever map geometry changes
-   ([`:100-114`](src/heatmap_generator.cpp#L100)). Heatmaps therefore survive restarts.
+4. **Persistence to rosbag** — rewritten on task-117: the old "autosaved every **600 s** … survive
+   restarts" wording is now only half true, and per the rule that a page keeps one version, it is deleted
+   here rather than annotated. What ships on this branch: `GridMapRosConverter::saveToBag` /
+   `loadFromBag` on topic `gridmap`, file `<mapName>_<sensor_id>.bag` — a **relative** name resolved
+   against the node's CWD, which the product profiles set to the map home (`save()`
+   [`:72-75`](src/heatmap_generator.cpp#L72), `load()`
+   [`:96-99`](src/heatmap_generator.cpp#L96)). A save is **attempted** every **600 s** — that is an
+   attempt cadence, not a write guarantee (`last_save + 600.0` gate
+   [`:201-203`](src/heatmap_generator.cpp#L201); `kZeroSaveTime` [`:70`](src/heatmap_generator.cpp#L70)
+   makes the first sensor sample after the map arrive save immediately), and a reload happens on each
+   latched `xbot_monitoring/map` arrival ([`:238-239`](src/heatmap_generator.cpp#L238), `load()` called
+   at [`:146`](src/heatmap_generator.cpp#L146)). What those attempts reach the disk with depends on era,
+   and since this branch on boot: the era's rosbag1 `bagmode::Write` **truncated** (the rejected
+   alternative is kept commented at [`:91`](src/heatmap_generator.cpp#L91)), so every 600 s save
+   replaced the archive and each boot reloaded the previous grid — *that* is when "autosaved … survive
+   restarts" was true. Jazzy's rosbag2 **refuses an existing output** and grid_map_ros 2.2.2's
+   `saveToBag` has no overwrite flag, so before task-117 a boot over an existing map home loaded the
+   stale archive, threw `Bag directory already exists` on every save, and froze the archive for the
+   machine's lifetime (`acceptance/T117/raw/12-13`, measured 2026-12-11). This branch's launch tree
+   rotates the stale outputs aside before the node starts — `<mapName>_<sensor>.bag` →
+   `<name>_prev_<UTC>`, kept on disk, never deleted
+   ([`../../open_mower/launch/heatmap_archive.py`](../../open_mower/launch/heatmap_archive.py), wired
+   under the same `OM_HEATMAP_SENSOR_IDS` guard in both hosts). So on this branch the refresh is at
+   **boot granularity**: the boot's **first** save succeeds, the previous boot's archive survives as
+   `_prev_`, and the reload logs `Unable to load heatmap` — restarts survive with a **fresh** grid and
+   the loaded history **restarts**. The second save *inside* a session (600 s later) still refuses, now
+   over the archive that boot itself just wrote (`acceptance/T117/raw/28`): era-faithful **per-save**
+   parity — and cross-boot history — needs a save-side change in this package (write a temporary
+   archive, rename over the fixed name). That change is a **queued follow-up task routed by the lead**
+   (T117 §11), not this branch — when it merges, this row rides its docs commit and will be reworded
+   again there, so do not read this wording as the final shape.
 5. **Rendering**: `GridMapRosConverter::toPointCloud(map, layers, "elevation", msg)` → latched
    `sensor_msgs/PointCloud2` on `heatmap/<sensor_id>` ([`:153-154`](src/heatmap_generator.cpp#L153),
    [`:216`](src/heatmap_generator.cpp#L216)). Because `elevation` is the height source and is zero for
