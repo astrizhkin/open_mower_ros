@@ -1511,7 +1511,9 @@ int main(int argc, char **argv) {
     // raw/before-* at ros2_dev @ c8af393 — pub=1 on the live names (retained sample 129 poses),
     // pub=0 + sub=1 on the stale ones, and map_overlay ABSENT on the MQTT wire during MOWING.
     // goal_sub below KEEPS the ROS 1 name deliberately: its handler is a warning-only stub in
-    // both eras and nav2's current_goal is a different name — reported drifted, not repaired.
+    // both eras, and the port graph carries no current_goal producer at all (acceptance/T107
+    // before-capture: pub=0 on this name, /controller_server/current_goal answered "Unknown
+    // topic") — reported drifted, not repaired.
     plan1_sub = n->create_subscription<nav_msgs::msg::Path>(
         "DockingFTCPlanner/global_plan", rclcpp::QoS(1).transient_local(), plan_callback);
     plan2_sub = n->create_subscription<nav_msgs::msg::Path>(
