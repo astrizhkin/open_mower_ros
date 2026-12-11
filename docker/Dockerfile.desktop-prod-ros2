@@ -30,11 +30,15 @@
 # same installs, same entrypoint contract: the desktop image then carries the SHIPPING mower install,
 # not a toolchain-only derivation. The default here stays the base today's prod images were built on,
 # so the shipping image is unchanged-class.
-# DO NOT hand-edit the desktop file — regenerate it, then diff:
+# DO NOT hand-edit the desktop file — regenerate it, then byte-compare. The twin is this file with
+# (a) the ARG default below swapped and (b) ONE documented DESKTOP ADDENDUM block appended at the
+# end (base preprobe raw/07: desktop-full carries no PlotJuggler; board rule: "add ONLY plotjuggler
+# via apt layer on top, one line"). Regenerate + enforce:
 #   sed 's|^ARG BASE_IMAGE=.*|ARG BASE_IMAGE=osrf/ros:jazzy-desktop-full|' docker/Dockerfile \
-#     > docker/Dockerfile.desktop-prod-ros2
-#   diff docker/Dockerfile docker/Dockerfile.desktop-prod-ros2   # must print EXACTLY one changed
-#                                                                # line: this ARG's default
+#     > docker/Dockerfile.desktop-prod-ros2        # then append the addendum block (task-109 round)
+#   sed '/^# ---- DESKTOP ADDENDUM/,$d' docker/Dockerfile.desktop-prod-ros2 \
+#     | sed 's|^ARG BASE_IMAGE=.*|ARG BASE_IMAGE=docker.io/ros:jazzy-ros-base|' \
+#     | diff - docker/Dockerfile                   # must be EMPTY: twin = prod + ARG swap + addendum only
 # (A textual include is not available here: DOCKER_BUILDKIT=0 is mandatory on this host, TEAM.md §1.2,
 #  and the legacy builder has no INCLUDE directive — this generated-file + drift-diff pair is the
 #  no-fork pattern that survives that.)
@@ -261,3 +265,18 @@ STOPSIGNAL SIGINT
 # variant still dies naming `mower_comms` (not ported), and the entrypoint sources a
 # devel/setup.bash that colcon never produces - that defect is tracked as its own task.
 CMD ["ros2", "launch", "open_mower", "open_mower.launch.py"]
+# ---- DESKTOP ADDENDUM (task-109) — the ONLY deviation from docker/Dockerfile besides the ARG ----
+# The byte-compare in the BASE_IMAGE block above enforces it: twin = prod + ARG swap + this block.
+# Why exactly one apt line here (board task-109 rev-2: "if absent, add ONLY plotjuggler via apt layer
+# on top, one line, justified"): base preprobe (team/epic/epic-1-ros2/artifacts/task-DESKTOPPROD-*/raw/07)
+# measured osrf/ros:jazzy-desktop-full 0.11.0 shipping rviz2 (1), the rqt family (20 pkgs) and gz —
+# and PlotJuggler ZERO. The REP-2003 desktop metapackage family has never carried PlotJuggler, and the
+# bench's plot tool is PlotJuggler (owner layouts live under striga-container/ros_home/plotjuggler/).
+# Precedent: the noetic-era docker/Dockerfile.omdebug added plotjuggler explicitly over its
+# osrf/ros:noetic-desktop-full base — same shape, translated. ros-jazzy-plotjuggler-ros deliberately
+# NOT added: PlotJuggler 3.x streams standard ROS 2 topics through its own transport, the -ros deb
+# carries legacy helpers the bench seam does not need; if a custom-message gap ever appears, adding
+# it is a decision with measured closure numbers, not a silent default (task-85 rqt-plot precedent).
+RUN apt-get update && apt-get install --no-install-recommends --yes \
+      ros-jazzy-plotjuggler \
+    && rm -rf /var/lib/apt/lists/*

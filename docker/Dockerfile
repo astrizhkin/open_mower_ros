@@ -30,11 +30,15 @@
 # same installs, same entrypoint contract: the desktop image then carries the SHIPPING mower install,
 # not a toolchain-only derivation. The default here stays the base today's prod images were built on,
 # so the shipping image is unchanged-class.
-# DO NOT hand-edit the desktop file — regenerate it, then diff:
+# DO NOT hand-edit the desktop file — regenerate it, then byte-compare. The twin is this file with
+# (a) the ARG default below swapped and (b) ONE documented DESKTOP ADDENDUM block appended at the
+# end (base preprobe raw/07: desktop-full carries no PlotJuggler; board rule: "add ONLY plotjuggler
+# via apt layer on top, one line"). Regenerate + enforce:
 #   sed 's|^ARG BASE_IMAGE=.*|ARG BASE_IMAGE=osrf/ros:jazzy-desktop-full|' docker/Dockerfile \
-#     > docker/Dockerfile.desktop-prod-ros2
-#   diff docker/Dockerfile docker/Dockerfile.desktop-prod-ros2   # must print EXACTLY one changed
-#                                                                # line: this ARG's default
+#     > docker/Dockerfile.desktop-prod-ros2        # then append the addendum block (task-109 round)
+#   sed '/^# ---- DESKTOP ADDENDUM/,$d' docker/Dockerfile.desktop-prod-ros2 \
+#     | sed 's|^ARG BASE_IMAGE=.*|ARG BASE_IMAGE=docker.io/ros:jazzy-ros-base|' \
+#     | diff - docker/Dockerfile                   # must be EMPTY: twin = prod + ARG swap + addendum only
 # (A textual include is not available here: DOCKER_BUILDKIT=0 is mandatory on this host, TEAM.md §1.2,
 #  and the legacy builder has no INCLUDE directive — this generated-file + drift-diff pair is the
 #  no-fork pattern that survives that.)
