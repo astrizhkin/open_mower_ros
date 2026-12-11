@@ -1,0 +1,27 @@
+# Desktop/debug image — NOT shipped, NOT a QA image (QA runs headless from the prod image).
+# Modeled on docker/Dockerfile.omdebug (noetic-era: desktop base + plotjuggler-ros). On Jazzy the
+# equivalent is apt packages over the ros-base family — no desktop metapackage on this line: the
+# GUI stack arrives by apt closure, measured from a refreshed index in the dev-pin family image
+# (simulated install, --no-install-recommends):
+#   ros-jazzy-rviz2 + ros-jazzy-plotjuggler + ros-jazzy-plotjuggler-ros + x11-utils  -> 182 new pkgs
+# The dev pin already carries the runtime mesa/GL stack (mesa-libgallium, libgl1-mesa-dri —
+# llvmpipe included), so this closure adds only the -dev GL variants and Qt5 widgets/svg extras;
+# no mesa/llvmpipe re-install explosion. Evidence: team/epic/epic-1-ros2/artifacts/task-85/raw/.
+# ros-jazzy-rqt-plot is deliberately NOT installed: +78 more packages in its own closure
+# (pyside2/shiboken/llvm18/clang18 family) over an image that already has PlotJuggler — the ROS 1
+# omdebug precedent carried plotjuggler-ros alone.
+# Derivation (brief §0.4 Ⓥ3 ruling): FROM the dev pin passed by build-arg — provenance = pin id +
+# this one layer, recorded in team/epic/epic-1-ros2/artifacts/image-pins.md. Nothing hard-coded:
+# devops passes the PINNED id as DEV_IMAGE_REF at build time (see docker/AGENTS.md for the
+# desktop-vs-headless discipline).
+ARG DEV_IMAGE_REF
+FROM ${DEV_IMAGE_REF}
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install --no-install-recommends --yes \
+      ros-jazzy-plotjuggler ros-jazzy-plotjuggler-ros ros-jazzy-rviz2 \
+      x11-utils \
+    && rm -rf /var/lib/apt/lists/*
+# No ENTRYPOINT override: the base's entrypoint (prod-style sources) is the dev pin's; the desktop
+# image is started for interactive tools, e.g. `bash`, then plotjuggler with the owner's layouts —
+# NOTE: striga-container/ros_home/plotjuggler/*.xml are pre-PlotJuggler-3 layouts; verify/re-save in
+# 3.17 before claiming layout continuity.

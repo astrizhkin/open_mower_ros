@@ -103,6 +103,17 @@ Four rules this page owns:
   stay inside the container. If you add a mount of any owner-owned path, it is `:ro` unless you can
   name the code that writes there, and then the mount needs a comment naming that writer.
 
+## Headless QA vs interactive desktop
+
+- **QA runs headless, from the prod image.** The bench form is
+  `striga-container-ros2/bench/` (compose under the guard): broker + graph + MQTT contract checks. A QA run
+  installs nothing and watches nothing through a GUI; the instrument prints the verdict.
+- **Interactive observation is the desktop image's job** (`docker/Dockerfile.omdebug-ros2`,
+  tag `omar-devopsbuild-omdebug:*`, built by devops under the build lock): PlotJuggler + RViz2 for a human
+  at a display. A desktop image is never the image a gate or an acceptance line runs against.
+- PlotJuggler on Jazzy is apt (`ros-jazzy-plotjuggler`, `ros-jazzy-plotjuggler-ros`) — there is no
+  desktop-full base dependency on this line; do not reach for the ROS 1 omdebug shape.
+
 ## What this page does not cover
 
 - **The branch-verification invocation is not here.** It is one line and it is owned by the repository
