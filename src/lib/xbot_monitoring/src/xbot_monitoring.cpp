@@ -239,13 +239,22 @@ void try_publish_binary(std::string topic, const void *data, size_t size, bool r
 }
 
 void try_publish_all(std::string topic, json& object, bool retain = false) {
-    if(publish_json) {
-        try_publish(topic+"/json", object.dump(), retain);
+    // dump() and to_bson() throw nlohmann::json::exception, which is NOT an mqtt::exception, so the
+    // guards inside try_publish()/try_publish_binary() cannot catch them. An encoding failure would
+    // escape through whichever ROS callback called us, and rclcpp does not catch exceptions out of a
+    // callback: the executor thread dies and the bridge goes silent with no log line (task-12 found
+    // the same class of fault in xbot_positioning). Contain it: drop the sample, say so.
+    try {
+        if(publish_json) {
+            try_publish(topic+"/json", object.dump(), retain);
+        }
+        json data;
+        data["d"] = object;
+        auto bson = json::to_bson(data);
+        try_publish_binary(topic + "/bson", bson.data(), bson.size(), retain);
+    } catch (const json::exception &e) {
+        RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] Error encoding " << topic << " for publish: " << e.what());
     }
-    json data;
-    data["d"] = object;
-    auto bson = json::to_bson(data);
-    try_publish_binary(topic + "/bson", bson.data(), bson.size(), retain);
 }
 
 // ── E3 helpers ──────────────────────────────────────────────────────────────
@@ -474,6 +483,17 @@ class MqttCallback : public mqtt::callback {
         client_->subscribe(this->mqtt_topic_prefix + "command", 0);
         client_->subscribe(this->mqtt_topic_prefix + "action", 0);
         client_->subscribe(this->mqtt_topic_prefix + "actionJson", 0);
+    }
+
+    void connection_lost(const std::string &cause) override {
+        // Observability for the failure mode this node is prone to. Before this line the only MQTT
+        // line the node ever printed was "MQTT Connected", so a stalled or frozen connection left
+        // nothing to grep — task-96's silent death had zero log lines to work from. The client
+        // retries on its own (set_automatic_reconnect(true) at :771; the pinned library's retry
+        // pacing defaults of 1 s -> 60 s were checked against the image), so the presence of this
+        // line says the machinery is alive, and its absence across a stall says it is parked.
+        RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] MQTT connection lost: "
+                              << (cause.empty() ? "no cause reported by the client" : cause));
     }
 
 public:
@@ -795,13 +815,24 @@ void publish_version() {
 }
 
 void publish_sensor_metadata() {
-    std::unique_lock<std::mutex> lk(mqtt_callback_mutex);
-
-    if(found_sensors.empty())
-        return;
+    // Take the mutex only to COPY the sensor set; build and publish WITHOUT holding it.
+    // mqtt_callback_mutex is also taken by MqttCallback::connected() (:469 -> here), which runs on a
+    // Paho callback thread, and this function ends in client_->publish() — so the old shape held an
+    // application lock INSIDE the Paho client. That is the one edge in this node where the two
+    // worlds' locks can nest, and a cycle through it parks both an rclcpp executor thread and
+    // Paho's receive loop (which is the thread that would have noticed the lost connection).
+    // Copy-then-publish keeps the published set internally consistent, which the old shared-iteration
+    // shape did not guarantee anyway.
+    std::map<std::string, xbot_msgs::msg::SensorInfo> sensors;
+    {
+        std::lock_guard<std::mutex> lk(mqtt_callback_mutex);
+        if (found_sensors.empty())
+            return;
+        sensors = found_sensors;
+    }
 
     json sensor_info;
-    for (const auto &kv: found_sensors) {
+    for (const auto &kv: sensors) {
         json info;
         info["sensor_id"] = kv.second.sensor_id;
         info["sensor_name"] = kv.second.sensor_name;
