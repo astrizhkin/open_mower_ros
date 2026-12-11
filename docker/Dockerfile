@@ -17,8 +17,37 @@
 #
 # BUILD (this host requires the legacy builder):
 #   DOCKER_BUILDKIT=0 docker build --platform linux/arm64 -f docker/Dockerfile -t striga-om:jazzy .
+# DESKTOP VARIANT (task-109, team bench/interactive use — discipline in docker/AGENTS.md §Headless QA):
+#   the SAME recipe through docker/Dockerfile.desktop-prod-ros2 (this file with one line changed, see
+#   the BASE_IMAGE block below):  -f docker/Dockerfile.desktop-prod-ros2 --platform linux/amd64
 
-FROM docker.io/ros:jazzy-ros-base AS base
+# ---- BASE IMAGE PARAMETER (task-109, owner order 2026-12-11) ----
+# Owner order: "we need this image to be build from osrf/ros:jazzy-desktop-full". That re-founds the
+# omdebug desktop family ON THIS RECIPE: the era file docker/Dockerfile.omdebug built from
+# osrf/ros:noetic-desktop-full with the same stage structure (desktop base, fetch/slic3r/dependencies/
+# assemble, plotjuggler-ros added on top), and Dockerfile.desktop-prod-ros2 is the Jazzy translation —
+# this exact file with ONLY the ARG default below set to osrf/ros:jazzy-desktop-full. Same stages,
+# same installs, same entrypoint contract: the desktop image then carries the SHIPPING mower install,
+# not a toolchain-only derivation. The default here stays the base today's prod images were built on,
+# so the shipping image is unchanged-class.
+# DO NOT hand-edit the desktop file — regenerate it, then byte-compare. The twin is this file with
+# (a) the ARG default below swapped and (b) ONE documented DESKTOP ADDENDUM block appended at the
+# end (base preprobe raw/07: desktop-full carries no PlotJuggler; board rule: "add ONLY plotjuggler
+# via apt layer on top, one line"). Regenerate + enforce:
+#   sed 's|^ARG BASE_IMAGE=.*|ARG BASE_IMAGE=osrf/ros:jazzy-desktop-full|' docker/Dockerfile \
+#     > docker/Dockerfile.desktop-prod-ros2        # then append the addendum block (task-109 round)
+#   sed '/^# ---- DESKTOP ADDENDUM/,$d' docker/Dockerfile.desktop-prod-ros2 \
+#     | sed 's|^ARG BASE_IMAGE=.*|ARG BASE_IMAGE=docker.io/ros:jazzy-ros-base|' \
+#     | diff - docker/Dockerfile                   # must be EMPTY: twin = prod + ARG swap + addendum only
+# (A textual include is not available here: DOCKER_BUILDKIT=0 is mandatory on this host, TEAM.md §1.2,
+#  and the legacy builder has no INCLUDE directive — this generated-file + drift-diff pair is the
+#  no-fork pattern that survives that.)
+# Cost, named honestly: the FROM string of the prod recipe changes text (it becomes ${BASE_IMAGE}),
+# so the next prod round misses the layer cache from the base stage ONCE; the recipe blob recorded in
+# team/epic/epic-1-ros2/artifacts/image-pins.md (b24f25bd…) moves with this edit and is re-recorded
+# there by the task-109 round.
+ARG BASE_IMAGE=docker.io/ros:jazzy-ros-base
+FROM ${BASE_IMAGE} AS base
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install --yes \
@@ -112,6 +141,12 @@ WORKDIR /opt/slic3r_workspace
 # An empty list is not an error to apt-get - `apt-get install --yes` with no arguments prints its
 # summary and exits 0 - so emptiness is checked here rather than inherited as a silent no-op that
 # surfaces two steps later as a compiler error.
+# Emptiness has TWO shapes and the guard names them apart (task-109, first contact during the
+# BASE_IMAGE=desktop-full build): on the ros-base class an empty list meant UNSEEN (the only shape
+# then) and stayed FATAL; a desktop-class base may PRE-INSTALL the wrapper's libboost-*-dev, so
+# simulate has no name to print and the empty list is the SATISFIED shape. The guard distinguishes
+# them by the installed fact itself (dpkg), not by the base's name - an UNSEEN shape fails on
+# either class, a SATISFIED shape proceeds with a printed note.
 # The layer's own apt closure, from the wrapper's manifest. Same rule as the main build's step below:
 # a key rosdep cannot resolve is fatal here rather than skipped by `-r` and discovered later as a
 # missing header.
@@ -120,7 +155,7 @@ RUN rosdep install --from-paths src/lib/slic3r_wrapper --ignore-src --rosdistro 
     if [ -n "$layer_unresolved" ]; then echo "FATAL: rosdep cannot resolve a key the slic3r layer declares:" ; echo "$layer_unresolved" | sed 's/^/   /' ; echo "It would be silently absent and the layer would stop later at a find_package() that reads like a compiler bug. Name the rosdep key in the manifest (rosdep db | grep -i <name> finds it)." ; exit 1 ; fi ; \
     apt_install_list=$(sed --expression '1d' /rosdep-layer.txt | sort | tr -d '\n' | sed --expression 's/  apt-get install//g') && \
     echo "apt list: [$apt_install_list]" && \
-    if [ -z "$apt_install_list" ]; then echo "FATAL: rosdep resolved no system dependencies for the slic3r layer. The wrapper declares libboost-*-dev, so an empty list means the wrapper was not seen."; exit 1; fi && \
+    if [ -z "$apt_install_list" ]; then if dpkg-query -W -f='${Package}\n' 2>/dev/null | grep -qE '^libboost[a-z0-9.+-]*-dev$'; then echo "NOTE: SATISFIED shape of the empty list - the wrapper's libboost-*-dev is already installed in this base, so simulate named nothing to install (see the comment above; desktop-class base, task-109)."; else echo "FATAL: rosdep resolved no system dependencies for the slic3r layer AND no libboost-*-dev is installed. The wrapper declares libboost-*-dev, so an empty list with the deps absent means the wrapper was not seen."; exit 1; fi; fi && \
     apt-get update && apt-get install --no-install-recommends --yes $apt_install_list && \
     rm -rf /var/lib/apt/lists/*
 

@@ -108,11 +108,29 @@ Four rules this page owns:
 - **QA runs headless, from the prod image.** The bench form is
   `striga-container-ros2/bench/` (compose under the guard): broker + graph + MQTT contract checks. A QA run
   installs nothing and watches nothing through a GUI; the instrument prints the verdict.
-- **Interactive observation is the desktop image's job** (`docker/Dockerfile.omdebug-ros2`,
-  tag `omar-devopsbuild-omdebug:*`, built by devops under the build lock): PlotJuggler + RViz2 for a human
-  at a display. A desktop image is never the image a gate or an acceptance line runs against.
-- PlotJuggler on Jazzy is apt (`ros-jazzy-plotjuggler`, `ros-jazzy-plotjuggler-ros`) — there is no
-  desktop-full base dependency on this line; do not reach for the ROS 1 omdebug shape.
+- **Interactive observation is the desktop image's job** (`docker/Dockerfile.desktop-prod-ros2`,
+  tag `omar-devopsbuild-omdebug:*`, built by devops under the build lock): the PROD recipe with its
+  `BASE_IMAGE` set to `osrf/ros:jazzy-desktop-full` plus one PlotJuggler apt layer (the desktop
+  metapackage carries none — measured preprobe). It runs the identical build stages and keeps the
+  prod entrypoint/env contract, and it is what the bench pins. A desktop image is never the image
+  a gate or an acceptance line runs against.
+- **Owner override on record** (board task-109, 2026-12-11): an earlier ruling on this page said no
+  desktop-full base dependency on this line. The owner overrode it — "we need this image to be build
+  from osrf/ros:jazzy-desktop-full" — and that ruling stands. Measured size facts: the base is
+  4.59 GB (`osrf/ros:jazzy-desktop-full` 0.11.0) vs the prod base 888 MB; the built image is
+  **6.4 GB vs the prod pin 4.18 GB (+2.2 GB docker-reported)**, because the fatter base pre-ships most
+  build deps and the workspace layer shrinks accordingly. Lineage: the ROS 1-era
+  `docker/Dockerfile.omdebug` had `osrf/ros:noetic-desktop-full` as its base — this is that shape
+  translated to Jazzy, per the owner order.
+- The thin variant `docker/Dockerfile.omdebug-ros2` (FROM the dev pin + apt GUI closure, image
+  `de3c3119…` 2.93 GB docker-reported) is a **toolchain-family** member — dev pin, not the shipping
+  install — superseded for bench use by the desktop-prod image under the same owner order.
+- PlotJuggler on Jazzy is apt `ros-jazzy-plotjuggler` (the desktop-prod addendum layer;
+  `ros-jazzy-plotjuggler-ros` stays out — native ROS 2 transport in P3 3.x, rationale in the recipe
+  comment).
+- Proposal (flag-not-fix): add `docker/Dockerfile.desktop-prod-ros2` to `DEFAULT_RECIPES` in
+  `tools/recipe_source_delete_check.py` so runner step 7 covers it automatically; until then run it
+  with an explicit `--dockerfile` (task-109 round form).
 
 ## What this page does not cover
 
