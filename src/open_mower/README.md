@@ -186,7 +186,7 @@ This table is the **summary for the product graph only**. The include-by-include
 | `OM_MQTT_ENABLE` | `False` | `launch/open_mower.launch:92` | MQTT off means no remote, no app |
 | `OM_MQTT_HOSTNAME` / `_PORT` / `_USER` / `_PASSWORD` / `_TOPIC_PREFIX` | `''` | `launch/open_mower.launch:93-97` | broker address and topic prefix |
 | `OM_MQTT_PUBLISH_JSON` | `False` | `launch/open_mower.launch:101` | also publishes `<topic>/json` beside the BSON product — test/observability only, never a contract; see `MQTT.md` rule 1 |
-| `OM_HEATMAP_SENSOR_IDS` | `UNSET` | `launch/open_mower.launch:106` | `heatmap_generator` starts only when set |
+| `OM_HEATMAP_SENSOR_IDS` | `UNSET` | `launch/open_mower.launch:106` | `heatmap_generator` starts only when set; since task-117 the **same guard** also runs the heatmap-archive rotation immediately before that node — `heatmap_archive.rotation_action` in `open_mower.launch.py` and `sim_mower_logic.launch.py` renames stale `<mapName>_<sensor>.bag` outputs to `<name>_prev_<UTC>` (kept, not deleted; Jazzy rosbag2 refuses an existing output) — see `launch/README.md` and `launch/heatmap_archive.py` |
 | `OM_AUTOMATIC_MODE` | `0` | `launch/open_mower.launch:29` | `mower_logic` automatic mode |
 
 `OM_MQTT_PUBLISH_JSON` is the exception that proves the `$(env X)` rule above: it is `False` by default and
