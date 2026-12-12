@@ -30,7 +30,6 @@ _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 del _os, _sys
 import om_env
-import heatmap_archive
 from om_env import LAUNCH_DIR, PARAMS_DIR
 
 
@@ -253,13 +252,6 @@ def generate_launch_description():
     ))
 
     if om_env.defaulted("OM_HEATMAP_SENSOR_IDS", "UNSET") != "UNSET":
-        # The node records the heatmaps itself, to a fixed name relative to this process's CWD
-        # (`saveToBag(mapName + "_" + sensor_id + ".bag")`, xbot_monitoring
-        # src/heatmap_generator.cpp:72-84), and Jazzy's rosbag2 refuses an output that already
-        # exists — so a boot over an existing ros_home loaded the old archive and could never
-        # replace it. Rotate the previous boot's outputs aside first; `heatmap_archive.py` carries
-        # the era citation and what this does and does not preserve.
-        ld.add_action(heatmap_archive.rotation_action(om_env.optional("OM_HEATMAP_SENSOR_IDS")))
         ld.add_action(Node(
             package="xbot_monitoring", executable="heatmap_generator",
             name="heatmap_generator", output="screen", respawn=True, respawn_delay=10.0,

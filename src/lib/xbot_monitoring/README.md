@@ -200,33 +200,36 @@ build. Here is precisely what `heatmap_generator` uses it for — five responsib
 
    **`.bag.tmp` and `.bag.old` are the node's own names.** They are **fixed, not timestamped**, and both
    are swept at the start of every save, so an interrupted save cannot accumulate litter across a 600 s
-   cadence; they also fall outside the `_<sensor>.bag` shape the launch rotation below matches, and a
+   cadence; they also fell outside the `_<sensor>.bag` shape task-117's launch rotation matched — that
+   module is deleted by board **task-119**, so nothing in the launch tree touches these names — and a
    prune by the `map_om_*.bag` shape does not reach them — which is why the sweep lives here and not in
    a runbook. The same move repairs the two shapes an upgraded machine carries at the fixed name — the
    era rosbag1 **single FILE** and a **half-written directory** — so saving recovers from both on its
-   own (`acceptance/T118/harness/save_cycle_probe.cpp` checks 6b/7b; a live upgraded-machine boot at
-   `acceptance/T118/raw/afterA-window.txt`). One cosmetic detail, so an operator does not read it as a
-   leftover: after the swap the directory carries the fixed name while the db3 inside keeps the temp
+   own: at library level (`acceptance/T118/harness/save_cycle_probe.cpp` checks 6b/7b), at **product** level
+   on boots whose map home was seeded with each shape (`acceptance/T119/raw/eraA-window.txt` with
+   `eraB-window.txt` for a real era rosbag1 FILE, `dirA-window.txt` with `dirB-window.txt` for a half-written
+   directory), and on a live upgraded-machine archive (`acceptance/T118/raw/afterA-window.txt`). One
+   cosmetic detail, so an operator does not read it as a leftover: after the swap the directory carries the fixed name while the db3 inside keeps the temp
    stem — `map_om_height.bag/map_om_height.bag.tmp_0.db3` — and both `ros2 bag info` (`Files:
    map_om_height.bag.tmp_0.db3  Messages: 1  Topic: gridmap | Count: 1`) and `load()` read it
    (`Opened database … for READ_ONLY` → `Copying 3 layers`,
    `acceptance/T118/raw/afterA-window.txt`, `afterB-window.txt`).
 
-   **In-session parity is measured; cross-boot survival is not this tip's behaviour.** The second save
-   *inside* a session (600 s later) now **lands** — `refusals 0` in both boots at the tip against
-   `refusals 2` at base; task-117's row saying it still refuses over the archive the boot itself just
-   wrote (`acceptance/T117/raw/28`) is no longer true. The other half is not: while
-   [`../../open_mower/launch/heatmap_archive.py`](../../open_mower/launch/heatmap_archive.py) is in the
-   tree it renames `<mapName>_<sensor>.bag` → `<name>_prev_<UTC>` (kept on disk, never deleted)
-   **before the node starts**, so it renames the very archive `load()` reads and the loaded history
-   **resets at every boot**: `Unable to load heatmap` ×3, `load-ok 0`, published `count` back to **191**
-   where the same binary **without** the rotation reached **1249** (`acceptance/T118/raw/tip1-window.txt`,
-   `tip2-window.txt`; the 1237 → 1249 continuity pair is the no-rotation leg,
-   `acceptance/T118/raw/afterA-window.txt`, `afterB-window.txt`), at ≈10.2 MB per boot of `_prev_` that
-   nothing prunes. **That rotation is transient — board task-119 removes it**, and the review's §8
-   ruling (R118) endorses the removal precisely because the node now covers every shape the rotation
-   was written for. Until task-119 lands, read the two rows above as the **node's** behaviour and this
-   paragraph as the **tip's**: they are different claims, and neither is the shipped end state.
+   **In-session parity and cross-boot survival are both measured here.** The second save *inside* a session
+   (600 s later) **lands** — `refusals 0` in both boots at the tip against `refusals 2` at base; task-117's row
+   saying it still refuses over the archive the boot itself just wrote (`acceptance/T117/raw/28`) is no longer
+   true. The other half is true now too, and it was not: task-117's launch rotation renamed
+   `<mapName>_<sensor>.bag` → `<name>_prev_<UTC>` (kept on disk, never deleted) **before this node started**, so
+   it renamed the very archive `load()` reads and the loaded history **reset at every boot** — `Unable to load
+   heatmap` ×3, `load-ok 0`, published `count` back to **191** where the same binary without the rotation reached
+   **1249**, at ≈10.2 MB per boot of `_prev_` that nothing pruned (`acceptance/T118/raw/tip1-window.txt`,
+   `tip2-window.txt`). Board **task-119 deleted that rotation**, which leaves this node as the only thing in the
+   product that touches the fixed name, and that removal is where the two shapes above stopped being a library
+   result: a boot over a map home seeded with a real era rosbag1 single FILE, and one seeded with a half-written
+   directory, each saved with the seed moved to `.bag.old` and deleted and no `.bag.tmp`/`.bag.old` left behind,
+   and the boot after it read that archive back — `Copying 3 layers`, and the sampled cell count
+   **continuing** from the archive the previous boot wrote rather than restarting
+   (`acceptance/T119/raw/eraA-window.txt`, `eraB-window.txt`, `dirA-window.txt`, `dirB-window.txt`).
 5. **Rendering**: `GridMapRosConverter::toPointCloud(map, layers, "elevation", msg)` → latched
    `sensor_msgs/PointCloud2` on `heatmap/<sensor_id>` ([`:153-154`](src/heatmap_generator.cpp#L153),
    [`:216`](src/heatmap_generator.cpp#L216)). Because `elevation` is the height source and is zero for
