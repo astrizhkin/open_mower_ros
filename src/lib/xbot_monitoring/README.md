@@ -198,17 +198,30 @@ build. Here is precisely what `heatmap_generator` uses it for — five responsib
    `load()` can read, which the era's truncate-first order did not offer. Measured write size is
    5,292,032 B per save per sensor (`acceptance/T118/FINDINGS.md` §8).
 
-   **`.bag.tmp` and `.bag.old` are the node's own names.** They are **fixed, not timestamped**, and both
-   are swept at the start of every save, so an interrupted save cannot accumulate litter across a 600 s
-   cadence; they also fell outside the `_<sensor>.bag` shape task-117's launch rotation matched — that
-   module is deleted by board **task-119**, so nothing in the launch tree touches these names — and a
+   **`.bag.tmp` and `.bag.old` are the node's own names.** They are **fixed, not timestamped**, and
+   both are dealt with at the start of every save, so an interrupted save cannot accumulate litter
+   across a 600 s cadence — but **dealt with** is not the same as **swept**: the temp is swept; a
+   `.bag.old` whose fixed name is also present is the superseded copy and is swept; and a **lone**
+   `.old` — the shape a kill between the two `rename`s leaves, fixed name empty and a complete
+   archive at `.old` — is renamed **back to the fixed name** before anything is deleted (board
+   **task-120**; before it that sweep destroyed the last archive — the case R118 finding 2 named,
+   boot proof `acceptance/T120/raw/oldB-window.txt`: `Restoring heatmap archive …` printed, the
+   sweep line never — and the next boot reads the archive back, `oldC-window.txt`). They also fell
+   outside the `_<sensor>.bag` shape task-117's launch rotation matched — that module is deleted by
+   board **task-119**, so nothing in the launch tree touches these names — and a
    prune by the `map_om_*.bag` shape does not reach them — which is why the sweep lives here and not in
    a runbook. The same move repairs the two shapes an upgraded machine carries at the fixed name — the
    era rosbag1 **single FILE** and a **half-written directory** — so saving recovers from both on its
    own: at library level (`acceptance/T118/harness/save_cycle_probe.cpp` checks 6b/7b), at **product** level
    on boots whose map home was seeded with each shape (`acceptance/T119/raw/eraA-window.txt` with
    `eraB-window.txt` for a real era rosbag1 FILE, `dirA-window.txt` with `dirB-window.txt` for a half-written
-   directory), and on a live upgraded-machine archive (`acceptance/T118/raw/afterA-window.txt`). One
+   directory), and on a live upgraded-machine archive (`acceptance/T118/raw/afterA-window.txt`). Both
+   repairs now **name themselves** in the log: the era FILE by the `Replacing non-directory heatmap
+   archive …` WARN, and the half-written directory by the symmetric `Replacing heatmap archive directory
+   … without rosbag2 metadata …` WARN that board **task-120** added — until it, the directory repair
+   passed in silence (`acceptance/R119/REVIEW.md` finding 2). The line prints exactly once on a boot
+   seeded with a real half-dir (`acceptance/T120/raw/dirA-window.txt`) and never for a complete archive
+   (`acceptance/T120/raw/dirB-window.txt`, which also reads the repaired archive back: `Copying 3 layers`). One
    cosmetic detail, so an operator does not read it as a leftover: after the swap the directory carries the fixed name while the db3 inside keeps the temp
    stem — `map_om_height.bag/map_om_height.bag.tmp_0.db3` — and both `ros2 bag info` (`Files:
    map_om_height.bag.tmp_0.db3  Messages: 1  Topic: gridmap | Count: 1`) and `load()` read it

@@ -10,15 +10,16 @@ produces the workspace overlay by [../../../AGENTS.md](../../../AGENTS.md).
 
 ## Which environment a ROS 2 run reads — and which one this branch refuses
 
-Two files sit side by side outside this repository, and this branch can read only one of them. **Three
-nouns, three different things, and this page never swaps them: "the owner's file" is
-`striga-container/striga.env`; "the corrected copy" is `striga-container/striga-ros2.env`; "the deployed
-machine" is the mower in the field — not either file.**
+Two files sit outside this repository, in the two sibling owner directories, and this branch can
+read only one of them. **Three nouns, three different things, and this page never swaps them: "the
+owner's file" is `striga-container/striga.env`; "the corrected copy" is
+`striga-container-ros2/striga-ros2.env`; "the deployed machine" is the mower in the field — not
+either file.**
 
 | file | the page calls it | what it is | what a ROS 2 run on this branch does with it |
 |---|---|---|---|
 | `striga-container/striga.env` | **the owner's file** | what the deployed machine loads, and the record of what the values **are** | refuses it, by name, before any process starts |
-| `striga-container/striga-ros2.env` | **the corrected copy** | a **derived** copy of the owner's file: every value unchanged, three *spellings* fixed | the file every ROS 2 command on this page names |
+| `striga-container-ros2/striga-ros2.env` | **the corrected copy** | a **derived** copy of the owner's file: every value unchanged, three *spellings* fixed | the file every ROS 2 command on this page names |
 
 The copy changes spelling, not values: an inline comment is moved onto its own line, so
 `OM_BATTERY_EMPTY_VOLTAGE=40 #2.5*16` arrives as `40` with `#2.5*16` kept as a comment line above it
@@ -29,7 +30,7 @@ edited**, so they are not versioned here — check the copy exists before a run:
 ```bash
 # host shell; $WS is the docker-daemon view of the workspace (TEAM.md §1.1)
 export WS=/home/andy/Projects/dsh/dsh-workspace/striga
-test -f "$WS/striga-container/striga-ros2.env" && echo corrected-env-present
+test -f "$WS/striga-container-ros2/striga-ros2.env" && echo corrected-env-present
 # exit 0 and one line. A missing copy is a precondition failure, not a tree defect: stop and say so.
 ```
 
@@ -101,7 +102,7 @@ this repository is a known twice-seen failure mode.
 # pinned dev image, passed as an argument — never hard-coded into the command.
 export WS=/home/andy/Projects/dsh/dsh-workspace/striga
 docker run --rm --platform linux/amd64 \
-    --env-file "$WS/striga-container/striga-ros2.env" \
+    --env-file "$WS/striga-container-ros2/striga-ros2.env" \
     -e OM_BODY=STRIGA -e OM_GAMEPAD=xbox_bt \
     -e OM_HW_SIMULATION=True -e OM_ENABLE_RECORDING=False \
     -e ROS_DOMAIN_ID=45 -e PARAMS_PATH=/data/mower_params \

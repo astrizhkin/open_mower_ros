@@ -103,14 +103,31 @@ bool save(const std::string &mapName, const std::string &sensor_id, grid_map::Gr
     std::error_code ec;
     // The temp and superseded names are FIXED rather than timestamped, so an interrupted save (a
     // container removed mid-write, a kill during the move) cannot pile up litter across a 600 s
-    // cadence: whatever sits there now is loadable by nothing and is swept before writing. Both
-    // names also fall outside the `map_om_*.bag` shape an operator prunes by (xbot_monitoring
-    // README, ros_home row), which is exactly why the sweep belongs here and not in a runbook.
+    // cadence. They are not both worthless, though: the temp is loadable by nothing and is swept,
+    // but during the span between the two swaps further down — microseconds wide, bounded by two
+    // rename syscalls — the fixed name is empty and the superseded name holds a COMPLETE archive,
+    // so a kill in that window leaves the last good archive at .old. A lone .old is therefore
+    // restored before it is swept; only a superseded one (fixed name present too) is swept. With
+    // handled failures the fixed name is never empty, which is what the failure paths below keep
+    // true; the restore is what makes the same claim survive a crash in that span. Both names also
+    // fall outside the `map_om_*.bag` shape an operator prunes by (xbot_monitoring README,
+    // ros_home row), which is exactly why the sweep belongs here and not in a runbook.
     if (std::filesystem::exists(tmpName, ec)) {
         RCLCPP_WARN_STREAM(n->get_logger(), "[heatmap_generator] Removing leftover temporary heatmap archive "<<tmpName);
         std::filesystem::remove_all(tmpName, ec);
         if (ec) {
             RCLCPP_ERROR_STREAM(n->get_logger(), "[heatmap_generator] Grid heatmap save error, cannot remove "<<tmpName<<": "<<ec.message());
+            return false;
+        }
+    }
+    if (std::filesystem::exists(oldName, ec) && !std::filesystem::exists(bagName, ec)) {
+        // The crash shape named above: nothing at the fixed name and a complete archive at .old.
+        // Put it back where load() reads it before sweeping, so this file's self-repair covers its
+        // own leftovers, not only the two upgraded-machine shapes handled below.
+        RCLCPP_WARN_STREAM(n->get_logger(), "[heatmap_generator] Restoring heatmap archive "<<oldName<<" to "<<bagName<<" — a previous save was interrupted between the swaps");
+        std::filesystem::rename(oldName, bagName, ec);
+        if (ec) {
+            RCLCPP_ERROR_STREAM(n->get_logger(), "[heatmap_generator] Grid heatmap save error, cannot restore "<<oldName<<" to "<<bagName<<": "<<ec.message());
             return false;
         }
     }
@@ -139,6 +156,12 @@ bool save(const std::string &mapName, const std::string &sensor_id, grid_map::Gr
         if (std::filesystem::exists(bagName, ec)) {
             if (!std::filesystem::is_directory(bagName, ec)) {
                 RCLCPP_WARN_STREAM(n->get_logger(), "[heatmap_generator] Replacing non-directory heatmap archive "<<bagName<<" (rosbag1-era single-file shape; not readable by rosbag2)");
+            } else if (!std::filesystem::exists(bagName + "/metadata.yaml", ec)) {
+                // A complete rosbag2 directory always carries metadata.yaml (the writer puts it in
+                // last), so this names the half-written shape only — a normal replacement stays
+                // silent. The load() side already refused it ("disk I/O error"); without this line
+                // the repair itself passed without a word.
+                RCLCPP_WARN_STREAM(n->get_logger(), "[heatmap_generator] Replacing heatmap archive directory "<<bagName<<" without rosbag2 metadata (half-written shape; not readable by rosbag2)");
             }
             std::filesystem::rename(bagName, oldName, ec);
             if (ec) {
