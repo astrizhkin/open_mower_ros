@@ -1,0 +1,20 @@
+# SIM-ONLY parameter source — board task-125, owner sign-off 2026-12-12.
+#   Appended to controller_server's parameter sources by launch/include/_move_base.launch.py
+#   ONLY on the OM_HW_SIMULATION shape, AFTER the other files, so it wins for the one name it
+#   names (precedence MEASURED on a live boot, not trusted from docs: `ros2 param get
+#   /controller_server FTCPlanner.kp_lat` reads 1.0; on the hardware shape this file is never
+#   referenced at all and the robot value in mower_ftc_local_planner.yaml stands at 4.0).
+#   Why 1.0: the T124 measured sweeps (acceptance/T124/FINDINGS.md §3a/§6): kp_lat 4.0 → 7.5
+#   crash cycles/76 s on the reproduced owner-bench flow, lat max 0.917 m, clamp 13%; kp_lat
+#   1.0 → 0 crash cycles in 3/3 boots, lat max 0.163 m, clamp 0%. The owner ratified the 1 Hz
+#   lateral limit cycle as the bug and signed off 1.0 for SIMULATION ONLY — "the real robot
+#   kp_lat = 4 is a current value". DockingFTCPlanner is never second-sourced: its separately
+#   tuned 6.15 (params/docking_ftc_local_planner.yaml) re-read 6.15 under every boot measured
+#   for this change (acceptance/T126).
+#   Mechanism note: the source deliberately rides as a FILE, not as a launch-side dict — dict
+#   parameter sources never reached the plugin's declared parameter in any form or position
+#   tested live (flat/nested/node-scoped, leading/trailing; the live value stayed 4.0 while
+#   argv proved the source was passed). This file form is what the live boot proved to work.
+controller_server:
+  ros__parameters:
+    FTCPlanner.kp_lat: 1.0

@@ -118,16 +118,20 @@ def generate_launch_description():
     #   GUARD: `om_env.flag("OM_HW_SIMULATION")` — the same spelling open_mower.launch.py uses for
     #     the sim/hardware include pair (om_env's guard idiom: truthy() over the deployment string,
     #     default False, so an unset name is the hardware form and changes nothing here).
-    #   MERGE ORDER: the list position after the yaml sources is not taken on trust — nav2/rclcpp
-    #     parameter-source precedence was MEASURED on a live boot: the ACTIVE controller_server's
-    #     param dump reads FTCPlanner.kp_lat 1.0 on the sim shape and 4.0 with the env unset
-    #     (acceptance/T126/FINDINGS.md, gate 2).
-    ftc_sim_params = {}
+    #   MERGE ORDER, MEASURED (nav2/rclcpp semantics NOT taken on trust; acceptance/T126 raw/4x-*):
+    #     an appended params-FILE source wins — `ros2 param get /controller_server
+    #     FTCPlanner.kp_lat` read 1.0 with this block live, and 4.0 with the flag off — while a
+    #     launch-side DICT source was ignored for the plugin's declared parameter in every form
+    #     and position tried live (flat, nested, node-scoped; leading AND trailing; the node's
+    #     argv proved the dict's temp params-file was passed at the expected slot). Hence the
+    #     source is a file: params/ftc_kp_lat_sim.yaml.
+    ftc_sim_params = []
     if om_env.flag("OM_HW_SIMULATION"):
-        ftc_sim_params = {"FTCPlanner.kp_lat": 1.0}
-        sys.stderr.write("[open_mower launch] OM_HW_SIMULATION: second param source sets "
-                         "FTCPlanner.kp_lat=1.0 (mowing instance only; T124 sweep, owner ruling "
-                         "2026-12-12; hardware keeps yaml 4.0, DockingFTCPlanner untouched)\n")
+        ftc_sim_params = _params("ftc_kp_lat_sim.yaml")
+        sys.stderr.write("[open_mower launch] OM_HW_SIMULATION: appended param source "
+                         "ftc_kp_lat_sim.yaml sets FTCPlanner.kp_lat=1.0 (mowing instance only; "
+                         "T124 sweep, owner ruling 2026-12-12; hardware keeps yaml 4.0, "
+                         "DockingFTCPlanner untouched)\n")
 
     # nav2's controller host. Two remaps, both deliberate:
     #   cmd_vel → /nav_vel — the product's, carried from _move_base.launch:13 because
@@ -143,7 +147,7 @@ def generate_launch_description():
         remappings=[("cmd_vel", "/nav_vel"), ("follow_path", "/follow_path")],
         parameters=[sim_time] + _params("nav2_controller_server.yaml", "nav2_local_costmap.yaml",
                               "mower_ftc_local_planner.yaml", "docking_ftc_local_planner.yaml")
-                              + [ftc_sim_params],
+                              + ftc_sim_params,
     )
     ld.add_action(controller_server)
 
