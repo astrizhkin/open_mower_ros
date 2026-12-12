@@ -36,9 +36,14 @@ open_mower.launch
 └─ _teleop.launch          :15   if OM_TELEOP_ENABLED (default True)      ← the switch added by T1.0
 ```
 
-Declared inline in the same file: `map_service` `:18`, `mower_logic` `:28`, `slic3r_coverage_planner`
-`:83`, `twist_mux` `:85`, `xbot_monitoring` `:91`, `heatmap_generator` `:102` (only when
-`OM_HEATMAP_SENSOR_IDS` is set), `xbot_remote` `:106`, `monitoring` `:110`.
+Declared inline in the same file. These are the era file's line numbers **as it stood on epic-0's
+T1.0 branch**: `git show d263f89:src/open_mower/launch/open_mower.launch` — that commit is an
+ancestor of this tip, and the XML itself is gone from this tree. The same nodes sit at other lines
+on other era refs (`heatmap_generator`/`xbot_remote` at `:97`/`:101` on `HW_0.1.X` and
+`HW_0.1.X_FLAT`, at `:106`/`:110` on the later `HW_0.1.X_ROS2` tip): a bare era number is only a
+fact next to its ref. With the ref named: `map_service` `:18`, `mower_logic` `:28`,
+`slic3r_coverage_planner` `:83`, `twist_mux` `:85`, `xbot_monitoring` `:91`, `heatmap_generator`
+`:102` (only when `OM_HEATMAP_SENSOR_IDS` is set), `xbot_remote` `:106`, `monitoring` `:110`.
 
 ## The two switches that change what starts
 
@@ -80,7 +85,9 @@ The switch is **opt-out**: unset or `True` keeps the robot exactly as it was; a 
   files, remaps and namespaces. The `<group>` wrapper adds no namespace. **The default is provably
   unchanged.**
 - **Absolute counts are only facts next to their env.** The recorder (`OM_ENABLE_RECORDING`,
-  `_record.launch:13`), `heatmap_generator` (`OM_HEATMAP_SENSOR_IDS`, `launch/open_mower.launch:106`)
+  `_record.launch:13`), `heatmap_generator` (the `optenv('OM_HEATMAP_SENSOR_IDS', 'UNSET')`
+  `unless`-guard on its node — `launch/open_mower.launch:102` on epic-0's T1.0 branch, the ref the
+  list above names; `:106` is where the guard sits only after later edits on `HW_0.1.X_ROS2`)
   and the radio pair (`OM_RADIO_MODE=split` at `_gps.launch:32` starts `xbot_radio` `:35` and
   `radio_bridge` `:49`) each add nodes. Resolved with
   roslaunch's own `XmlLoader` under the env this machine actually uses — `striga-container/striga.env`
