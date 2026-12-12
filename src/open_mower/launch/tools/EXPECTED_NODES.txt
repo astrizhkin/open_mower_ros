@@ -37,7 +37,7 @@ xbot_driver_gps	xbot_driver_gps	driver_gps_node		/xbot_driver_gps/xb_pose	2	hard
 xbot_radio	xbot_driver_gps	radio_node			2	hardware
 radio_bridge	e3_lib	radio_bridge_node			0	hardware
 rob_st_pub	robot_state_publisher	robot_state_publisher			2	hardware+simulation
-controller_server	nav2_controller	controller_server		/nav_vel	6	hardware+simulation
+controller_server	nav2_controller	controller_server		/nav_vel	5|6	hardware+simulation
 planner_server	nav2_planner	planner_server		/plan	3	hardware+simulation
 uss_costmap	nav2_costmap_2d	nav2_costmap_2d			2	hardware+simulation
 xbot_positioning	xbot_positioning	xbot_positioning		/xbot_positioning/xb_pose	3	hardware+simulation
