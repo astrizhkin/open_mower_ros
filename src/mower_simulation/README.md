@@ -155,7 +155,7 @@ tick, so a shaft reaches its target over a fraction of a second instead of in on
 duty `0.375`, which is the product of the `MowerLogic.cfg` defaults `mower_power_max` (0.5) and `mower_power`
 (0.75) — the duty `mower_logic` sends when it asks for the blade (`power = config_copy.mower_power_max * power`
 before `mow_srv.request.mow_power`) — and `3000 × 0.375 = 1125`. The corrected deployed env copy
-(`striga-container/striga-ros2.env`) sets `OM_MOWER_POWER_MAX=0.55`, so that deployment would put a different
+(`striga-container-ros2/striga-ros2.env`) sets `OM_MOWER_POWER_MAX=0.55`, so that deployment would put a different
 number on the wire; nobody has measured that one, and none of these numbers is a shaft speed.
 
 Measured states, from two authors. The branch author captured blade OFF, ON, and emergency
