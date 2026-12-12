@@ -276,6 +276,15 @@ no longer a plan, so it gets a factual description rather than a wish:
   hardware (the H6-joined pair), false for `direct`. The node's own declaration defaults to `true`, so
   a standalone node keeps hardware behavior; it is the launch tree that turns the feature off, never
   the node default.
+  The same name now selects one more launch-derived **parameter** (owner sign-off, task-125,
+  2026-12-12): on the simulation shape only, `include/_move_base.launch.py` appends a SECOND
+  parameter source — after the yaml sources, so it wins for the name it names — setting
+  `FTCPlanner.kp_lat` to 1.0; see the `SIM-SCOPED kp_lat OVERRIDE` block in that file. The
+  hardware shape adds nothing: the robot keeps `params/mower_ftc_local_planner.yaml`'s 4.0, and
+  the `DockingFTCPlanner` instance is never second-sourced. Measured basis: the T124 sweeps
+  (`acceptance/T124/FINDINGS.md` §3a/§6); live param-dump proofs: `acceptance/T126`. The
+  expected-node lists carry the move in one column — `controller_server`'s param-sources
+  count 5→6 — regenerated with the change (derived-artifact rule above).
 - **The lists are derived artifacts.** A hand-edited expected-node list stops being a check; a change
   anywhere under `launch/**`'s `*.launch.py` is not finished until the lists are regenerated from it.
 - **The launch-side instruments split in two places.** In `tools/` **here** sit the two the branch
