@@ -33,6 +33,12 @@ controller_server:
     FTCPlanner.ki_lon: 0.0
     FTCPlanner.ki_lon_max: 1.0
     # PID — lateral
+    # 4.0 is the ROBOT's tuned value and stays (owner sign-off 2026-12-12: "the real robot
+    # kp_lat = 4 is a current value"). On the OM_HW_SIMULATION shape the launch adds a SECOND
+    # parameter source AFTER this file that overrides FTCPlanner.kp_lat to 1.0 — see the
+    # `SIM-SCOPED kp_lat OVERRIDE` block in launch/include/_move_base.launch.py (measured basis:
+    # the T124 sweeps, acceptance/T124/FINDINGS.md §3a/§6; live dump proofs acceptance/T126).
+    # DockingFTCPlanner (params/docking_ftc_local_planner.yaml) is never second-sourced.
     FTCPlanner.kp_lat: 4.0
     FTCPlanner.kd_lat: 0.0
     FTCPlanner.ki_lat: 0.0
