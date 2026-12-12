@@ -101,6 +101,38 @@ def generate_launch_description():
         remappings=[("joint_states", "different_joint_states")],
     ))
 
+    # SIM-SCOPED kp_lat OVERRIDE — board task-125, owner sign-off 2026-12-12.
+    #   WHAT: on the OM_HW_SIMULATION shape only, FTCPlanner.kp_lat (the MOWING plugin instance on
+    #     this host) gets 1.0 from a SECOND parameter source placed AFTER the yaml sources; on the
+    #     hardware shape nothing is added and params/mower_ftc_local_planner.yaml keeps its way —
+    #     the real robot stays at kp_lat 4.0 (owner: "the real robot kp_lat = 4 is a current value").
+    #   WHY 1.0: T124's measured sweeps (acceptance/T124/FINDINGS.md §3a/§6, 26 boots on the
+    #     reproduced owner-bench flow): kp_lat 4.0 → 7.5 crash cycles/76 s, lat max 0.917 m, clamp
+    #     13%; kp_lat 1.0 → 0 crash cycles in 3/3 boots, lat max 0.163 m, clamp 0%, cross-track
+    #     0.297→0.162. The owner ratified the 1 Hz lateral limit cycle (T115/T122) as the bug and
+    #     signed off 1.0 for simulation only; the field value is a deliberate, named deviation.
+    #   SCOPE: the second source names ONLY the flat `FTCPlanner.kp_lat` — the exact name the yaml
+    #     wrapper carries. DockingFTCPlanner gets no second source here: its kp_lat 6.15 is a
+    #     different, separately tuned value (params/docking_ftc_local_planner.yaml) and T124
+    #     live-readback proved it unchanged under every overlay; live dumps here re-prove it per boot.
+    #   GUARD: `om_env.flag("OM_HW_SIMULATION")` — the same spelling open_mower.launch.py uses for
+    #     the sim/hardware include pair (om_env's guard idiom: truthy() over the deployment string,
+    #     default False, so an unset name is the hardware form and changes nothing here).
+    #   MERGE ORDER, MEASURED (nav2/rclcpp semantics NOT taken on trust; acceptance/T126 raw/4x-*):
+    #     an appended params-FILE source wins — `ros2 param get /controller_server
+    #     FTCPlanner.kp_lat` read 1.0 with this block live, and 4.0 with the flag off — while a
+    #     launch-side DICT source was ignored for the plugin's declared parameter in every form
+    #     and position tried live (flat, nested, node-scoped; leading AND trailing; the node's
+    #     argv proved the dict's temp params-file was passed at the expected slot). Hence the
+    #     source is a file: params/ftc_kp_lat_sim.yaml.
+    ftc_sim_params = []
+    if om_env.flag("OM_HW_SIMULATION"):
+        ftc_sim_params = _params("ftc_kp_lat_sim.yaml")
+        sys.stderr.write("[open_mower launch] OM_HW_SIMULATION: appended param source "
+                         "ftc_kp_lat_sim.yaml sets FTCPlanner.kp_lat=1.0 (mowing instance only; "
+                         "T124 sweep, owner ruling 2026-12-12; hardware keeps yaml 4.0, "
+                         "DockingFTCPlanner untouched)\n")
+
     # nav2's controller host. Two remaps, both deliberate:
     #   cmd_vel → /nav_vel — the product's, carried from _move_base.launch:13 because
     #     twist_mux owns /cmd_vel and nav2 publishes on `cmd_vel` by default.
@@ -114,7 +146,8 @@ def generate_launch_description():
         name="controller_server", namespace="", output="screen", autostart=True,
         remappings=[("cmd_vel", "/nav_vel"), ("follow_path", "/follow_path")],
         parameters=[sim_time] + _params("nav2_controller_server.yaml", "nav2_local_costmap.yaml",
-                              "mower_ftc_local_planner.yaml", "docking_ftc_local_planner.yaml"),
+                              "mower_ftc_local_planner.yaml", "docking_ftc_local_planner.yaml")
+                              + ftc_sim_params,
     )
     ld.add_action(controller_server)
 
