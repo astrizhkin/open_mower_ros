@@ -46,4 +46,26 @@ global_costmap:
         # (mower_map/README.md:104; global_costmap_params.yaml:9).
         map_topic: /mower_map_service/map
         subscribe_to_updates: false
-        track_unknown_space: false
+
+      # task-133 (era parity; acceptance/T131/FINDINGS.md is the measurement). `trinary_costmap`
+      # is read by nav2's StaticLayer **on the costmap node** — jazzy 1.3.14 static_layer.cpp
+      # does `get_parameter("trinary_costmap", …)`, no `static_layer.` prefix (live node read:
+      # acceptance/T131/raw/pin-params/param-dump-global-costmap.txt). The era set it false under
+      # `static_layer:` because ROS 1 read layer params per layer
+      # (costmap_common_params.yaml:9-10, loaded into this namespace by _move_base.launch:14;
+      # era param-server dump: epic-0 acceptance/T1.2/roslaunch.log:97 —
+      # /move_base_flex/global_costmap/static_layer/trinary_costmap: False). The port carried no
+      # line, so nav2's default TRUE ran and interpretValue() collapsed every sub-lethal cell to
+      # FREE: the shipped grid was exactly {0,100} (T131 §3.2-3.3). With false, the same map
+      # yields 0 (mowing) / ≈23-25 (navigation tier — the input tier 24 lands at 23 because
+      # interpretValue truncates scale·LETHAL, T131 §3.4) / 100 (prohibited + outside) plus the
+      # 5×5-blur ramp — the era shape, reproduced live at the pin as a one-variable A/B
+      # (T131 §3.4: 2 → 73 distinct values, cell counts matching the recorded grid band for band).
+      trinary_costmap: false
+
+      # Placement fix from the same measurement: the port wrote `track_unknown_space` UNDER
+      # static_layer:, where nav2 does not read it (Costmap2DROS reads it on the node — T131 §3.5;
+      # the live dump showed nav2's own default there, so the key was inert, harmless only because
+      # this map has no unknown cells). Moved to where it is read, value unchanged: false =
+      # unknown treated as free. The era never set it in any costmap file.
+      track_unknown_space: false

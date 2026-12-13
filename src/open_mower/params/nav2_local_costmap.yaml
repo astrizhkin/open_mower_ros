@@ -21,9 +21,27 @@
 # ftc_controller_server.yaml:117-119.
 #
 # THE ONE MECHANISM FLAG. ROS 1's `static_map: true` is not a nav2 costmap parameter; the
-# equivalent is registering the StaticLayer plugin, which is what the plugin list does here.
-# `trinary_costmap: false` (costmap_common_params.yaml:10) has no nav2 StaticLayer twin and
-# is dropped with the reason recorded, not silently.
+# equivalent is registering the StaticLayer plugin itself. The sentence this header used to
+# carry — that `trinary_costmap: false` (costmap_common_params.yaml:10) "has no nav2 StaticLayer
+# twin and is dropped with the reason recorded" — was MEASURED FALSE at the shipped pin: nav2's
+# StaticLayer answers to that exact key, read on the COSTMAP NODE (jazzy 1.3.14
+# static_layer.cpp `get_parameter("trinary_costmap", …)`), and its default true is what collapsed
+# the graph's costmap to two levels — acceptance/T131/FINDINGS.md §3.2-3.5. The era override was
+# restored by task-133 at node level in both costmap files; see the node block below.
+#
+# THE LOCAL PLUGIN SET (task-133, era-set reconciliation per the T131 §5 deviation note). The
+# port registered static_layer here where the ERA had that plugin line COMMENTED OUT — era
+# local_costmap_params.yaml:17 reads
+#   #uncomment to see in local map global bounds    - {name: static_layer, ...}
+# and the era's own param-server dump lists the local plugins as contact only
+# (epic-0 acceptance/T1.2/roslaunch.log:110). Era local costmap = contact_layer ONLY: obstacle,
+# uss and inflation are all commented there, and the era comment on uss keeps ultrasonic out of
+# the navigation costmaps on purpose (standalone uss_costmap node, both eras). contact_layer is
+# NOT a port-only addition — era local_costmap_params.yaml:25 has it live. With neither a static
+# nor an obstacle layer in the era's local costmap, removing the port's static registration
+# cannot degrade any era local-obstacle behaviour (there was none to degrade); the motion and
+# docking gates in acceptance/T133 (G5-G7) are the empirical guard on that reading, and a
+# regression there reverts this line to an owner decision, not a silent keep.
 
 local_costmap:
   local_costmap:
@@ -47,20 +65,41 @@ local_costmap:
       # (Costmap2DROS::configure), not per layer.
       robot_radius: 0.3
 
-      plugins: ["static_layer", "contact_layer"]
+      # task-133 (era parity, header above + acceptance/T131/FINDINGS.md §3.2-3.5): read on THIS
+      # node, exactly as its twin in nav2_global_costmap.yaml. The era carried False into the
+      # local namespace too (costmap_common_params.yaml loaded a second time with
+      # ns="local_costmap", _move_base.launch:15; era dump epic-0 acceptance/T1.2/roslaunch.log:117).
+      # With the static layer now out of the local plugin set (below), this line is the era
+      # statement kept at its reading position: if the layer is ever re-enabled — deliberately —
+      # the graph is graded, not binary, from the first update.
+      trinary_costmap: false
 
-      static_layer.plugin: "nav2_costmap_2d::StaticLayer"
+      # Was written under static_layer: by the port, where nav2 does not read it (node-level key,
+      # T131 §3.5). Moved to the read position; value unchanged (nav2's own default; the era set
+      # it nowhere, and this window's map cells are never unknown at rest).
+      track_unknown_space: false
+
+      # Era plugin set: contact_layer ONLY (era local_costmap_params.yaml:17 static commented,
+      # :25 contact live; era runtime dump roslaunch.log:110 = contact only). The port's
+      # registration of static_layer here — map costs visible in the local window — was a
+      # deviation from the era set (T131 §5); reverted. The line below is kept COMMENTED exactly as
+      # the era kept it, with its reason: opt-in only to "see in local map global bounds".
+      # plugins: ["static_layer", "contact_layer"]   # <- port deviation, task-133 reverts
+      plugins: ["contact_layer"]
+
+      # static_layer.plugin: "nav2_costmap_2d::StaticLayer"
       static_layer:
-        # ABSOLUTE on purpose. nav2 constructs the costmap as Costmap2DROS(name, "/", name),
-        # so this node is /local_costmap/local_costmap and a RELATIVE map_topic resolves to
-        # /local_costmap/map — not where the map is published. The symptom is not a
-        # subscription error: the static layer stays not-current and controller_server aborts
-        # the goal with CONTROLLER_TIMED_OUT 0.3 s in. Measured, ftc_controller_server.yaml:122-127.
+        # ABSOLUTE on purpose — kept live-looking but inert while the plugin is out of the list:
+        # if someone re-enables the line above, this topic must stay absolute, because nav2
+        # constructs the costmap as Costmap2DROS(name, "/", name), so this node is
+        # /local_costmap/local_costmap and a RELATIVE map_topic resolves to /local_costmap/map —
+        # not where the map is published. The symptom is not a subscription error: the static
+        # layer stays not-current and controller_server aborts the goal with CONTROLLER_TIMED_OUT
+        # 0.3 s in. Measured, ftc_controller_server.yaml:122-127.
         # The topic itself is the product's: mower_map publishes mower_map_service/map
         # (mower_map/README.md:104), which is what local_costmap_params.yaml:15 named.
         map_topic: /mower_map_service/map
         subscribe_to_updates: false
-        track_unknown_space: false
 
       contact_layer.plugin: "contact_sensor_layer::ContactSensorLayer"
       contact_layer:
