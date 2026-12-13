@@ -387,6 +387,32 @@ nodes, and the files have to be wrapped (or the nodes given inline parameters) b
 start. `params/hardware_specific/STRIGA/urdf.xml` is a different class again — it is read as a **string**
 into `robot_description` by `_move_base.launch.py`, so it has no wrapper to acquire.
 
+### The nav2 costmap files — the era's multi-level costmap, restored (task-133)
+
+The two costmaps the graph runs on are `params/nav2_global_costmap.yaml`
+(`global_costmap.global_costmap`) and `params/nav2_local_costmap.yaml`
+(`local_costmap.local_costmap`). The map builder's three track tiers — mowing `0.0`, navigation
+`0.25`, prohibited `1.0`, plus the `cv::blur(5×5)` that makes the edges smooth — reach those files
+as int8 costs 0 / ≈24 / 100 and a ramp. Whether a costmap **keeps** them is one flag, and the port
+had lost it; the measurement is `acceptance/T131/FINDINGS.md`, the fix is task-133:
+
+| parameter | where nav2 reads it | value | lineage |
+|---|---|---|---|
+| `trinary_costmap` | the **costmap node** — nav2 jazzy's `StaticLayer` reads the same bare key on the node, *not* under `static_layer:` (the era read it under `<costmap>/static_layer/…`: a different host, a different namespace, the same key — both placements are true of their own tree) | `false` | era `costmap_common_params.yaml:9-10`, loaded into **both** namespaces (`_move_base.launch:14-15`); era param dumps live-False (`epic-0 acceptance/T1.2/roslaunch.log:97,117`). The port carried no line → nav2's default `true` collapsed every output grid to exactly `{0,100}` (measured cell-for-cell, T131 §3.2-3.3; one-variable A/B at the pin 2 → 73 distinct values, T131 §3.4). Restored at node level in both files. |
+| `track_unknown_space` | the costmap node (`Costmap2DROS`) | `false` | the port wrote it under `static_layer:` where nav2 does not read it (inert); moved to the read position, value unchanged. The era set it in no costmap file. |
+
+The **local** file's plugin set is now the era set exactly: `contact_layer` only. The era kept the
+StaticLayer line commented (`local_costmap_params.yaml:17`, *"uncomment to see in local map global
+bounds"*) and its runtime dump lists the local plugins as contact only
+(`roslaunch.log:110`); the port's static registration was the deviation (T131 §5). `contact_layer`
+stays because the era has it live there (`local_costmap_params.yaml:25`) — it is not a port-only
+addition. Ultrasonic stays out of both eras' nav costmaps by the era comment on that same file — the
+standalone `uss_costmap` node owns it (next section). `params/costmap_common_params.yaml` itself is
+still an era leftover only the ROS 1 tree reads (the leftovers section below records the three era
+costmap files as installed); its `trinary_costmap: false` line survives as the source of this row.
+Not touched, deliberately: no inflation layer in either era, no per-track cost fields — those are
+architect/owner design decisions, not parity items (T131 §6).
+
 ### The two gamepad graphs, and where the gamepad YAMLs actually go
 
 `include/_teleop.launch.py` and `remote_gamepad_control.launch.py` had disagreed with each other
@@ -423,6 +449,34 @@ node — the sim graph keeps the XML's `costmap_2d/costmap_2d_node`, the product
 lifecycle host is a behaviour decision, and `costmap_2d` is not installed in the dev pin anyway
 (`ros2 pkg prefix costmap_2d` → not found), which makes the sim entry inert by the rule in
 [`../../../AGENTS.md`](../../../AGENTS.md).
+
+### Who plans and who drives — NavfnPlanner plans, FTC drives (task-131 probe, `acceptance/T132/FINDINGS.md`)
+
+One paragraph, pasted from the probe's §7, because the split is the thing owners and screenshots
+keep misreading (who builds the path to the dock):
+
+> In both the old (ROS 1) system and this one, the path to the dock is drawn by the *global
+> planner*, and FTC is the *driver* that follows it. FTC has never computed the route — it receives
+> one, republishes it on its own topic (which is why screenshots and bags show the plan "coming
+> from FTC"), and its crashes-and-retries cycle is what makes the plan look like it keeps being
+> rebuilt "by FTC": each retry simply asks the planner again from where the robot now stands.
+> In the old system the planner was `GlobalPlanner` — nobody wrote "NavFn" anywhere in the launch
+> files, but GlobalPlanner *is* a wrapper around the same NavFn wavefront algorithm. The ROS 2
+> port couldn't install the old GlobalPlanner package (it doesn't exist for Jazzy), so it names
+> NavFn directly, in writing, with the reasoning recorded in the params file. The only dock phases
+> where no planner runs at all are the last two — the straight line into the station — and those
+> are drawn by mower_logic itself, driving on the FTC controller tuned for docking
+> (DockingFTCPlanner, final segment only). So seeing NavFN draw the dock approach is the port
+> behaving *like the era did*, just with the planner's real name finally visible.
+
+The tree facts behind it, at this tip: the era host `move_base_flex` loaded
+`global_planner/GlobalPlanner` (`params/move_base_flex.yaml:2-3`, the only tuning key being
+`GlobalPlanner.orientation_mode: 1`, carried behaviourally by `fillPathOrientations` since task-101);
+this branch's `planner_server` names `nav2_navfn_planner::NavfnPlanner` in
+`params/nav2_planner_server.yaml` with the lineage in that file's comments, and `controller_servers`
+run `FTCPlanner` / `DockingFTCPlanner` — controllers only, no planner plugin. The era's replan host
+(`planner_frequency: 1.0`) has no Jazzy twin; nothing on the port side makes NavFn "the dock builder"
+any more than the era made GlobalPlanner so.
 
 ### The `xbot_positioning/` prefix — one private handle, one name restored, five still bare
 
