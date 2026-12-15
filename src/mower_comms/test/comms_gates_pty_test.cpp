@@ -134,7 +134,9 @@ struct NodeRun {
         << "    wheel_separation_m: 0.52\n"
         << "    mower_esc_enabled: false\n"
         << "    cmd_vel_timout: 2.0\n"
-        // the deployed STRIGA axis spellings (params/deployed/comms_params.yaml:15-16 wrap):
+        // the deployed STRIGA axis spellings (the machine's comms_params.yaml; the in-tree ROS 2
+        // wrap that mirrored them was deleted by owner ruling, board task-143 — its content is in
+        // git history):
         // the node's parseAxes refuses "" — fatal kept from ROS 1 (raw/33 node log)
         << "    imu_accel_axes: \"+y+x-z\"\n"
         << "    imu_gyro_axes: \"+y+x-z\"\n"

@@ -134,8 +134,6 @@ command and re-quote from your own run rather than repeating anyone's marker.
   for a file that is not there. **The converted set is partial by design: it wraps the `OM_EXT_*` files
   and covers neither `hoverboard.yaml` nor the gamepad files** — a variant that reads one of those needs
   its own answer, and saying so is better than a mount that quietly omits it.
-- **The freshness gate reads the originals, not the copies** — see the `deployed_params_check.py`
-  block below. Do not "unify" the two mounts.
 - **`--env-file` does not strip quotes.** The corrected copy carries none, so the
   `-e OM_BODY` / `-e OM_GAMEPAD` re-declarations on that line are a **guard, not the fix**: they stop
   that line failing a *second* time if the file is ever swapped for the owner's file, whose values for
@@ -184,9 +182,9 @@ is installed and should be. Use the exact name.
 
 ## The launch-side gates
 
-Two instruments live in `launch/tools/`, so they are owned **here**, not by
-[../../../tools/AGENTS.md](../../../tools/AGENTS.md): `dep_crosscheck.py` (runner step 11) and
-`deployed_params_check.py` (runner step 12), plus the pinned node lists they read. Run them from the
+One instrument lives in `launch/tools/`, so it is owned **here**, not by
+[../../../tools/AGENTS.md](../../../tools/AGENTS.md): `dep_crosscheck.py` (runner step 11), plus the
+pinned node lists it reads. Run it from the
 **repository root inside the container, `/ws`** — the image's shell starts at `/`, and from there
 `python3` cannot open the file and exits **2**, the instruments' own *"could not ask"* code, for a
 non-defect.
@@ -201,28 +199,6 @@ python3 -B src/open_mower/launch/tools/dep_crosscheck.py
 # DEP CROSS-CHECK: examined L=<n> E=<n> P=<n> ; differences <n> (explained <n>, unexplained 0, stale allow-list 0)
 # A stale allow-list entry is a failure, not a comment: an entry that explains nothing is a
 # statement about the tree that has stopped being true.
-
-python3 -B src/open_mower/launch/tools/deployed_params_check.py --deployed /data/mower_params
-# exit 0. proving line (the wrap count is the directory's — read it from the run):
-# VERDICT: PASS — <n> wraps examined, every recorded Source sha256 equals the deployed file's current sha256.
-# The examined count prints before any verdict in every path. The exit split is the siblings':
-# 0 pass · 1 the answer is no · 2 could not ask — a missing or EMPTY --deployed directory and a
-# wrap with its `Source sha256:` header deleted all exit 2; a sha disagreement exits 1 and prints
-# BOTH hashes. It checks one claim per wrap in `src/open_mower/params/deployed/`: the recorded
-# `Source sha256:` equals the sha256 of the same-named deployed file. It says nothing about whether
-# the wrap's *content* is a correct value-preserving wrap, and nothing about whether the launch
-# tree should read the deployed directory at all. The ro-mount of the deployed directory is a
-# requirement of the runner invocation and is owned by the root runner block — see
-# [../../../AGENTS.md](../../../AGENTS.md).
-# **`--deployed` points at the ORIGINAL parameter directory (`mower_params/`), never at the converted
-# copies.** A wrap records the sha256 of the file it wraps *by name*; the copies are named
-# `*-ros2.yaml`, so the same command against `mower_params-ros2/` exits **1**. Its summary line ends
-# `… source-absent <n>, headerless 0.` and each failure line reads
-# `the wrap says its source is <path> (recorded <sha>…), but that file is not there. The claimed source
-# is gone …` — **fragments, not whole lines; the gate keeps writing on both.** Either way it is a false
-# failure over a gate that is fine.
-# The start block mounts the copies because its consumers are ROS 2 parameter readers; this gate
-# compares a claim about the originals. Two different questions, two different mounts.
 ```
 
 ## The graph instruments — they live in the harness, not in this repository
