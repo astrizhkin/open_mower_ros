@@ -80,7 +80,10 @@ import sys
 
 from gitlinks import gitlinks
 
-DEFAULT_RECIPES = ["docker/Dockerfile", "docker/Dockerfile.proxy"]
+DEFAULT_RECIPES = ["docker/Dockerfile", "docker/Dockerfile.omdebug", "docker/Dockerfile.proxy"]
+# The desktop twin joined the default set on 2026-12-15 (board task-140): it IS the prod recipe
+# through one ARG, so the configure-time-structure question applies to it unchanged — executing
+# the old task-109 flag-not-fix proposal that docker/AGENTS.md recorded.
 
 # A configure-time path requirement lives in a build file, not in a manifest: package.xml declares
 # package dependencies, CMakeLists resolves directories on disk. Only these are scanned.

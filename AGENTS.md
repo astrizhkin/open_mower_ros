@@ -180,7 +180,8 @@ not restate them here.
   The product-form start is red on this branch — see
   [src/open_mower/launch/AGENTS.md](src/open_mower/launch/AGENTS.md).
 - **Nothing here checks the image the mower ships.** The runner checks *recipes*: the dev recipe
-  against the image it runs in (step 6), and both production recipes against the tree's
+  against the image it runs in (step 6), and the production recipes (headless prod, desktop twin,
+  proxy) against the tree's
   configure-time source paths (step 7). It never builds or inspects a production image, and a
   structural check on a recipe is not a statement that the image it writes contains the planner
   node — that is proven by building it, which is a devops action behind the coordinator's build lock.

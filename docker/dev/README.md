@@ -1,7 +1,7 @@
 # Dev harness — build, start the simulation, prove it moves
 
-Not production. Nothing here is referenced by `Dockerfile`, `Dockerfile.incremental`
-or `Dockerfile.proxy`, and nothing here is installed on a mower (rule 16).
+Not production. Nothing here is referenced by `Dockerfile`, `Dockerfile.omdebug`,
+`Dockerfile.incremental` or `Dockerfile.proxy`, and nothing here is installed on a mower (rule 16).
 
 Plain `docker`, no compose. Run from anywhere; the workspace root is `$WS` if you set
 it, otherwise it is derived from this directory.

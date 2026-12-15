@@ -101,7 +101,9 @@ python3 -B tools/recipe_source_delete_check.py
 # == kept packages examined: <n>
 # == configure-time requirements found: <n>
 #    src/lib/Slic3r <- slic3r_wrapper (src/lib/slic3r_wrapper/CMakeLists.txt:<line>, a relative hop into it)
-# == examined: 2 recipe(s), <n> gitlink path(s), <n> configure-time requirement(s)
+# == examined: <n> recipe(s), <n> gitlink path(s), <n> configure-time requirement(s)
+#   (the default set is the production family — read the instrument's count, don't carry it:
+#    it became three on 2026-12-15 when the desktop twin joined DEFAULT_RECIPES, board task-140)
 # RECIPE SOURCE DELETIONS CHECK PASSED: every deleted source path is built and installed in its own stage first, and every package that resolves one is excluded from the main build.
 # exit 1 = the answer is no, and every failure line names the recipe FILE, the LINE and the PATH:
 # FAIL R1 docker/Dockerfile.proxy:108 — deletes the source path 'src/lib/Slic3r' (/opt/open_mower_ros/src/lib/Slic3r) while no stage copies it and builds it into an install prefix the main build copies in; the packages that need it at configure time are slic3r_wrapper
@@ -189,7 +191,9 @@ is a different number and both are printed.
   `docker/dev/ros2/Dockerfile`. It asserts only *declared ⊆ installed* — and reports the reverse with
   counts, because the base image alone carries hundreds of undeclared packages. **The production
   recipes are not its subject and never can be:** `docker/Dockerfile` and `docker/Dockerfile.proxy`
-  declare no apt names at all — their dependency list is computed at build time by rosdep — so a
+  declare no apt names at all, and the desktop twin `docker/Dockerfile.omdebug` adds nothing beyond
+  its two documented PlotJuggler GUI names — every workspace dependency of the family is computed at
+  build time by rosdep — so a
   declared-versus-installed comparison of them is vacuous. What checks them is
   `recipe_source_delete_check.py` above (runner step 7), which asks the different question a recipe
   like that can actually answer: does it delete, or hand to colcon unignored, a source path the tree

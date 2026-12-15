@@ -6,6 +6,13 @@ started** — not about what the mower does.
 There are two very different halves here and mixing them up is the usual way to get hurt.
 `Dockerfile.proxy` (with `Dockerfile` and `Dockerfile.incremental`) is the **production** path: it is
 what the Gitea Action builds into the runtime image that ships on a mower, and it is devops's to change.
+`Dockerfile.omdebug` is the **desktop twin** of `Dockerfile` — the same recipe through one `BASE_IMAGE`
+swap plus one documented addendum (the regeneration and drift-diff commands live in `Dockerfile`'s
+own header — do not hand-edit the twin). The name is the owner's branch-audit ruling of 2026-12-15
+(board task-140: "it is an image built on same recipe as production headless but based on full-
+desktop"); the image tag `omar-devopsbuild-omdebug` already matched the recipe name before the twin
+took it — a happy coincidence worth knowing when reading older round records, whose rows keep the
+former file name as history.
 `dev/` is the **development** harness: the ROS 2 dev image recipe (`dev/ros2/Dockerfile`), the ROS 1
 dev notes, and the scripts that bring up a broker and a simulation container on a workstation. Nothing
 under `dev/` is installed on a mower or appears in any shipped image layer.
