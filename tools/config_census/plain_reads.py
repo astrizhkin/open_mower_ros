@@ -206,9 +206,12 @@ def cfg_scope():
     """The fixture's .cfg files for the packages in TARGETS.
 
     Scoped by the package directory of each TARGETS entry, NOT by a substring match on
-    the path. A `"navigation_layers" in path` filter also matches
-    social_navigation_layers, which is a THIRD package (ProxemicLayer, 6 parameters)
-    and is not part of this figure - that filter once turned 17 into 23.
+    the path. A `"navigation_layers" in path` filter also matched
+    social_navigation_layers, which was a THIRD package (ProxemicLayer, 6 parameters)
+    and was not part of this figure - that filter once turned 17 into 23. The third
+    package was deleted by owner ruling 2026-12-15 (task-137), but the scoping rule
+    stays written this way: the trap it records belongs to the path shape, not to the
+    package's survival.
     """
     pkgs = {t.split("/")[3] for t in TARGETS}   # src/lib/navigation_layers/<pkg>/...
     return [f for f in fixture.files() if f.split("/")[3] in pkgs]

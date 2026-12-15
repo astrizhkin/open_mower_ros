@@ -31,11 +31,11 @@
       "enabled"
     ],
     "from_group_generators": 32,
-    "gen_add_only": 102,
+    "gen_add_only": 96,
     "note": "A `gen.add` grep reports the first number and misses the second. That is the whole reason the census was wrong at 102.",
     "types": {
-      "bool_t": 30,
-      "double_t": 86,
+      "bool_t": 29,
+      "double_t": 81,
       "int_t": 16,
       "str_t": 2
     }
@@ -659,70 +659,6 @@
       "max": "256.0",
       "min": "0.0",
       "name": "pixel_decay",
-      "type": "double_t"
-    },
-    {
-      "cfg": "src/lib/navigation_layers/social_navigation_layers/cfg/ProxemicLayer.cfg",
-      "default": "True",
-      "description": "Whether to apply this plugin or not ",
-      "generator": "gen",
-      "level": 0,
-      "name": "enabled",
-      "type": "bool_t"
-    },
-    {
-      "cfg": "src/lib/navigation_layers/social_navigation_layers/cfg/ProxemicLayer.cfg",
-      "default": "10.0",
-      "description": "Smallest value to publish on costmap adjustments",
-      "generator": "gen",
-      "level": 0,
-      "max": "254.0",
-      "min": "1.0",
-      "name": "cutoff",
-      "type": "double_t"
-    },
-    {
-      "cfg": "src/lib/navigation_layers/social_navigation_layers/cfg/ProxemicLayer.cfg",
-      "default": "77.0",
-      "description": "Amplitude of adjustments at peak",
-      "generator": "gen",
-      "level": 0,
-      "max": "254.0",
-      "min": "0.0",
-      "name": "amplitude",
-      "type": "double_t"
-    },
-    {
-      "cfg": "src/lib/navigation_layers/social_navigation_layers/cfg/ProxemicLayer.cfg",
-      "default": "0.25",
-      "description": "Covariance of adjustments",
-      "generator": "gen",
-      "level": 0,
-      "max": "5.0",
-      "min": "0.0",
-      "name": "covariance",
-      "type": "double_t"
-    },
-    {
-      "cfg": "src/lib/navigation_layers/social_navigation_layers/cfg/ProxemicLayer.cfg",
-      "default": "5.0",
-      "description": "Factor with which to scale the velocity",
-      "generator": "gen",
-      "level": 0,
-      "max": "20.0",
-      "min": "0.0",
-      "name": "factor",
-      "type": "double_t"
-    },
-    {
-      "cfg": "src/lib/navigation_layers/social_navigation_layers/cfg/ProxemicLayer.cfg",
-      "default": "0.75",
-      "description": "Pause before clearing leg list",
-      "generator": "gen",
-      "level": 0,
-      "max": "2.0",
-      "min": "0.0",
-      "name": "keep_time",
       "type": "double_t"
     },
     {
@@ -1422,7 +1358,6 @@
     "src/lib/hoverboard-driver/config/Hoverboard.cfg": 7,
     "src/lib/navigation_layers/contact_sensor_layer/cfg/ContactSensorLayer.cfg": 3,
     "src/lib/navigation_layers/range_sensor_layer/cfg/RangeSensorLayer.cfg": 14,
-    "src/lib/navigation_layers/social_navigation_layers/cfg/ProxemicLayer.cfg": 6,
     "src/mower_logic/cfg/MowerLogic.cfg": 61,
     "src/mower_simulation/cfg/MowerSimulation.cfg": 8
   },
@@ -1509,18 +1444,6 @@
       ],
       "port": "task-193 - range_sensor_layer ported to nav2 1.3.14's nav2_costmap_2d::Layer (branch task/193-costmap-layer-port, cut from ros2_dev @ e4ece25). The codegen block is gone because dynamic_reconfigure has no Jazzy release; the live declarations are RangeSensorLayer::onInitialize()'s declareBounded()/declarePlain() calls, which carry the same 14 names and the tuned defaults the .cfg comments record (plan \u00a74b, \u00a711.4).",
       "state": "migrated"
-    },
-    "src/lib/navigation_layers/social_navigation_layers/cfg/ProxemicLayer.cfg": {
-      "names": [
-        "amplitude",
-        "covariance",
-        "cutoff",
-        "enabled",
-        "factor",
-        "keep_time"
-      ],
-      "port": null,
-      "state": "live-dr"
     },
     "src/mower_logic/cfg/MowerLogic.cfg": {
       "names": [
@@ -1615,15 +1538,15 @@
   },
   "ruling": "team/epic/epic-1-ros2/plan.md \u00a711.7 (architect, 2026-12-03)",
   "tier": "contract",
-  "total_parameters": 134,
+  "total_parameters": 128,
   "totals_are_reported_not_asserted": true,
   "totals_reported": {
-    "live_files": 1,
-    "live_parameters": 6,
+    "live_files": 0,
+    "live_parameters": 0,
     "pinned_absent_files": 0,
-    "pinned_live_dr_files": 1,
+    "pinned_live_dr_files": 0,
     "pinned_migrated_files": 6,
-    "record_files": 7,
-    "record_parameters": 134
+    "record_files": 6,
+    "record_parameters": 128
   }
 }

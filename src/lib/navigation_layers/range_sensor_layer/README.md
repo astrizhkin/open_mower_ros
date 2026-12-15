@@ -367,11 +367,14 @@ The README this page replaces was five lines documenting the decay option
   release at all (plan §4b). **The ROS 1 manifest read:** `costmap_2d`, `dynamic_reconfigure`, `pluginlib`,
   `angles`, `geometry_msgs`, `roscpp`, `rospy`, `sensor_msgs`, `tf2_geometry_msgs`, `roslint` (test), with
   `rospy` used only by the test script.
-- The metapackage [`../navigation_layers/package.xml`](../navigation_layers/package.xml) still lists all three
-  layers as `exec_depend` and is still a **catkin** metapackage — it is `ros1-not-built (0 source files)` in
+- The metapackage [`../navigation_layers/package.xml`](../navigation_layers/package.xml) listed all three
+  layers as `exec_depend` until `social_navigation_layers` was deleted on 2026-12-15 (owner ruling,
+  task-137 — see the section at the end of this page); it now lists two, and is still a **catkin**
+  metapackage — it is `ros1-not-built (0 source files)` in
   `tools/PACKAGE_STATE.txt`, so it is in the tree but not in the build. `open_mower` depends on
   `range_sensor_layer` and `contact_sensor_layer` (the two `exec_depend` lines in
-  [`open_mower/package.xml`](../../../open_mower/package.xml)) but **not** on `social_navigation_layers`. The
+  [`open_mower/package.xml`](../../../open_mower/package.xml)) but never depended on
+  `social_navigation_layers`. The
   line numbers this page used to quote for that file had already moved out from under it, so the citation is now
   by element rather than by number.
 - **ROS 2**: `costmap_2d` is unreleased; Nav2's `nav2_costmap_2d::Layer` differs in lifecycle
@@ -384,21 +387,29 @@ The README this page replaces was five lines documenting the decay option
   `transform_tolerance_` became the costmap-level `transform_tolerance`. The split between the two halves was
   kept as the split, not merged: the `.cfg` stays in the tree as the record and `fixture.py` pins it `migrated`.
 
-## `social_navigation_layers` — the third package here, and an owner decision
+## `social_navigation_layers` — the third package here. Deleted 2026-12-15 (owner ruling, task-137)
 
-The sibling [`../social_navigation_layers`](../social_navigation_layers) ships two more costmap plugins
-(`ProxemicLayer`, `PassingLayer`, [`costmap_plugins.xml:2-7`](../social_navigation_layers/costmap_plugins.xml#L2))
-with six parameters in
-[`cfg/ProxemicLayer.cfg:10-15`](../social_navigation_layers/cfg/ProxemicLayer.cfg#L10)
-(`enabled`, `cutoff`, `amplitude`, `covariance`, `factor`, `keep_time`).
+The sibling package `social_navigation_layers` shipped two more costmap plugins
+(`ProxemicLayer`, `PassingLayer`, `costmap_plugins.xml`), with six parameters in
+`cfg/ProxemicLayer.cfg` (`enabled`, `cutoff`, `amplitude`, `covariance`, `factor`,
+`keep_time`). **It is not on this branch anymore:** owner ruling 2026-12-15 —
+"just delete social_navigation_layers for now" — removed all 12 paths (866 lines) including
+its `COLCON_IGNORE`. The package with its ROS 1 sources and its era README survives in git
+history through `604a2da`.
 
-**As this repo ships it, it is dead weight.** No launch file and no parameter file in this repository names
-either plugin; `open_mower` does not depend on the package
-([`open_mower/package.xml:40-41`](../../../open_mower/package.xml#L40)); and it depends on `people_msgs`
-([`social_navigation_layers/package.xml:18`](../social_navigation_layers/package.xml#L18)), which is **not in
-this tree** and has no publisher in the launch graph. It is still built, because it sits in the workspace and
-the metapackage pulls it in ([`../navigation_layers/package.xml:12`](../navigation_layers/package.xml#L12)).
+What this page measured about it, kept because it is the reason trail:
 
-**The owner decision, not ours:** drop the package, or keep it and source-build `people_msgs` for the target
-distro. It is not deleted by this task, and nothing here should be read as a recommendation that the social
-layers are unwanted — only that nothing in this repository uses them.
+**As the repo used to ship it, it was dead weight.** No launch file and no parameter file in
+this repository named either plugin; `open_mower` did not depend on the package
+([`open_mower/package.xml`](../../../open_mower/package.xml), by element as above); and the
+package depended on `people_msgs`, which is **not in this tree** and has no publisher in the
+launch graph. It was excluded from the build (catkin under `COLCON_IGNORE`) and the
+metapackage's `exec_depend` pointed at it inertly.
+
+**The wall any revival must price first** (measured 2026-12-15 while a full port existed —
+the port compiled against nav2 1.3.14 and passed the cold 12-step chain, then the owner
+cancelled the work): `people_msgs` has no rosdep rule, no apt candidate on Jazzy, and no
+ROS 2 release since `dashing` (2019). The only in-tree route is vendoring the two message
+definitions. Everything, including the archived mechanical port, is recorded at
+`team/epic/epic-1-ros2/acceptance/T137/` (FINDINGS + `port-reference/`); nothing there is
+wired into anything.
