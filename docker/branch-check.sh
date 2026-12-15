@@ -13,7 +13,13 @@
 #
 # WHAT IT RUNS, IN THIS ORDER — 12 steps
 #   1 tools/check_manifests.py                      pre-build: every package.xml must parse
-#   2 docker/gen-colcon-ignore.sh                   the marker set, derived from the tree
+#   2 tools/package_state.py check                  pre-build: the package-state census vs the
+#                                                 committed list — tree-derived counts (it ran as
+#                                                 docker/gen-colcon-ignore.sh's marker dry run until
+#                                                 the owner ruling of 2026-12-15 retired that
+#                                                 generator, board task-139; same step as 10, run
+#                                                 early so a drift red lands before the build is
+#                                                 paid for)
 #   3 tools/config_census/census.py --expect        the config surface: state + name sets
 #   4 tools/config_census/plain_reads.py --expect   the same fixture assertion + the plain reads
 #   5 tools/serial_blob_check.py                    pre-build: the vendored-serial blob set —
@@ -76,16 +82,20 @@
 # single path is a step that stays green while the next submodule breaks the build, and the second
 # symptom of exactly that was the production build that stopped on `ntrip_client` after the Slic3r
 # layer had already gone green.
-# The gitlink set comes from the same rule as `docker/gen-colcon-ignore.sh` and `tools/gitlinks.py`:
-# the git index is the authority, and where it cannot be read — a linked worktree bind-mounted into
+# The gitlink set comes from the same rule as `tools/gitlinks.py`: the git index is the authority,
+# and where it cannot be read — a linked worktree bind-mounted into
 # a container has a `.git` POINTER FILE to a host path that does not exist inside the container, so
 # `git ls-files` dies with `fatal: not a git repository` — the fallback is the committed `.gitmodules`
 # path list. Never an existence test. The source that answered is printed with the counts.
+# The retired `docker/gen-colcon-ignore.sh` was the third implementation of this rule until the
+# owner ruling of 2026-12-15 (board task-139) removed it; the two that remain hold together by
+# their printed counts, side by side in this run (step 1 vs step 8).
 # Population is proved by a file test INSIDE the submodule, never by `git submodule status`, which
 # prints the uninitialised form for a populated submodule in a linked worktree.
 # The marker colcon needs cannot be versioned from this repository — a file inside a submodule
-# belongs to the fork — and `docker/gen-colcon-ignore.sh --apply` must not be pointed at it
-# either: that writes into a submodule and reports the superproject as modified. So the runner
+# belongs to the fork — and no standalone ignore generator is left to point at it either: the
+# one that existed refused gitlink paths by design and was retired by owner ruling 2026-12-15
+# (board task-139). So the runner
 # creates it here, at build time, and never commits it. The stamp consequence is owned by the root
 # AGENTS.md: a populated tree then shows one source-level dirty line per marked submodule,
 # ` M src/lib/<submodule>`, and those lines are these markers, not someone's edit.
@@ -107,8 +117,10 @@
 # coat, not a gate. The step never writes to the deployed side.
 #
 # Steps 1, 2 and 10 are the ones TEAM.md §2.2 already named, in the same positions: the
-# manifest check and the ignore generator BEFORE the build, the package-state check AFTER
-# it. Steps 3, 4 and 10 are the ones nothing used to run.
+# manifest check and the package-state census BEFORE the build, the package-state check AFTER
+# it. Step 2 and step 10 are the same instrument seen twice — once before the build is paid
+# for, once after it — because the round record's census line must come from the tree, not
+# from memory. Steps 3, 4 and 10 are the ones nothing used to run.
 #
 # Step 6 is task-186's, and its position is the point. At `6b31e04` the recipe in the tree
 # (`docker/dev/ros2/Dockerfile`) declared **0 nav2 packages** while the image every role was
@@ -210,8 +222,9 @@ printf '== step 6 image argument: %s\n' \
 # Step 8 — every gitlink this tree declares: populated, and marked if its manifest is catkin
 # ---------------------------------------------------------------------------------------
 # The gitlink set: the index is the authority, .gitmodules is the fallback. Same rule, same
-# fallback, same printed source as docker/gen-colcon-ignore.sh and tools/gitlinks.py — three
-# instruments reading one rule is what keeps their counts comparable.
+# fallback, same printed source as tools/gitlinks.py — two instruments reading one rule is what
+# keeps their counts comparable (the retired docker/gen-colcon-ignore.sh was the third until the
+# owner ruling of 2026-12-15, board task-139).
 GITLINKS=()
 if gitlink_index=$(git ls-files -s 2>/dev/null); then
   while IFS= read -r g; do [ -n "$g" ] && GITLINKS+=("$g"); done \
@@ -219,7 +232,8 @@ if gitlink_index=$(git ls-files -s 2>/dev/null); then
   GITLINK_SOURCE="git index (mode 160000)"
 elif [ -f .gitmodules ]; then
   # Trailing blanks only: `tr -d '[:space:]'` here also eats the newlines and collapses the list
-  # into one bogus path — the same trap docker/gen-colcon-ignore.sh names in its own comment.
+  # into one bogus path — a trap the retired docker/gen-colcon-ignore.sh named in its own comment;
+  # the warning stays where the code is.
   while IFS= read -r g; do [ -n "$g" ] && GITLINKS+=("$g"); done \
     < <(sed -n 's/^[[:space:]]*path[[:space:]]*=[[:space:]]*//p' .gitmodules | sed 's/[[:space:]]*$//')
   GITLINK_SOURCE=".gitmodules (the git index is not readable from here)"
@@ -241,7 +255,8 @@ populated_test () {          # 0 = populated, 1 = empty
   fi
 }
 
-# The same catkin classification docker/gen-colcon-ignore.sh applies: <build_type>catkin</build_type>,
+# The same catkin classification the retired docker/gen-colcon-ignore.sh applied (retired
+# 2026-12-15, owner ruling; this block is now its live restatement): <build_type>catkin</build_type>,
 # or no <build_type> at all with <buildtool_depend>catkin</buildtool_depend>.
 manifest_is_catkin () {
   local manifest="$1" build_type
@@ -310,7 +325,7 @@ submodule_precondition () {
 }
 
 run_step 1 "check_manifests"        python3 -B tools/check_manifests.py
-run_step 2 "gen-colcon-ignore"      ./docker/gen-colcon-ignore.sh
+run_step 2 "package-state census (pre-build)" python3 -B tools/package_state.py check
 run_step 3 "census --expect"        python3 -B tools/config_census/census.py --expect
 run_step 4 "plain_reads --expect"   python3 -B tools/config_census/plain_reads.py --expect
 

@@ -36,9 +36,13 @@ can still build the rosidl half with `-DMOWER_MAP_BUILD_NODE=OFF`. The statement
 both directions; "the vendored Slic3r has no ROS 2 build" would be a claim about the project and
 would rot.
 
-**The `COLCON_IGNORE` marker of this package could not stay:** `docker/gen-colcon-ignore.sh` derives
-the marker set from each `package.xml`'s build type and removes the marker once a package is ament. A
-hand-re-added marker would make that generator report more kept packages than `colcon` builds.
+**The `COLCON_IGNORE` marker of this package could not stay:** at the time the tree's marker set was
+derived from each `package.xml`'s build type by `docker/gen-colcon-ignore.sh`, which removed the
+marker once a package was ament (that generator was retired on 2026-12-15 by owner ruling, board
+task-139; the derivation duty it carried is now colcon's own discovery). A hand-re-added marker made
+the reported kept set larger than what `colcon` built. **The trap still has a gate:** that exact
+mismatch — a package the state list calls built while a committed marker excludes it — is a hard
+EXCLUSION CONFLICT failure of `tools/package_state.py check`.
 
 **What `tools/package_state.py` says:** `mower_map` is recorded as `ros2-code`, which is now accurate.
 `xbot_driver_gps` is recorded as `interfaces-only (18 unbuilt source files)`, which is exactly what

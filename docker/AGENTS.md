@@ -9,53 +9,65 @@ What the directory is, for a human: [README.md](README.md).
 
 ## Where the commands run
 
-**The repository root is `/ws` inside the container, and the image's shell starts at `/`.** The
-generator is invoked by a **relative** path, so without `cd /ws` it exits **127** — and the
-instruments on the other pages exit **2**, their own *"could not ask"* code, for the same
+**The repository root is `/ws` inside the container, and the image's shell starts at `/`.** A
+**relative** path invoked from `/` exits **127** (`No such file or directory`) — that is how a retired
+script (like `docker/gen-colcon-ignore.sh`, removed 2026-12-15) or a wrong cwd announces itself — and
+the instruments on the other pages exit **2**, their own *"could not ask"* code, for the same
 non-defect. The runner script is the one file here that cds itself, so it is cwd-safe from anywhere.
 
-## The ignore-marker generator
+## What replaces the ignore-marker generator (retired 2026-12-15, owner ruling, board task-139)
 
-The set of packages colcon is allowed to see is **derived from the tree**, never hand-typed: a stale
-exclusion list makes colcon pick up a catkin manifest and die with something that reads like a package
-bug.
+The set of packages colcon is allowed to see is still **derived from the tree**, never hand-typed —
+it is now derived by **colcon's own discovery** instead of a script that pre-wrote markers:
 
-**A gitlink path is not a package directory.** A path whose entry in the git index is mode `160000` is
-a submodule commit pointer: nothing under one is examined, marked or counted, **whether or not this
-worktree fetched it** — the contents belong to another repository and vary between worktrees, so an
-instrument that counts them reports a different package count for the same commit. The rule lives in
-`gitlinks()` in [`../tools/gitlinks.py`](../tools/gitlinks.py) for the Python instruments and in the
-gitlink block of `docker/gen-colcon-ignore.sh` for this one. Both read the **index**, and where the
-index is unreachable — a linked worktree bind-mounted into a container has a `.git` *pointer file* to a
-host path, so `git ls-files` dies with `fatal: not a git repository` — they fall back to the committed
-`.gitmodules` path list. Never to an existence test. Each instrument prints which source answered, so
-a count always names the rule behind it.
+- the kept-package list the recipes scope rosdep with is `colcon list --base-paths . --paths-only`
+  (measured set-equal to the retired `--print-kept` at the same commit, in the dev pin AND the prod
+  base image: `team/epic/epic-1-ros2/acceptance/T139/raw/02b-colcon-list-paths-devpin.txt` and its
+  `-rosbase` twin in the same directory; the fetched-gitlink boundary where
+  the rules differ is `02c-fetched-gitlink-boundary.txt` beside them — the recipes' named-touch guard
+  is what keeps the two coincident);
+- the runner's pre-build census line (step 2) is `python3 -B tools/package_state.py check`, the
+  same instrument step 10 runs, and its package-state list also **hard-fails an exclusion
+  conflict** — a package the list calls built while a committed `COLCON_IGNORE` excludes it.
+
+**What was lost with the generator, stated plainly:** its unknown-build-system tripwire (a manifest
+with no recognisable build system was *reported*, not silenced) and its stale-marker sweeper (markers
+left in ported packages were removed each run). At retirement the tree held zero catkin manifests and
+zero tracked markers, so this was dead code; the risk row in [README.md](README.md) carries the
+forward-looking consequence.
 
 ```bash
 cd /ws                                     # the image's shell starts at /
-./docker/gen-colcon-ignore.sh              # dry run — writes nothing
-# exit 0. proving lines — every count is this command's, printed in the tree you are standing in.
-# None of them is carried on this page: they move with every port, and a number written here goes
-# false before the next merge does.
-# == examined: <n> package.xml files under /ws (find, all depths; build/install/log skipped) ==
-# == gitlinks skipped (not packages of this repository; source: <source>): <n> <paths> ==
-# == excluded (catkin -> COLCON_IGNORE): <n>
-# == kept (ament -> built by colcon):    <n>
-# == UNKNOWN build system, NOT marked:   0
-# `examined` = excluded + kept + UNKNOWN. If the gitlink line reports 0 in a tree that has
-# submodules, the rule did not run and the counts describe someone else's repository as well.
+python3 -B tools/package_state.py check
+# exit 0. proving lines (counts are the instrument's, printed in the tree you stand in):
+# gitlinks skipped (not packages of this repository; source: <source>): <n> <paths>
+# CHECK PASS: package-state list matches the tree (<n> packages)
 
-./docker/gen-colcon-ignore.sh --apply      # MUTATES THE TREE: writes COLCON_IGNORE files and
-                                           # removes stale ones from ported packages
-# exit 0. proving line:
-# APPLIED: <n> COLCON_IGNORE files written, stale markers removed from <n> ported packages
+colcon list --base-paths .
+# exit 0. one line per package colcon will build, `<name>  <path>  (<build system>)`;
+# `--paths-only` prints just the paths (the recipe form). If a gitlink line appears in the
+# list of a FETCHED tree, its build-time marker is missing — that is a fault, not a discovery.
 ```
 
-**`--apply` changes files under `src/`.** Run it in a scratch copy of the tree unless you intend to
-commit the result; a worktree you then build in is no longer the tree your evidence names. **It cannot
-write inside a submodule** — gitlink paths are skipped — so a marker a populated submodule needs comes
-from the invocation that builds that tree, not from this script, and it shows up as exactly one dirty
-` M src/lib/<submodule>` line that cannot be committed.
+**A gitlink path is not a package directory.** A path whose entry in the git index is mode `160000` is
+a submodule commit pointer: nothing under one is examined, marked or counted by the Python
+instruments, **whether or not this worktree fetched it** — the contents belong to another repository
+and vary between worktrees, so an
+instrument that counts them reports a different package count for the same commit. The rule lives in
+`gitlinks()` in [`../tools/gitlinks.py`](../tools/gitlinks.py) for the Python instruments and in the
+step-8 block of [`branch-check.sh`](branch-check.sh) for the runner. Both read the **index**, and where the
+index is unreachable — a linked worktree bind-mounted into a container has a `.git` *pointer file* to a
+host path, so `git ls-files` dies with `fatal: not a git repository` — they fall back to the committed
+`.gitmodules` path list. Never to an existence test. Each instrument prints which source answered, so
+a count always names the rule behind it. (Colcon itself does NOT know the gitlink rule: it follows
+ignore markers. In a fetched tree an unmarked submodule IS indexed — `02c-fetched-gitlink-boundary.txt`
+in the T139 raw/ directory — which is why runner
+step 8 and the recipes' named guards stay.)
+
+Markers a populated submodule needs come from the invocation that builds that tree — the runner
+creates them itself (step 8), the recipes create their own in the stage that fetches — and a marker
+there **cannot be committed**: it shows up as exactly one dirty ` M src/lib/<submodule>` line that
+belongs to no repository.
 
 ## The container form
 

@@ -367,11 +367,16 @@ The README this page replaces was five lines documenting the decay option
   release at all (plan §4b). **The ROS 1 manifest read:** `costmap_2d`, `dynamic_reconfigure`, `pluginlib`,
   `angles`, `geometry_msgs`, `roscpp`, `rospy`, `sensor_msgs`, `tf2_geometry_msgs`, `roslint` (test), with
   `rospy` used only by the test script.
-- The metapackage [`../navigation_layers/package.xml`](../navigation_layers/package.xml) listed all three
-  layers as `exec_depend` until `social_navigation_layers` was deleted on 2026-12-15 (owner ruling,
-  task-137 — see the section at the end of this page); it now lists two, and is still a **catkin**
-  metapackage — it is `ros1-not-built (0 source files)` in
-  `tools/PACKAGE_STATE.txt`, so it is in the tree but not in the build. `open_mower` depends on
+- **The family metapackage is gone (2026-12-15, owner ruling, task-139).** The catkin metapackage
+  `navigation_layers` used to sit at `../navigation_layers/package.xml`, listing the layers as
+  `exec_depend` — three until `social_navigation_layers` was deleted the same day (owner ruling,
+  task-137 — see the section at the end of this page), then two — and it was
+  `ros1-not-built (0 source files)` in `tools/PACKAGE_STATE.txt`: in the tree, never in the build.
+  The task-139 audit found **zero consumers** — no manifest anywhere declares it as a dependency,
+  no launch file, param, service name or Dockerfile references the package name (capture:
+  `team/epic/epic-1-ros2/acceptance/T139/raw/01-part1-audit-baseline.txt`) — so the owner ruled to
+  delete it rather than convert it, and it went whole, its `COLCON_IGNORE` with it. The era manifest
+  is in git history through `8898484`. `open_mower` depends on
   `range_sensor_layer` and `contact_sensor_layer` (the two `exec_depend` lines in
   [`open_mower/package.xml`](../../../open_mower/package.xml)) but never depended on
   `social_navigation_layers`. The

@@ -7,11 +7,17 @@
 # catkin path here and no conditional that would take one - a dual-compat branch would let a ROS 1
 # build silently keep working and hide that nothing has been ported.
 #
-# WHAT THIS IMAGE ACTUALLY CONTAINS, AND WHY THE NUMBER IS PRINTED AT BUILD TIME
-# The tree holds 29 packages. 26 of them are still catkin manifests and are excluded by a generated
-# COLCON_IGNORE marker in each package directory (docker/gen-colcon-ignore.sh - generated from the
-# tree, never hand-typed). The build step below prints "BUILT n / EXCLUDED m / TOTAL 29" so that a
-# green build can never be read as a working product. A green here means: the ported subset compiles.
+# WHAT THIS IMAGE ACTUALLY CONTAINS, AND WHY THE COUNT IS PRINTED AT BUILD TIME
+# What colcon will build is asked of the tree at build time, never carried here: the dependency stage
+# derives the kept-package list with `colcon list --base-paths . --paths-only` and the assemble stage
+# below prints its own coverage block, so a green build can never be read as a working product and no
+# header number can go false before the next merge does. (This block used to carry counts and to name
+# `docker/gen-colcon-ignore.sh` as the source of the exclusion markers; the owner ruling of 2026-12-15
+# (board task-139) retired that generator, and at retirement the tree held ZERO catkin manifests and
+# ZERO tracked COLCON_IGNORE markers. The replacement scoping invocation was measured set-equal to the
+# old `--print-kept` output, in the dev pin and in the prod base image - proof at
+# team/epic/epic-1-ros2/acceptance/T139/raw/02b-colcon-list-paths-devpin.txt (and its -rosbase twin).
+# A green here means: the built subset compiles.
 # It does not mean the mower runs. See docker/dev/ros2/README.md for what each package IS
 # (message package vs code) - a colcon count cannot say that.
 #
@@ -81,14 +87,16 @@ RUN git submodule update --init --recursive
 #    ships is the distro deb ros-jazzy-ntrip-client, from this recipe's own rosdep closure -
 #    src/open_mower/package.xml declares an <exec_depend> on ntrip_client and rosdep resolves that
 #    key to the released deb. Owner decision 2026-12-05: the released package, not the submodule.)
-# Such a marker cannot be committed: a file inside a submodule belongs to the fork. And
-# docker/gen-colcon-ignore.sh cannot write one either - gitlink paths are skipped by design, because a
-# marker there is not versionable from this repository. So the recipe creates it here, at build time,
-# and it is never versioned.
+# Such a marker cannot be committed: a file inside a submodule belongs to the fork. And no
+# standalone ignore generator would write one either - the retired docker/gen-colcon-ignore.sh
+# skipped gitlink paths by design (rule: a gitlink is not a package directory of this repository),
+# and it was retired by owner ruling 2026-12-15 (board task-139) with that rule intact in
+# tools/gitlinks.py and in the runner's gitlink step. So the recipe creates this marker here, at
+# build time, and it is never versioned.
 # The guard after the touches makes the list complete by construction rather than by hand-maintenance:
 # a gitlink this recipe fetches but does not name fails the build naming it, instead of reaching colcon
 # unexamined. The path list is the committed .gitmodules declaration, the same fallback
-# docker/gen-colcon-ignore.sh and tools/gitlinks.py use when the git index is not readable.
+# tools/gitlinks.py and the runner's gitlink step use when the git index is not readable.
 RUN touch /opt/open_mower_ros/src/lib/Slic3r/COLCON_IGNORE && \
     for p in $(sed -n 's/^[[:space:]]*path[[:space:]]*=[[:space:]]*//p' .gitmodules | sed 's/[[:space:]]*$//'); do \
       if test -f "/opt/open_mower_ros/$p/COLCON_IGNORE"; then \
@@ -164,11 +172,18 @@ RUN bash -c "source /opt/ros/$ROS_DISTRO/setup.bash && \
     colcon build --merge-install --install-base /opt/prebuilt/slic3r --packages-select slic3r_wrapper"
 
 
-# Dependency resolution. rosdep does NOT honour COLCON_IGNORE, so pointing it at the whole tree asks
-# it to resolve 26 catkin manifests whose keys only exist for a distro we no longer build - the
-# failure looks like a missing apt package and is actually an exclusion not being respected. The list
-# of package directories is therefore taken from the same generator that wrote the markers, so the
-# dependency set and the build set cannot drift apart.
+# Dependency resolution. rosdep does NOT honour COLCON_IGNORE, so pointing it at the whole tree would
+# ask it to resolve every manifest, ignored or not - the failure looks like a missing apt package and
+# is actually an exclusion not being respected. rosdep is therefore scoped to exactly the packages
+# colcon discovers, via `colcon list --base-paths . --paths-only` - derived from the tree at build
+# time by the same discovery the build itself uses, so the dependency set and the build set cannot
+# drift apart. (Until 2026-12-15 the list came from the retired marker generator's --print-kept; the
+# replacement invocation was MEASURED set-equal to it at the same commit, in the dev pin and in this
+# base image: team/epic/epic-1-ros2/acceptance/T139/raw/02b-colcon-list-paths-devpin.txt. In a fully-fetched tree the two rules
+# coincide only while the marker touch above exists - see 02c-fetched-gitlink-boundary.txt beside it
+# - which is why the named guard stays.)
+# colcon writes a log/ dir into this stage's copy of the workspace; the stage is never shipped, only
+# /apt-install_list leaves it, so that dirt is stage-local and harmless.
 FROM fetch AS dependencies
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -200,7 +215,7 @@ WORKDIR /opt/open_mower_ros
 ENV ROSDEP_ALLOWED_UNRESOLVED="joint_state_controller"
 
 RUN apt-get update && \
-    bash docker/gen-colcon-ignore.sh --print-kept > /kept_packages.txt && \
+    colcon list --base-paths . --paths-only > /kept_packages.txt && \
     cat /kept_packages.txt && \
     rosdep install --from-paths $(cat /kept_packages.txt) --ignore-src --rosdistro ${ROS_DISTRO} -r --simulate > /rosdep-sim.txt 2> /rosdep-stderr.txt ; \
     rosdep_unresolved=$(sed -n 's/.*Cannot locate rosdep definition for \[\([^]]*\)\].*/\1/p' /rosdep-sim.txt /rosdep-stderr.txt | sort -u) ; \
@@ -248,7 +263,8 @@ RUN bash -c "source /opt/ros/$ROS_DISTRO/setup.bash && source /opt/prebuilt/slic
     colcon build --packages-ignore slic3r_wrapper --event-handlers console_direct+ && \
     echo '=============================================================' && \
     echo 'IMAGE BUILD COVERAGE - this is not a statement that the product works' && \
-    bash docker/gen-colcon-ignore.sh | grep -E '^== (examined|excluded|kept|UNKNOWN)' && \
+    echo 'packages in this tree, counted by colcon list (zero tracked markers; fetched gitlinks are marker-excluded):' && \
+    colcon list --base-paths . --paths-only | wc -l && \
     echo 'built packages:' && ls install && \
     echo 'slic3r_wrapper: NOT in that list by design - built in the slic3r stage, installed to /opt/prebuilt/slic3r, excluded from this build' && \
     echo '============================================================='"

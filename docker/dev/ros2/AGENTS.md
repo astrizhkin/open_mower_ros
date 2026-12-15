@@ -87,10 +87,13 @@ colcon stamps its own elapsed time on the first line — `[0.298s]` in that run,
 three path lines carry no stamp.
 
 A `COLCON_IGNORE` inside a submodule belongs to the fork, so it **cannot be versioned
-from this repository**: it is a build-time step. Two consequences people get wrong: a tree-clean proof must be
-taken **without** the marker (while it exists, `git status --porcelain` prints ` M src/lib/Slic3r`, which is
-the marker, not an edit), and the marker is not created by the runner — `docker/branch-check.sh` runs the
-ignore generator in **dry-run** mode, and `--apply` would write inside the submodule.
+from this repository**: it is a build-time step. Two consequences this page used to state wrongly,
+both corrected: a tree-clean proof must **expect** the marker once the runner has run — `git status
+--porcelain` prints exactly one dirty line ` M src/lib/Slic3r`, which is the marker, not an edit —
+and the marker **is** created by the runner: its gitlink step (step 8) creates it as part of the
+population precondition (task-273). The standalone ignore generator this page used to point at is
+gone — retired 2026-12-15 by owner ruling (board task-139) — and it never wrote inside a submodule
+anyway; the `docker/Dockerfile*` recipes create their own in the stage that fetches.
 
 **The submodule is fetched, not copied.** `git submodule update --init src/lib/Slic3r` runs on the host: a
 container bind-mounting a *worktree* cannot run submodule steps (the tree's `.git` entry is a pointer to a host

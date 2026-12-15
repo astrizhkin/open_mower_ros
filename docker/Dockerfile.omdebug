@@ -92,9 +92,12 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 WORKDIR /opt/open_mower_ros
 
-# This creates the sorted list of apt-get install commands.
+# This creates the sorted list of apt-get install commands. The kept-package list is what colcon's
+# own discovery sees in this tree - `colcon list --base-paths . --paths-only`, tree-derived (it
+# replaced the retired gen-colcon-ignore.sh --print-kept per the owner ruling of 2026-12-15;
+# set-equality proof: team/epic/epic-1-ros2/acceptance/T139/raw/02b-colcon-list-paths-devpin.txt).
 RUN apt-get update && \
-    bash docker/gen-colcon-ignore.sh --print-kept > /kept_packages.txt && \
+    colcon list --base-paths . --paths-only > /kept_packages.txt && \
     cat /kept_packages.txt && \
     rosdep install --from-paths $(cat /kept_packages.txt) --ignore-src --rosdistro ${ROS_DISTRO} -r --simulate | \
     sed --expression '1d' | sort | tr -d '\n' | sed --expression 's/  apt-get install//g' > /apt-install_list \
@@ -127,7 +130,8 @@ RUN bash -c "source /opt/ros/$ROS_DISTRO/setup.bash && \
     colcon build --event-handlers console_direct+ && \
     echo '=============================================================' && \
     echo 'IMAGE BUILD COVERAGE - this is not a statement that the product works' && \
-    bash docker/gen-colcon-ignore.sh | grep -E '^== (examined|excluded|kept|UNKNOWN)' && \
+    echo 'packages in this tree, counted by colcon list (zero tracked markers; fetched gitlinks are marker-excluded):' && \
+    colcon list --base-paths . --paths-only | wc -l && \
     echo 'built packages:' && ls install && \
     echo '============================================================='"
 

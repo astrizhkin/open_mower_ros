@@ -1,11 +1,14 @@
 # open_mower_ros — agent guide
 
-The ROS 2 (ament / colcon) workspace for the Striga mower: **how many packages are examined, built and
-excluded is what `./docker/gen-colcon-ignore.sh` prints in its dry run** — the `== examined:`,
-`== kept (ament -> built by colcon):` and `== excluded (catkin -> COLCON_IGNORE):` lines. Read those
-counts from its output; do not carry them in your head and do not restate them in a header — a number
+The ROS 2 (ament / colcon) workspace for the Striga mower: **how many packages the tree holds and
+builds is what the instruments print, never what a header carries** — `python3 -B tools/package_state.py
+check` prints the package-state count (`CHECK PASS: … (N packages)`), `colcon list --base-paths .`
+indexes what colcon will build, and `colcon build` prints its own `Summary:` line. Read the counts
+from their output; do not carry them in your head and do not restate them in a header — a number
 in a header gets read as a gate even when the prose disclaims it, and the counts move every time a
-package is ported.
+package is ported. (Until 2026-12-15 the counts also came from `./docker/gen-colcon-ignore.sh`'s dry
+run `==` lines; the owner ruling of that date retired the generator — zero catkin manifests and zero
+tracked COLCON_IGNORE markers survived it — see `docker/README.md`.)
 What the system *is* and how it meets its five neighbours: [README.md](README.md). The MQTT topic
 contract: [MQTT.md](MQTT.md).
 
@@ -17,10 +20,12 @@ their expected exit codes, and the one output line that proves each worked.
 
 **The repository root is `/ws` inside the container — and the image's shell starts at `/`, not at
 `/ws`.** Every block below therefore begins with `cd /ws`. Skip it and the relative paths resolve
-against `/`: the generator exits **127** (`No such file or directory`) and the instruments exit **2**
-(`can't open file '//tools/check_manifests.py'`). **2 is the dangerous one**: it is the instruments'
+against `/`: the instruments exit **2**
+(`can't open file '//tools/check_manifests.py'`). **2 is the dangerous one**: the instruments'
 own *"could not ask"* code, so a literal reading of the exit-code convention points at a broken tool
-when the truth is *you are not where you think you are*.
+when the truth is *you are not where you think you are*. (A relative-path script that no longer
+exists — like the retired `docker/gen-colcon-ignore.sh` — exits **127**; that code means *file not
+found*, never *check failed*.)
 
 The one line that does **not** need the `cd` is the runner: `docker/branch-check.sh` cds to its own
 repository root itself, which is exactly why that line works from anywhere and the bare ones do not.
@@ -41,7 +46,7 @@ docker run --rm --platform linux/amd64 -v "$WS/wt-<id>":/ws \
 # BRANCH CHECK PASSED: <n> steps, every one exit 0.
 ```
 
-The runner's steps, in order: manifests, the ignore-marker dry run, the config census pair, the
+The runner's steps, in order: manifests, the package-state census (pre-build), the config census pair, the
 **vendored-serial blob-set check** (the six vendored `serial` library files, bytes AND git modes),
 the dev recipe-vs-image check, the **production recipes vs configure-time source paths** check, the
 gitlink preconditions (every submodule the tree declares: populated, and marked if its own manifest
@@ -72,8 +77,9 @@ not build; the RTK/NTRIP client is not a submodule in this tree, it is the distr
 `open_mower`'s own `<exec_depend>`. A gitlink whose manifest is **not** catkin is printed and left unmarked —
 whether such a submodule should be built is a decision, and the printed line is where a reader sees
 that nobody made one. Those markers **cannot be committed**: a file inside a submodule belongs to the
-fork. `./docker/gen-colcon-ignore.sh --apply` must not be pointed at them either — that writes into a
-submodule and reports the superproject as modified; the runner creates them itself, and the production
+fork. There is no standalone ignore generator left to point at them — the one that existed was
+retired by owner ruling 2026-12-15 (board task-139), and it never wrote inside a gitlink path
+anyway; the runner creates them itself, and the production
 recipes create their own in the stage that fetches.
 
 **What the clean-tree stamp reads in a populated tree:** once the runner has run, `git status
@@ -89,8 +95,9 @@ cd /ws                                     # the image's shell starts at / — s
 colcon build --merge-install
 # exit 0. the proving line is colcon's own — quote it, never a hand-timed number:
 # Summary: <n> packages finished [<time>]
-# `<n>` is the kept count printed by `./docker/gen-colcon-ignore.sh` in the same tree; read both
-# from the same run. No count is carried on this page: they move with every port, and a number
+# `<n>` must match the counts printed by `python3 -B tools/package_state.py check` and by
+# `colcon list --base-paths .` in the same tree; read all from the same run. No count is carried on
+# this page: they move with every port, and a number
 # written here goes false before the next merge does.
 # Say, for every build you report, whether it was COLD (build/install/log removed first) or
 # INCREMENTAL (reused a previous build tree). The same exit code means different things in the
@@ -186,7 +193,7 @@ Each owns the commands that live in its own directory; none of them restate the 
 
 | page | owns |
 |---|---|
-| [docker/AGENTS.md](docker/AGENTS.md) | the ignore generator, the container form, container cleanup |
+| [docker/AGENTS.md](docker/AGENTS.md) | the container form, container cleanup |
 | [docker/dev/ros2/AGENTS.md](docker/dev/ros2/AGENTS.md) | the ROS 2 dev image recipe and dev container |
 | [tools/AGENTS.md](tools/AGENTS.md) | the tree-side check instruments in `tools/` |
 | [src/open_mower/launch/AGENTS.md](src/open_mower/launch/AGENTS.md) | the launch tree, the launch-side gates, and the live endpoint-pair check |

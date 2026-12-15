@@ -2,9 +2,11 @@ cmake_minimum_required(VERSION 3.8)
 project(range_sensor_layer)
 
 # ROS 2 (Jazzy) / nav2 1.3.14 build. This package was catkin + costmap_2d on the ROS 1
-# line and was excluded from the build by a COLCON_IGNORE marker; the marker is removed
-# in the same commit as this file (docker/gen-colcon-ignore.sh removes stale markers
-# itself, so the marker set stays a property of the tree).
+# line and was excluded from the build by a COLCON_IGNORE marker; the marker was removed
+# in the same commit as this file — at the time by the tree-derived generator
+# (docker/gen-colcon-ignore.sh, retired 2026-12-15 by owner ruling, board task-139), which
+# kept the marker set a property of the tree; today a stale marker against an ament package
+# is caught as an EXCLUSION CONFLICT by tools/package_state.py check.
 #
 # No dual-compat conditional anywhere in this package (TEAM.md §7.1.1): the ROS 1 form
 # is the baseline line's, and it is not carried here.

@@ -70,7 +70,7 @@ colcon builds, which is what a gate over the built artifact should be answering 
 **The tree it answers about is named, and an unusable root is refused.** The banner prints
 `under <root>`, because a green line that never says *which* tree it measured is an
 ambiguous subject; the siblings name theirs the same way (`check_manifests.py` prints `…
-found under %s`, `gen-colcon-ignore.sh` prints `under /ws`). `--tree` must name an
+found under %s`; the retired `docker/gen-colcon-ignore.sh` printed `under /ws`). `--tree` must name an
 existing directory: `--tree ""` — the unset-shell-variable shape, `--tree "$WT"` with `WT`
 empty, which `os.path.join("", path)` used to turn into the **cwd** — and `--tree <a
 regular file>` are refused by name with the usage line, exit **2**. The sibling cited for
