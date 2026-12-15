@@ -99,15 +99,16 @@ this is the one place that says so:
 | ODrive | **mapped** from the ODrive error word ([`ODriveDrive.hpp:55`](../mower_comms/src/ODriveDrive.hpp#L55), [`:96-113`](../mower_comms/src/ODriveDrive.hpp#L96)) |
 
 It is not decorative: `mower_comms` ORs the four wheel values and sends them **back down to the low-level board**
-([`:482-483`](../mower_comms/src/mower_comms.cpp#L482)). On the xesc family that is an OR of two zeros. The
-variant pages ([`vesc_driver`](../lib/xesc_ros/vesc_driver/README.md),
-[`xesc_2040_driver`](../lib/xesc_ros/xesc_2040_driver/README.md),
-[`xesc_yfr4_driver`](../lib/xesc_ros/xesc_yfr4_driver/README.md),
+([`:482-483`](../mower_comms/src/mower_comms.cpp#L482)). On the xesc family that is an OR of two zeros. The variant pages ([`vesc_driver`](../lib/xesc_ros/vesc_driver/README.md),
 [`hoverboard-driver`](../lib/hoverboard-driver/README.md)) describe the sources; they do not restate this table.
+The `xesc_2040_driver` and `xesc_yfr4_driver` pages linked here until 2026-12-15 went with their packages (owner
+ruling, board task-136); the 2040/yfr4 rows of the table above are now historical — those drive paths no longer
+exist in this tree.
 
 The same "a zero that reads as a reading" family applies to the numeric fields: `rpm` is measured on one variant,
 derived on another, and **never assigned** on a third (`task-61`), and `temperature_motor` / `temperature_pcb`
-are left unset by `xesc_yfr4_driver`, so [`:331-332`](../mower_comms/src/mower_comms.cpp#L331) copies a zero into
+were left unset by `xesc_yfr4_driver` (package deleted 2026-12-15, board task-136 — the finding stays as the record
+of why the zero reached the message), so [`:331-332`](../mower_comms/src/mower_comms.cpp#L331) copies a zero into
 the message. `rpm` is `int16` ([`msg/ESCStatus.msg:14`](msg/ESCStatus.msg#L14)) — a ceiling of 32767 that a mow
 motor can plausibly exceed if the units are ever changed.
 

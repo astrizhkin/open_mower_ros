@@ -20,8 +20,10 @@ namespace xesc_driver  {
      * ESC driver that names, behind the `xesc_interface` base.
      *
      * This build supports `xesc_mini` (the VESC driver) only. `xesc_2040` and `xesc_yfr4`
-     * are still catkin packages excluded from the build, so naming them is a configuration
-     * error this class answers with a named refusal rather than a linker error or a crash:
+     * named drivers that were catkin packages excluded from the build and were deleted from
+     * the tree on 2026-12-15 by owner ruling (board task-136, VESC being the shipping
+     * hardware), so naming them is a configuration error this class answers with a named
+     * refusal rather than a linker error or a crash:
      * h2-brief §3.2 rules the response (log the offending value, hold no driver, and leave
      * the exit decision to the caller — no shutdown call from inside a library).
      */
