@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # sim-up.sh - broker + simulation container for the dev harness (TEAM.md §4.3, §4.4).
 #
-#   bash docker/dev/sim-up.sh            # headless (the only mode that works here)
-#   bash docker/dev/sim-up.sh --gui      # refuses, and says why
+#   bash tools/sim-up.sh            # headless (the only mode that works here)
+#   bash tools/sim-up.sh --gui      # refuses, and says why
 #
 # Exit codes - the same contract smoke.sh documents, because a reader scripts against
 # both:
@@ -49,15 +49,18 @@ for a in "$@"; do
 done
 
 # Workspace root: $WS if set, otherwise derived from where this script lives
-# (docker/dev -> open_mower_ros -> src -> workspace). Never a hardcoded /home/...
+# (tools -> open_mower_ros -> src -> workspace). Never a hardcoded /home/...
 DEV_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WS=${WS:-"$(cd "$DEV_DIR/../../../.." && pwd)"}
+WS=${WS:-"$(cd "$DEV_DIR/../../.." && pwd)"}
 REPO="$WS/src/open_mower_ros"
 # Every bind source below goes through $REPO, not through $DEV_DIR. The script may
 # be reached through a path the Docker daemon cannot see (an agent or nested
 # container mounts the same tree elsewhere); the daemon validates bind sources
 # against its own filesystem, so mixing the two views produces "outside allowed
 # roots" on some mounts and not others. One path, derived once, is the fix.
+# DEV is the CONF directory: mosquitto.dev.conf stayed in docker/dev when the
+# scripts moved to tools/ (owner ruling 2026-12-15) — DEV deliberately names the
+# old directory, because that is where the config file is.
 DEV="$REPO/docker/dev"
 
 IMAGE=${SIM_IMAGE:-striga-omdebug}
@@ -97,7 +100,7 @@ if [ -n "$PROBE_ERR" ]; then
     # discarding it - the README tells the reader to read the path out of it.
     echo "    the daemon said: $(echo "$PROBE_ERR" | head -2 | tr '\n' ' ')"
     echo "        Set WS to the path the DAEMON sees and re-run, e.g.:"
-    echo "          WS=/path/the/daemon/sees bash docker/dev/sim-up.sh"
+    echo "          WS=/path/the/daemon/sees bash tools/sim-up.sh"
     exit 4
 fi
 
@@ -208,5 +211,5 @@ fi
 echo "    (no log line yet is not a failure - see the comment above)"
 echo "    roslaunch is PID 1 in $NAME - docker owns its lifetime, docker rm is the shutdown"
 
-echo "== up. Next: bash docker/dev/smoke.sh   (it waits for readiness; do not add a sleep)"
-echo "   Teardown: bash docker/dev/sim-down.sh"
+echo "== up. Next: bash tools/smoke.sh   (it waits for readiness; do not add a sleep)"
+echo "   Teardown: bash tools/sim-down.sh"

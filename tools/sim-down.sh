@@ -2,7 +2,7 @@
 # sim-down.sh - rule 15 as a command: remove what this harness started, and PROVE
 # nothing of ours was left behind.
 #
-#   bash docker/dev/sim-down.sh
+#   bash tools/sim-down.sh
 #
 # Exit codes:
 #   0  nothing harness-owned remains, and the host directories it must not touch are
@@ -27,7 +27,7 @@
 set -o pipefail
 
 DEV_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WS=${WS:-"$(cd "$DEV_DIR/../../../.." && pwd)"}
+WS=${WS:-"$(cd "$DEV_DIR/../../.." && pwd)"}   # tools -> open_mower_ros -> src -> workspace
 PREFIX=${OMQA_PREFIX:-omqa}
 NAME=${SIM_NAME:-$PREFIX-dev}
 BROKER=${PREFIX}-broker

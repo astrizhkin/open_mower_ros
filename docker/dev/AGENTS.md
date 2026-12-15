@@ -1,11 +1,13 @@
 # docker/dev/ — agent guide
 
-The development harness of this repository, in one directory: the **ROS 2 dev image** — its recipe
-(`Dockerfile`) and the dev-container shape (`run.sh`) — and the **ROS 1 simulation harness**
-(`sim-up.sh` / `sim-down.sh` / `smoke.sh` / `motion_check.py` / `mosquitto.dev.conf` + the runbook
-below). Per the owner ruling of 2026-12-15 (board task-141) the human-facing document and the agent
-document are **one page**: the human sections sit on top, the verified agent commands below. The
-`README.md` beside this page is a two-line pointer to it, not a second page.
+The development harness of this repository: the **ROS 2 dev image** — its recipe (`Dockerfile`) — and
+the **ROS 1 simulation harness** runbook below. The five scripts that used to sit in this directory
+(`run.sh`, `sim-up.sh`, `sim-down.sh`, `smoke.sh`, `motion_check.py`) moved to **`tools/`** at the
+repository root per a later owner ruling of 2026-12-15 (board task-142); `mosquitto.dev.conf` stayed
+here, and `sim-up.sh` still binds it from here. Per the owner ruling of 2026-12-15 (board task-141)
+the human-facing document and the agent document are **one page**: the human sections sit on top, the
+verified agent commands below. The `README.md` beside this page is a two-line pointer to it, not a
+second page.
 
 **Dev-only. Nothing here is installed on a mower, and nothing here is part of the production image
 path.** Nothing in this directory is referenced by `Dockerfile`, `Dockerfile.omdebug`,
@@ -30,7 +32,7 @@ can and cannot see of the ROS 1 side — and the open bridge decision — is und
 ## Paths: what the shell sees is not always what the daemon sees
 
 Plain `docker`, no compose. Run from anywhere; the workspace root is `$WS` if you set
-it, otherwise it is derived from this directory.
+it, otherwise it is derived from the script's own location in `tools/`.
 
 **If you are running from inside another container or an agent sandbox**, the path
 this shell sees is not always the path the Docker daemon sees, and the daemon
@@ -38,7 +40,7 @@ validates bind sources against *its* filesystem. `sim-up.sh` probes that first a
 tells you; the fix is to pass the daemon's path:
 
 ```bash
-WS=/path/the/daemon/sees bash src/open_mower_ros/docker/dev/sim-up.sh
+WS=/path/the/daemon/sees bash src/open_mower_ros/tools/sim-up.sh
 ```
 
 **How to find that path:** run it once **without** `WS`. The guard denies the bind and
@@ -47,13 +49,20 @@ root it prints. Worked example, from this host's actual denial
 `outside allowed roots [/home/andy/Projects/dsh/dsh-workspace]`:
 
 ```bash
-WS=/home/andy/Projects/dsh/dsh-workspace/striga bash src/open_mower_ros/docker/dev/sim-up.sh
+WS=/home/andy/Projects/dsh/dsh-workspace/striga bash src/open_mower_ros/tools/sim-up.sh
 ```
 
 (`docker inspect` on another container is not an option here: the guard denies it, so the
 denial is the only instrument.)
 
 ## The ROS 1 sim harness — build, start the simulation, prove it moves
+
+**Dated note, 2026-12-15 (board task-142): paths moved.** The scripts of this harness (`sim-up.sh`,
+`sim-down.sh`, `smoke.sh`, `motion_check.py`) now live in [`../../tools/`](../../tools/) at the
+repository root; `mosquitto.dev.conf` stayed in this directory and `sim-up.sh` binds it from there.
+The command examples below carry the **live** paths. The observation table, the run narratives and
+the era prose quote the harness by file **name** and keep their original wording — historical
+records keep their wording, live instructions follow the move.
 
 ### Prerequisites (all three must already be true)
 
@@ -75,7 +84,7 @@ improvise a second recipe here.
 ### Start
 
 ```bash
-bash src/open_mower_ros/docker/dev/sim-up.sh
+bash src/open_mower_ros/tools/sim-up.sh
 ```
 
 Creates the `omqa-*` network and broker (eclipse-mosquitto:2 with
@@ -95,7 +104,7 @@ networking, both denied by the Docker guard in this workspace (TEAM.md §1.2).
 ### Prove it moves
 
 ```bash
-bash src/open_mower_ros/docker/dev/smoke.sh
+bash src/open_mower_ros/tools/smoke.sh
 ```
 
 Readiness gate → `botctrl status --once` → one `start-mowing` → 60 s motion check on
@@ -166,15 +175,15 @@ mowing command at all. `smoke.sh` checks the state first and exits **3** with
 "NOT A CLEAN RUN" rather than waiting for a state that will never arrive:
 
 ```bash
-bash src/open_mower_ros/docker/dev/sim-down.sh
-bash src/open_mower_ros/docker/dev/sim-up.sh
-bash src/open_mower_ros/docker/dev/smoke.sh
+bash src/open_mower_ros/tools/sim-down.sh
+bash src/open_mower_ros/tools/sim-up.sh
+bash src/open_mower_ros/tools/smoke.sh
 ```
 
 ### Teardown (part of the test, not an afterthought)
 
 ```bash
-bash src/open_mower_ros/docker/dev/sim-down.sh
+bash src/open_mower_ros/tools/sim-down.sh
 ```
 
 Removes everything **labelled** `omqa.prefix=$PREFIX` — the sim container, the broker,
@@ -459,8 +468,11 @@ are owned by `docker/AGENTS.md`.
 
 ### The dev container — `run.sh`, named, and **not runnable on this host**
 
+The script lives in [`../../tools/run.sh`](../../tools/run.sh) since the 2026-12-15 move; the page and
+its rationale stay here.
+
 ```bash
-bash docker/dev/run.sh jazzy         # NOT runnable as it stands — the shape to run is the probe block above
+bash tools/run.sh jazzy              # NOT runnable as it stands — the shape to run is the probe block above
 ```
 
 **No exit code and no proving line, because running it as it stands breaks rules on this host** (board
