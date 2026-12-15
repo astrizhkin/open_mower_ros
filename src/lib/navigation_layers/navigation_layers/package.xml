@@ -9,7 +9,10 @@
     <buildtool_depend>catkin</buildtool_depend>
     <exec_depend>range_sensor_layer</exec_depend>
     <exec_depend>contact_sensor_layer</exec_depend>
-    <exec_depend>social_navigation_layers</exec_depend>
+    <!-- social_navigation_layers was listed here until it was DELETED by owner ruling
+         2026-12-15 (task-137, "just delete social_navigation_layers for now"); the era
+         list is in git history through 604a2da. This metapackage itself stays catkin
+         under its COLCON_IGNORE, unchanged. -->
     <export>
         <metapackage/>
     </export>

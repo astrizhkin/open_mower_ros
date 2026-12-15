@@ -60,7 +60,10 @@ MIGRATED = "migrated"
 ABSENT = "absent"
 STATES = (LIVE_DR, MIGRATED, ABSENT)
 
-# state of the fixture as pinned: 2 live-dr, 5 migrated, 0 absent (7 files).
+# state of the fixture as pinned: 0 live-dr, 6 migrated, 0 absent (6 files).
+# (The line before task-137 read "2 live-dr, 5 migrated, 0 absent" and had gone stale at
+# the task-193 flip, which left 1/6/0 — fixed while the entry set moved; the census
+# output, not this line, is the authority.)
 # Counted from fixture.FILES, not carried by hand — census.json's totals_reported
 # block is the same three numbers, produced by census.py from this file.
 FILES = {
@@ -155,13 +158,14 @@ FILES = {
             "antiwindup", "d", "f", "i", "i_clamp_max", "i_clamp_min", "p",
         ],
     },
-    "src/lib/navigation_layers/social_navigation_layers/cfg/ProxemicLayer.cfg": {
-        "state": LIVE_DR,
-        "port": None,
-        "names": [
-            "amplitude", "covariance", "cutoff", "enabled", "factor", "keep_time",
-        ],
-    },
+    # DELETED ENTRY (task-137, 2026-12-15): social_navigation_layers/cfg/ProxemicLayer.cfg
+    # (6 names: amplitude covariance cutoff enabled factor keep_time). The package was
+    # DELETED by owner ruling 2026-12-15 ("just delete social_navigation_layers for now"),
+    # not ported — so the docstring's deletion rule applies (delete the entry), not the
+    # port rule (flip to migrated). The red that preceded the deletion is recorded at
+    # team/epic/epic-1-ros2/acceptance/T137/raw/10-census-red-before-entry-removal.txt.
+    # Name set and .cfg bytes: git history (package present through 604a2da) plus the
+    # archived revival reference at team/epic/epic-1-ros2/acceptance/T137/port-reference/.
     "src/lib/navigation_layers/contact_sensor_layer/cfg/ContactSensorLayer.cfg": {
         "state": MIGRATED,
         "port": (

@@ -196,10 +196,12 @@ to be done by hand rather than by grep:
 
 ## Why this table matters more than it looks
 
-The dynamic-reconfigure census is **134 parameters** across seven `.cfg` files (FTCPlanner 35, MowerLogic 61,
+The dynamic-reconfigure census was **134 parameters** across seven `.cfg` files (FTCPlanner 35, MowerLogic 61,
 RangeSensorLayer 14, Hoverboard 7, ProxemicLayer 6, MowerSimulation 8, ContactSensorLayer 3), counted with `\.add(`
-excluding `add_group`. **That number is a floor**, and this directory is most of what sits below it: everything here
-is a parameter with no `.cfg`, no generator, and no runtime interface.
+excluding `add_group`; it is **128 across six** on this branch since `social_navigation_layers` (ProxemicLayer, 6)
+was deleted on 2026-12-15 by owner ruling (task-137) — the fixture entry went with the package, and `census.py`
+prints the current figures on every run. **That number is a floor**, and this directory is most of what sits below
+it: everything here is a parameter with no `.cfg`, no generator, and no runtime interface.
 
 **No `dynamic_reconfigure` spawner exists anywhere in the launch tree.** So every value on this page is applied
 **once, at startup**, and nothing changes it while the machine runs. That makes these files the only durable record
