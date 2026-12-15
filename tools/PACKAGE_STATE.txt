@@ -9,7 +9,7 @@
 # a gitlink — a path whose entry in the git index is mode 160000 — is a submodule
 #   commit pointer, not a package of this repository: nothing under one is listed,
 #   whether or not the submodule happens to be populated in this worktree.
-# total packages: 30  ament-no-targets=3, interfaces-only (7 unbuilt source files)=1, ros1-not-built (0 source files)=1, ros2-code=21, ros2-msgs=4
+# total packages: 29  ament-no-targets=3, interfaces-only (7 unbuilt source files)=1, ros2-code=21, ros2-msgs=4
 # name	build_type	state	path
 contact_sensor_layer	ament_cmake	ros2-code	src/lib/navigation_layers/contact_sensor_layer
 e3_lib	ament_cmake	ros2-code	src/lib/e3_lib
@@ -23,7 +23,6 @@ mower_map	ament_cmake	ros2-code	src/mower_map
 mower_msgs	ament_cmake	ros2-msgs	src/mower_msgs
 mower_simulation	ament_cmake	ros2-code	src/mower_simulation
 mower_utils	ament_cmake	ros2-code	src/mower_utils
-navigation_layers	catkin	ros1-not-built (0 source files)	src/lib/navigation_layers/navigation_layers
 odrive_can	ament_cmake	ros2-code	src/lib/ros_odrive/odrive_node
 odrive_ros_control	ament_cmake	ros2-code	src/lib/ros_odrive/odrive_ros_control
 open_mower	ament_cmake	ament-no-targets	src/open_mower
