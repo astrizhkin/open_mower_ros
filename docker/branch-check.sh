@@ -331,7 +331,7 @@ run_step 4 "plain_reads --expect"   python3 -B tools/config_census/plain_reads.p
 
 run_step 5 "serial blob set (bytes + git modes)" python3 -B tools/serial_blob_check.py
 
-RECIPE_ARGS=(--dockerfile docker/dev/ros2/Dockerfile)
+RECIPE_ARGS=(--dockerfile docker/dev/Dockerfile)
 if [ -n "$IMAGE" ]; then RECIPE_ARGS+=(--image "$IMAGE"); fi
 run_step 6 "image recipe vs image"  python3 -B tools/image_recipe_check.py "${RECIPE_ARGS[@]}"
 

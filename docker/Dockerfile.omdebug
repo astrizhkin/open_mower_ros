@@ -18,7 +18,7 @@
 # old `--print-kept` output, in the dev pin and in the prod base image - proof at
 # team/epic/epic-1-ros2/acceptance/T139/raw/02b-colcon-list-paths-devpin.txt (and its -rosbase twin).
 # A green here means: the built subset compiles.
-# It does not mean the mower runs. See docker/dev/ros2/README.md for what each package IS
+# It does not mean the mower runs. See docker/dev/AGENTS.md for what each package IS
 # (message package vs code) - a colcon count cannot say that.
 #
 # BUILD (this host requires the legacy builder):

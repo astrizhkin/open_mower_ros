@@ -44,7 +44,7 @@ WHAT IT ASSERTS, AND WHAT IT ONLY REPORTS — the judgement, stated because it i
    signal: families come from declared ∪ installed, so a family the recipe never mentions is
    still named and counted.
 
-SCOPE — exactly one recipe is compared: `docker/dev/ros2/Dockerfile`, the default and what
+SCOPE — exactly one recipe is compared: `docker/dev/Dockerfile`, the default and what
 `docker/branch-check.sh` passes. The production recipe `docker/Dockerfile.proxy` — the one the
 release ships — is compared by nothing in this tree (rule 16: devops owns it, and the release
 image is not built on this host). A green run here is not coverage of the shipped image.
@@ -96,7 +96,7 @@ import subprocess
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_DOCKERFILE = "docker/dev/ros2/Dockerfile"
+DEFAULT_DOCKERFILE = "docker/dev/Dockerfile"
 DPKG_STATUS = "/var/lib/dpkg/status"
 FAMILY_DETAIL_CAP = 6  # names printed per family before "… and N more"
 

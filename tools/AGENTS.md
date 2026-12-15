@@ -91,7 +91,7 @@ python3 -B tools/serial_blob_check.py
 # Transcripts: `team/epic/epic-1-ros2/acceptance/T66/raw/` and
 # `team/epic/epic-1-ros2/acceptance/T75/raw/`.
 
-python3 -B tools/image_recipe_check.py --dockerfile docker/dev/ros2/Dockerfile --image <ref-or-id>
+python3 -B tools/image_recipe_check.py --dockerfile docker/dev/Dockerfile --image <ref-or-id>
 # exit 0. proving line (run inside the dev image, self mode, arch x86_64):
 #    ASSERTED  every declared package is installed in the image: <n> of <n> found, 0 missing
 # exit 2 = CANNOT ASK: the recipe parsed to zero packages, or no image was named on a docker host.
@@ -188,7 +188,7 @@ is a different number and both are printed.
   `team/tools/launch/`, and their command lines are in `team/tools/README.md`, not on any page here.
 - **`image_recipe_check.py` compares exactly one recipe, in one direction.** It reads the
   `--dockerfile` you hand it, and the branch-verification runner hands it
-  `docker/dev/ros2/Dockerfile`. It asserts only *declared ⊆ installed* — and reports the reverse with
+  `docker/dev/Dockerfile`. It asserts only *declared ⊆ installed* — and reports the reverse with
   counts, because the base image alone carries hundreds of undeclared packages. **The production
   recipes are not its subject and never can be:** `docker/Dockerfile` and `docker/Dockerfile.proxy`
   declare no apt names at all, and the desktop twin `docker/Dockerfile.omdebug` adds nothing beyond
