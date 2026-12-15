@@ -22,8 +22,10 @@ it is now derived by **colcon's own discovery** instead of a script that pre-wro
 
 - the kept-package list the recipes scope rosdep with is `colcon list --base-paths . --paths-only`
   (measured set-equal to the retired `--print-kept` at the same commit, in the dev pin AND the prod
-  base image: `team/epic/epic-1-ros2/acceptance/T139/raw/02b`; the fetched-gitlink boundary where
-  the rules differ is raw/02c — the recipes' named-touch guard is what keeps the two coincident);
+  base image: `team/epic/epic-1-ros2/acceptance/T139/raw/02b-colcon-list-paths-devpin.txt` and its
+  `-rosbase` twin in the same directory; the fetched-gitlink boundary where
+  the rules differ is `02c-fetched-gitlink-boundary.txt` beside them — the recipes' named-touch guard
+  is what keeps the two coincident);
 - the runner's pre-build census line (step 2) is `python3 -B tools/package_state.py check`, the
   same instrument step 10 runs, and its package-state list also **hard-fails an exclusion
   conflict** — a package the list calls built while a committed `COLCON_IGNORE` excludes it.
@@ -58,7 +60,8 @@ index is unreachable — a linked worktree bind-mounted into a container has a `
 host path, so `git ls-files` dies with `fatal: not a git repository` — they fall back to the committed
 `.gitmodules` path list. Never to an existence test. Each instrument prints which source answered, so
 a count always names the rule behind it. (Colcon itself does NOT know the gitlink rule: it follows
-ignore markers. In a fetched tree an unmarked submodule IS indexed — raw/02c — which is why runner
+ignore markers. In a fetched tree an unmarked submodule IS indexed — `02c-fetched-gitlink-boundary.txt`
+in the T139 raw/ directory — which is why runner
 step 8 and the recipes' named guards stay.)
 
 Markers a populated submodule needs come from the invocation that builds that tree — the runner

@@ -16,7 +16,8 @@
 # (board task-139) retired that generator, and at retirement the tree held ZERO catkin manifests and
 # ZERO tracked COLCON_IGNORE markers. The replacement scoping invocation was measured set-equal to the
 # old `--print-kept` output, in the dev pin and in the prod base image - proof at
-# team/epic/epic-1-ros2/acceptance/T139/raw/02b.) A green here means: the built subset compiles.
+# team/epic/epic-1-ros2/acceptance/T139/raw/02b-colcon-list-paths-devpin.txt (and its -rosbase twin).
+# A green here means: the built subset compiles.
 # It does not mean the mower runs. See docker/dev/ros2/README.md for what each package IS
 # (message package vs code) - a colcon count cannot say that.
 #
@@ -178,8 +179,9 @@ RUN bash -c "source /opt/ros/$ROS_DISTRO/setup.bash && \
 # time by the same discovery the build itself uses, so the dependency set and the build set cannot
 # drift apart. (Until 2026-12-15 the list came from the retired marker generator's --print-kept; the
 # replacement invocation was MEASURED set-equal to it at the same commit, in the dev pin and in this
-# base image: team/epic/epic-1-ros2/acceptance/T139/raw/02b. In a fully-fetched tree the two rules
-# coincide only while the marker touch above exists - raw/02c - which is why the named guard stays.)
+# base image: team/epic/epic-1-ros2/acceptance/T139/raw/02b-colcon-list-paths-devpin.txt. In a fully-fetched tree the two rules
+# coincide only while the marker touch above exists - see 02c-fetched-gitlink-boundary.txt beside it
+# - which is why the named guard stays.)
 # colcon writes a log/ dir into this stage's copy of the workspace; the stage is never shipped, only
 # /apt-install_list leaves it, so that dirt is stage-local and harmless.
 FROM fetch AS dependencies

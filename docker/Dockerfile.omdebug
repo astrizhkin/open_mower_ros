@@ -95,7 +95,7 @@ WORKDIR /opt/open_mower_ros
 # This creates the sorted list of apt-get install commands. The kept-package list is what colcon's
 # own discovery sees in this tree - `colcon list --base-paths . --paths-only`, tree-derived (it
 # replaced the retired gen-colcon-ignore.sh --print-kept per the owner ruling of 2026-12-15;
-# set-equality proof: team/epic/epic-1-ros2/acceptance/T139/raw/02b).
+# set-equality proof: team/epic/epic-1-ros2/acceptance/T139/raw/02b-colcon-list-paths-devpin.txt).
 RUN apt-get update && \
     colcon list --base-paths . --paths-only > /kept_packages.txt && \
     cat /kept_packages.txt && \
