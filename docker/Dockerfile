@@ -24,15 +24,18 @@
 # BUILD (this host requires the legacy builder):
 #   DOCKER_BUILDKIT=0 docker build --platform linux/arm64 -f docker/Dockerfile -t striga-om:jazzy .
 # DESKTOP VARIANT (task-109, team bench/interactive use — discipline in docker/AGENTS.md §Headless QA):
-#   the SAME recipe through docker/Dockerfile.desktop-prod-ros2 (this file with one line changed, see
-#   the BASE_IMAGE block below):  -f docker/Dockerfile.desktop-prod-ros2 --platform linux/amd64
+#   the SAME recipe through docker/Dockerfile.omdebug (this file with one line changed, see the
+#   BASE_IMAGE block below):  -f docker/Dockerfile.omdebug --platform linux/amd64
 
-# ---- BASE IMAGE PARAMETER (task-109, owner order 2026-12-11) ----
+# ---- BASE IMAGE PARAMETER (task-109, owner order 2026-12-11; twin's name per owner order 2026-12-15, board task-140) ----
 # Owner order: "we need this image to be build from osrf/ros:jazzy-desktop-full". That re-founds the
-# omdebug desktop family ON THIS RECIPE: the era file docker/Dockerfile.omdebug built from
+# omdebug desktop family ON THIS RECIPE: the noetic-era omdebug recipe (the ROS 1 line's
+# docker/Dockerfile.omdebug, removed from this branch by the 2026-12-15 branch audit) built from
 # osrf/ros:noetic-desktop-full with the same stage structure (desktop base, fetch/slic3r/dependencies/
-# assemble, plotjuggler-ros added on top), and Dockerfile.desktop-prod-ros2 is the Jazzy translation —
-# this exact file with ONLY the ARG default below set to osrf/ros:jazzy-desktop-full. Same stages,
+# assemble, plotjuggler-ros added on top), and docker/Dockerfile.omdebug ON THIS BRANCH is that shape
+# translated to Jazzy — the twin of this file (formerly docker/Dockerfile.desktop-prod-ros2, renamed per
+# the owner: "it is an image built on same recipe as production headless but based on full-desktop")
+# with ONLY the ARG default below set to osrf/ros:jazzy-desktop-full. Same stages,
 # same installs, same entrypoint contract: the desktop image then carries the SHIPPING mower install,
 # not a toolchain-only derivation. The default here stays the base today's prod images were built on,
 # so the shipping image is unchanged-class.
@@ -41,8 +44,8 @@
 # end (base preprobe raw/07: desktop-full carries no PlotJuggler; board rule: "add ONLY plotjuggler
 # via apt layer on top, one line"). Regenerate + enforce:
 #   sed 's|^ARG BASE_IMAGE=.*|ARG BASE_IMAGE=osrf/ros:jazzy-desktop-full|' docker/Dockerfile \
-#     > docker/Dockerfile.desktop-prod-ros2        # then append the addendum block (task-109 round)
-#   sed '/^# ---- DESKTOP ADDENDUM/,$d' docker/Dockerfile.desktop-prod-ros2 \
+#     > docker/Dockerfile.omdebug                  # then append the addendum block (task-109 round)
+#   sed '/^# ---- DESKTOP ADDENDUM/,$d' docker/Dockerfile.omdebug \
 #     | sed 's|^ARG BASE_IMAGE=.*|ARG BASE_IMAGE=docker.io/ros:jazzy-ros-base|' \
 #     | diff - docker/Dockerfile                   # must be EMPTY: twin = prod + ARG swap + addendum only
 # (A textual include is not available here: DOCKER_BUILDKIT=0 is mandatory on this host, TEAM.md §1.2,
