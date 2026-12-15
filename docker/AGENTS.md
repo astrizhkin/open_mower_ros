@@ -120,8 +120,11 @@ Four rules this page owns:
 - **QA runs headless, from the prod image.** The bench form is
   `striga-container-ros2/bench/` (compose under the guard): broker + graph + MQTT contract checks. A QA run
   installs nothing and watches nothing through a GUI; the instrument prints the verdict.
-- **Interactive observation is the desktop image's job** (`docker/Dockerfile.desktop-prod-ros2`,
-  tag `omar-devopsbuild-omdebug:*`, built by devops under the build lock): the PROD recipe with its
+- **Interactive observation is the desktop image's job** (`docker/Dockerfile.omdebug` — the twin of
+  the prod recipe; owner branch-audit ruling 2026-12-15 gave it that name, board task-140, replacing
+  the file formerly called `Dockerfile.desktop-prod-ros2`; tag `omar-devopsbuild-omdebug:*` — the tag
+  matched the recipe name before the twin took it, built by devops under the build lock): the PROD
+  recipe with its
   `BASE_IMAGE` set to `osrf/ros:jazzy-desktop-full` plus one PlotJuggler apt layer (the desktop
   metapackage carries none — measured preprobe). It runs the identical build stages and keeps the
   prod entrypoint/env contract, and it is what the bench pins. A desktop image is never the image
@@ -131,21 +134,25 @@ Four rules this page owns:
   from osrf/ros:jazzy-desktop-full" — and that ruling stands. Measured size facts: the base is
   4.59 GB (`osrf/ros:jazzy-desktop-full` 0.11.0) vs the prod base 888 MB; the built image is
   **6.4 GB vs the prod pin 4.18 GB (+2.2 GB docker-reported)**, because the fatter base pre-ships most
-  build deps and the workspace layer shrinks accordingly. Lineage: the ROS 1-era
-  `docker/Dockerfile.omdebug` had `osrf/ros:noetic-desktop-full` as its base — this is that shape
-  translated to Jazzy, per the owner order.
+  build deps and the workspace layer shrinks accordingly. Lineage: the noetic-era omdebug recipe on
+  the ROS 1 line (`docker/Dockerfile.omdebug` there) had `osrf/ros:noetic-desktop-full` as its base —
+  this twin is that shape translated to Jazzy, and it took the era name on this branch per the same
+  owner's branch audit (2026-12-15); the ROS 1-line file of that name is no longer on this branch.
 - The thin variant `docker/Dockerfile.omdebug-ros2` (FROM the dev pin + apt GUI closure, image
-  `de3c3119…` 2.93 GB docker-reported) is a **toolchain-family** member — dev pin, not the shipping
-  install — superseded for bench use by the desktop-prod image under the same owner order.
-- PlotJuggler on Jazzy: the desktop-prod addendum layer installs **both** `ros-jazzy-plotjuggler` and
+  `de3c3119…` 2.93 GB docker-reported) was a **toolchain-family** member — dev pin, not the shipping
+  install — superseded for bench use by the desktop twin, and **deleted from this branch by the owner
+  ruling of 2026-12-15** (board task-140: "can be deleted if it is old and unused"; evidence task-85
+  in the epic). Do not confuse it with `docker/Dockerfile.omdebug`, which is the desktop twin of the
+  **prod** recipe, not a dev-pin derivation.
+- PlotJuggler on Jazzy: the desktop twin's addendum layer installs **both** `ros-jazzy-plotjuggler` and
   `ros-jazzy-plotjuggler-ros` — the `-ros` plugin layer re-added per **OWNER ORDER 2026-12-11**
-  ("it was present in original Dockerfile.omdebug"); lineage parity with the noetic-era
-  `docker/Dockerfile.omdebug`, which added `ros-noetic-plotjuggler-ros` over its desktop-full base.
+  ("it was present in original Dockerfile.omdebug"); lineage parity with the ROS 1 line's noetic-era
+  omdebug recipe, which added `ros-noetic-plotjuggler-ros` over its desktop-full base.
   The task-109 exclusion rationale is superseded — do not resurrect it. Still NOT rqt-plot territory
   (task-85 precedent stands).
-- Proposal (flag-not-fix): add `docker/Dockerfile.desktop-prod-ros2` to `DEFAULT_RECIPES` in
-  `tools/recipe_source_delete_check.py` so runner step 7 covers it automatically; until then run it
-  with an explicit `--dockerfile` (task-109 round form).
+- Executed 2026-12-15 (board task-140) — this was the task-109 flag-not-fix proposal: the twin
+  `docker/Dockerfile.omdebug` is in `DEFAULT_RECIPES` in `tools/recipe_source_delete_check.py`, so
+  runner step 7 covers it automatically; no explicit `--dockerfile` needed anymore.
 
 ## What this page does not cover
 

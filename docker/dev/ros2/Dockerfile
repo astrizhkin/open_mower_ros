@@ -386,7 +386,9 @@ RUN apt-get update && apt-get install --no-install-recommends --yes \
         socat \
     && rm -rf /var/lib/apt/lists/*
 
-# Same convention as the ROS 1 dev image (docker/Dockerfile.omdebug).
+# Same convention as the ROS 1-line dev image (the noetic-era docker/Dockerfile.omdebug over
+# there — that file is not on this branch; on this branch the name carries the desktop twin of
+# the PROD recipe, a different thing entirely).
 RUN rosdep update --rosdistro ${ROS2_DISTRO}
 
 # Nothing is built into this image and nothing is copied in: the checkout is
