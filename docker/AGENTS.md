@@ -159,7 +159,7 @@ Four rules this page owns:
 - **The branch-verification invocation is not here.** It is one line and it is owned by the repository
   root, [../AGENTS.md](../AGENTS.md). This page owns the *form*; the runner is not repeated here.
 - **The dev image build is not here.** It lives in
-  [dev/ros2/AGENTS.md](dev/ros2/AGENTS.md), and rebuilding needs the coordinator's authorisation.
+  [dev/AGENTS.md](dev/AGENTS.md), and rebuilding needs the coordinator's authorisation.
 - **The launch-side instruments are not here.** `dep_crosscheck.py` and `deployed_params_check.py` live
   under `src/open_mower/launch/tools/` and are owned by
   [../src/open_mower/launch/AGENTS.md](../src/open_mower/launch/AGENTS.md); the instruments that read

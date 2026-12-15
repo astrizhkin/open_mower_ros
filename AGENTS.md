@@ -195,7 +195,7 @@ Each owns the commands that live in its own directory; none of them restate the 
 | page | owns |
 |---|---|
 | [docker/AGENTS.md](docker/AGENTS.md) | the container form, container cleanup |
-| [docker/dev/ros2/AGENTS.md](docker/dev/ros2/AGENTS.md) | the ROS 2 dev image recipe and dev container |
+| [docker/dev/AGENTS.md](docker/dev/AGENTS.md) | the dev harness: ROS 2 dev image recipe, dev container, ROS 1 sim runbook |
 | [tools/AGENTS.md](tools/AGENTS.md) | the tree-side check instruments in `tools/` |
 | [src/open_mower/launch/AGENTS.md](src/open_mower/launch/AGENTS.md) | the launch tree, the launch-side gates, and the live endpoint-pair check |
 | [src/lib/ftc_local_planner/AGENTS.md](src/lib/ftc_local_planner/AGENTS.md) | the FTC controller plugin's own harness |

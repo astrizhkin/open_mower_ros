@@ -207,7 +207,7 @@ and returns measured paths whose geometry — pose count, length, first and last
 `test/config/ftc_planner_server.yaml` keeps a second copy of the pick, still un-run, and still at
 `GridBased.tolerance: 5.0` — **a test-config value, not the product's**, which is 0.5 with its provenance
 written in `nav2_planner_server.yaml`. **The image gap this page used to name is closed:** the dev image
-carries nav2 — `docker/dev/ros2/Dockerfile` declares six `ros-${ROS2_DISTRO}-nav2-*` packages and the pinned
+carries nav2 — `docker/dev/Dockerfile` declares six `ros-${ROS2_DISTRO}-nav2-*` packages and the pinned
 image carries ten nav2 debs (task-153 and task-180, integrated on `ros2_dev` at `d892cd7`).
 
 ## Change hazards

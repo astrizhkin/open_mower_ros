@@ -13,8 +13,8 @@ own header — do not hand-edit the twin). The name is the owner's branch-audit 
 desktop"); the image tag `omar-devopsbuild-omdebug` already matched the recipe name before the twin
 took it — a happy coincidence worth knowing when reading older round records, whose rows keep the
 former file name as history.
-`dev/` is the **development** harness: the ROS 2 dev image recipe (`dev/ros2/Dockerfile`), the ROS 1
-dev notes, and the scripts that bring up a broker and a simulation container on a workstation. Nothing
+`dev/` is the **development** harness: the ROS 2 dev image recipe (`dev/Dockerfile`), the dev runbook
+(`dev/AGENTS.md`), and the scripts that bring up a broker and a simulation container on a workstation. Nothing
 under `dev/` is installed on a mower or appears in any shipped image layer.
 
 Between them sits one shell script that describes the *branch* rather than an image:

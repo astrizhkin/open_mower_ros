@@ -4,8 +4,8 @@
 # This file exists so ROS 2 work can start before the owner has chosen a distro:
 # the distro is a build argument, never a code decision.
 #
-#   docker build --platform linux/arm64 --build-arg ROS2_DISTRO=jazzy   -t striga-ros2-dev:jazzy   docker/dev/ros2
-#   docker build --platform linux/arm64 --build-arg ROS2_DISTRO=lyrical -t striga-ros2-dev:lyrical docker/dev/ros2
+#   docker build --platform linux/arm64 --build-arg ROS2_DISTRO=jazzy   -t striga-ros2-dev:jazzy   docker/dev
+#   docker build --platform linux/arm64 --build-arg ROS2_DISTRO=lyrical -t striga-ros2-dev:lyrical docker/dev
 #
 # Day-to-day work on the x86_64 host builds the amd64 variant (TEAM.md §4.5: native, never
 # QEMU): same file, `--platform linux/amd64`, tag `striga-ros2-dev:jazzy-amd64`. Pin by image
