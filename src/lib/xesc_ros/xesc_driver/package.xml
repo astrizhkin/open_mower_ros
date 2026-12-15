@@ -23,11 +23,15 @@
   <!-- Dropped on this branch, with the reason rather than silence. The base declared ten
        dependencies (xesc_interface, xesc_2040_driver, vesc_driver, xesc_yfr4_driver,
        pluginlib, roscpp, std_msgs, xesc_msgs, serial, + the catkin buildtool):
-         * `xesc_2040_driver`, `xesc_yfr4_driver` — both remain catkin packages under a
-           COLCON_IGNORE, so depending on them would be depending on packages this workspace
-           does not produce. The façade answers those two type names with a logged refusal
-           instead (h2-brief §3.2); when they are ported, the dependency and the dispatch arm
-           come back in the same change.
+         * `xesc_2040_driver`, `xesc_yfr4_driver` — both were catkin packages under a
+           COLCON_IGNORE at the time of the port, so depending on them would be depending on
+           packages this workspace does not produce. They were then deleted from the tree
+           outright on 2026-12-15 by owner ruling (board task-136 — VESC is the shipping
+           hardware), so no future version of this manifest can name them either. The façade
+           answers those two type names with a logged refusal instead (h2-brief §3.2), and that
+           refusal is NOT retired by the deletion: the configuration surface is the deployed
+           parameter file, not the package set. If a variant is ever re-ported, the dependency
+           and the dispatch arm come back in the same change.
          * `pluginlib` — nothing here is a plugin and no plugin XML is exported (measured at
            the base: no pluginlib symbol anywhere in the package).
          * `serial` — the façade never touched the serial library; it only ever included the

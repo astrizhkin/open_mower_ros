@@ -17,10 +17,14 @@
   <!-- The exec_depend list is unchanged from the catkin form, on purpose: `xesc_driver` now
        depends on `vesc_driver` and `xesc_interface`, so the family that this branch actually
        builds is pulled transitively, and adding the ports' names here would duplicate what
-       the dependency graph already says. The two ESC variants this family does NOT build
-       (xesc_2040_driver, xesc_yfr4_driver) are deliberately absent — they are still catkin
-       packages under a COLCON_IGNORE, and a metapackage that depends on an unbuildable
-       package is how a metapackage stops being installable. -->
+       the dependency graph already says. The two ESC variants this family also used to carry
+       (xesc_2040_driver, xesc_yfr4_driver) were absent from this list for two independent
+       reasons, and only one survives: they were never in the catkin-era metapackage either,
+       and while they were on the branch they were catkin packages under a COLCON_IGNORE, so
+       depending on them would have made the metapackage uninstallable. They left the tree
+       altogether on 2026-12-15 by owner ruling (board task-136 — VESC is the shipping
+       hardware), so there is now nothing here to exclude: every name in this list is a
+       package the workspace builds. -->
 
   <export>
     <build_type>ament_cmake</build_type>

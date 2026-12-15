@@ -31,8 +31,11 @@ xesc_driver::XescDriver::XescDriver(rclcpp::Node::SharedPtr node) : node_(node) 
     } else {
         // One message for both cases — an unported *known* type and a typo — because the
         // answer is the same and the value is what the operator needs to see. The two variants
-        // this used to dispatch to (xesc_2040_driver, xesc_yfr4_driver) are still catkin
-        // packages outside the build; naming them here would not have linked.
+        // this used to dispatch to (xesc_2040_driver, xesc_yfr4_driver) were catkin packages
+        // outside the build and were deleted from the tree on 2026-12-15 by owner ruling
+        // (board task-136). The refusal survives the deletion deliberately: `xesc_type` is set
+        // from a deployed parameter file, and that file can still name a driver that no longer
+        // exists here — the operator needs a named answer, not a silent null driver.
         RCLCPP_ERROR(node_->get_logger(), kUnportedTypeMessage, xesc_type.c_str());
         xesc_driver = nullptr;
         return;

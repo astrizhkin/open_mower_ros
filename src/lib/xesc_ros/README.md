@@ -14,7 +14,8 @@ shaft speed.
 | [`xesc_interface/`](xesc_interface/include/xesc_interface/xesc_interface.h) | the abstract ESC: one header, four pure virtuals | 22 lines |
 | [`xesc_msgs/`](xesc_msgs/msg/XescState.msg) | the wire type: fault bits, connection states, telemetry | 33 + 1 lines |
 | [`xesc_driver/`](xesc_driver/src/xesc_driver.cpp) | the façade: reads one parameter, picks a variant, forwards four calls | 58 + 41 lines |
-| `vesc_driver/`, `xesc_2040_driver/`, `xesc_yfr4_driver/` | the three variants — each its own protocol, each on `serial`. Documented on their own pages ([`vesc_driver/README.md`](vesc_driver/README.md)) | ~1 900 lines total |
+| [`vesc_driver/`](vesc_driver/README.md) | the one variant this tree still has — VESC is the ruling hardware (2 752 lines of `.h`/`.cpp` incl. its scenario test) | 2 752 lines |
+| ~~`xesc_2040_driver/`, `xesc_yfr4_driver/`~~ | **deleted 2026-12-15 by owner ruling (board task-136)** — both were catkin manifests under a `COLCON_IGNORE`, so the build never saw them, no launch file named them, and no package depended on them; their variant pages went with the directories (−1 353 lines of `.h`/`.cpp`, −1 738 lines total). The façade still answers both type names with a named refusal, because `xesc_type` comes from a deployed parameter file that can outlive the package | was 717 + 636 lines |
 
 ## The ABI is four methods — and it is not a plugin
 
@@ -37,8 +38,7 @@ Each variant opens its serial port **in its constructor** — `vesc_.start(port)
 (`ros::InvalidParameterException`, [`:46`](vesc_driver/src/vesc_driver.cpp#L46)). A rewrite that wants lazy
 connect or reconnect has to add it to the interface, which changes every implementation.
 
-**The variant choice is a hard-coded `if/else`, not a plugin loader**
-([`xesc_driver.cpp:15-26`](xesc_driver/src/xesc_driver.cpp#L15)):
+**The variant choice is a hard-coded `if/else`, not a plugin loader** — in the ROS 1 form it read:
 
 ```cpp
 if(xesc_type == "xesc_2040")      { … Xesc2040Driver … }
@@ -47,10 +47,19 @@ else if (xesc_type == "xesc_yfr4"){ … XescYFR4Driver … }
 else { ROS_ERROR_STREAM(…); ros::shutdown(); xesc_driver = nullptr; }
 ```
 
-`xesc_driver` includes all three variant headers
-([`xesc_driver.h:10-12`](xesc_driver/include/xesc_driver/xesc_driver.h#L10)) and links all three
-([`CMakeLists.txt:12-14`](xesc_driver/CMakeLists.txt#L12)). An unknown value shuts the node down
-([`:22-25`](xesc_driver/src/xesc_driver.cpp#L22)).
+That was the catkin file, which H2 replaced; the three anchors below are the **catkin-era** file's lines and are
+kept as provenance for the shape, not as a pointer into the current source
+(`xesc_driver` included all three variant headers at [`xesc_driver.h:10-12`](xesc_driver/include/xesc_driver/xesc_driver.h#L10)
+and linked all three at [`CMakeLists.txt:12-14`](xesc_driver/CMakeLists.txt#L12); an unknown value shut the node
+down at [`:22-25`](xesc_driver/src/xesc_driver.cpp#L22)).
+
+**What stands on this branch** (H2 §3.2, plus the 2026-12-15 owner ruling of board task-136): the façade links
+exactly one variant — `vesc_driver` — and every other `xesc_type` gets one named refusal, `kUnportedTypeMessage`
+([`xesc_driver.h`, the `kUnportedTypeMessage` constant](xesc_driver/include/xesc_driver/xesc_driver.h#L37)),
+a null driver, and no shutdown call from inside the library
+([`xesc_driver.cpp`, the `xesc_mini` arm and its `else`](xesc_driver/src/xesc_driver.cpp#L29)). The
+`xesc_2040`/`xesc_yfr4` arms are gone with their packages; the refusal is not, because `xesc_type` arrives from a
+deployed parameter file that can outlive the package set.
 
 > **`pluginlib` is declared in all four packages and used in none of them.** It appears in
 > [`xesc_driver/package.xml:18`](xesc_driver/package.xml#L18) and in the `CATKIN_DEPENDS` of every variant,
@@ -96,7 +105,7 @@ allows — and `ros::init` names the node **`xesc_2040_driver_node`** whatever t
 
 | what | who reads it | values |
 |---|---|---|
-| `xesc_type` | `xesc_driver.cpp:15-20` | `xesc_2040`, `xesc_mini`, `xesc_yfr4` |
+| `xesc_type` | the façade dispatch (`xesc_driver.cpp`, the `xesc_mini` arm and its `else`) | accepted here: `xesc_mini`. `xesc_2040` and `xesc_yfr4` are refused by name — their packages were deleted 2026-12-15 (board task-136) |
 | `OM_DRIVE_ESC_TYPE` | `_comms.launch:46` includes `_$(env OM_DRIVE_ESC_TYPE).launch` — selects the **drive** stack (odrive / hoverboard / …) | launch-file names |
 | `OM_MOWER_ESC_TYPE` | **nothing in this repository** | see below |
 
@@ -180,8 +189,9 @@ mower_xesc:
   max_motor_rpm: 3200
 ```
 
-**Four of those seven keys are not read by the variant that is selected.** `has_motor_temp` is read only by
-`xesc_2040_driver` ([`xesc_2040_driver.cpp:46`](xesc_2040_driver/src/xesc_2040_driver.cpp#L46)), and
+**Four of those seven keys are not read by the variant that is selected.** `has_motor_temp` was read only by
+`xesc_2040_driver` (that package was deleted 2026-12-15 by owner ruling, board task-136 — its page and its
+`xesc_2040_driver.cpp:46` anchor went with it), and from here on it is read by nothing at all. Likewise
 `min_motor_rpm_critical`, `min_motor_rpm` and `max_motor_rpm` are read by **nothing in the family**: the
 generic limit mechanism looks up `<name>_min` / `<name>_max`
 ([`vesc_driver.cpp:196,215`](vesc_driver/src/vesc_driver.cpp#L196)) and the only limit instantiated is
@@ -191,11 +201,12 @@ generic limit mechanism looks up `<name>_min` / `<name>_max`
 `duty_cycle_min` / `duty_cycle_max`. Per-variant parameter lists belong on the variant pages.
 
 The transport itself is `serial::Serial`, held by value in each variant's interface
-([`vesc_interface.h:157`](vesc_driver/include/vesc_driver/vesc_interface.h#L157),
-[`xesc_2040_interface.h:96`](xesc_2040_driver/include/xesc_2040_driver/xesc_2040_interface.h#L96),
-[`xesc_yfr4_interface.h:88`](xesc_yfr4_driver/include/xesc_yfr4_driver/xesc_yfr4_interface.h#L88)). `serial`
+([`vesc_interface.h:157`](vesc_driver/include/vesc_driver/vesc_interface.h#L157); the matching
+`xesc_2040_interface.h:96` / `xesc_yfr4_interface.h:88` anchors went with those packages on 2026-12-15,
+board task-136). `serial`
 is **not ported to ROS 2** — recorded in the team workspace's `team/research/ros2-migration.md`, which is not
-part of this repository — so all three variants need a transport replacement regardless of what else changes.
+part of this repository — so every variant needs a transport replacement regardless of what else changes; after
+the deletion the only variant left needing one is the VESC driver.
 
 ## Upstream heritage, and what this fork changed
 
@@ -235,7 +246,7 @@ Kept here because it is the only record of it, and the file it lives on replaced
 - The node keeps a **global raw pointer** and creates the subscriber before the driver it forwards to
   ([`xesc_driver_node.cpp:7,20,25`](xesc_driver/src/xesc_driver_node.cpp#L7)); the null check at
   [`:10`](xesc_driver/src/xesc_driver_node.cpp#L10) is what makes that survivable.
-- The metapackage omits `xesc_interface` and all three variants
+- The metapackage omits `xesc_interface` and the variant packages
   ([`xesc/package.xml:13-14`](xesc/package.xml#L13)), so "depend on `xesc`" does not give you a working ESC
   stack.
 

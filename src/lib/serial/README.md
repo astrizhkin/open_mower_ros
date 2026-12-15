@@ -71,6 +71,9 @@ The seven `serial::Serial` call sites named in plan §3b.3 — `mower_comms.cpp`
 `hoverboard.cpp`, `vesc_interface.cpp`, `xesc_2040_interface.cpp`,
 `xesc_yfr4_interface.cpp`, `xbot_driver_gps/src/radio_node.cpp`,
 `xbot_driver_gps/src/devices/serial_gps_device.cpp` — port with
-their serial code unchanged. None of them is switched to this package by H0: the
+their serial code unchanged. **Count as of 2026-12-15:** two of those seven files are gone —
+`xesc_2040_interface.cpp` and `xesc_yfr4_interface.cpp` were deleted with their packages (owner
+ruling, board task-136) — so **five** call sites remain in this tree; the list above is the plan
+§3b.3 census, not a present-day inventory. None of them is switched to this package by H0: the
 dependency lines land with the driver ports themselves (H1+), so as of this step the
 package builds and stands alone.

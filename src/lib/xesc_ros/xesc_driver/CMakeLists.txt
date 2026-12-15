@@ -3,8 +3,11 @@ project(xesc_driver)
 
 # ROS 2 (Jazzy) port of the xesc family façade — hardware-ladder step H2, h2-brief §2/§3.2.
 # Replaces the catkin file. The two variant drivers this used to link (xesc_2040_driver,
-# xesc_yfr4_driver) are NOT dependencies on this branch: they are still catkin packages under
-# a COLCON_IGNORE, so the façade dispatches to one driver and refuses the other two by name.
+# xesc_yfr4_driver) are NOT dependencies: on this branch they were catkin packages under a
+# COLCON_IGNORE and were deleted from the tree on 2026-12-15 by owner ruling (board task-136,
+# VESC being the shipping hardware). The façade therefore dispatches to one driver and refuses
+# every other type name — the refusal stays live because a deployed parameter file can still
+# name a driver that is no longer in the tree.
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
