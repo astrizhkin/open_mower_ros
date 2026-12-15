@@ -2,7 +2,7 @@
 # smoke.sh - the standing regression baseline: bring-up, readiness, one mowing
 # command, and proof that something moved. Exit 0 = green.
 #
-#   bash docker/dev/smoke.sh
+#   bash tools/smoke.sh
 #
 # Safe to run on its own: if the container is not up it calls sim-up.sh and passes
 # its exit code through unchanged.
@@ -33,11 +33,10 @@
 set -o pipefail
 
 DEV_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WS=${WS:-"$(cd "$DEV_DIR/../../../.." && pwd)"}
+WS=${WS:-"$(cd "$DEV_DIR/../../.." && pwd)"}   # tools -> open_mower_ros -> src -> workspace
 # docker run bind sources go through the $WS-derived path, not the script's own
 # location: the daemon validates paths against its own filesystem view (sim-up.sh).
 REPO="$WS/src/open_mower_ros"
-DEV="$REPO/docker/dev"
 PREFIX=${OMQA_PREFIX:-omqa}
 NAME=${SIM_NAME:-$PREFIX-dev}
 PROBE=${PREFIX}-probe
@@ -179,7 +178,7 @@ if [ "$READY" -ne 1 ]; then
     if docker ps --format '{{.Names}}' | grep -qx "$NAME"; then
         echo "  the container is still running and roslaunch has not reached readiness."
         echo "  This is a slow start, not a crash. Re-run with a bigger budget:"
-        echo "      READY_WAIT=1200 bash docker/dev/smoke.sh"
+        echo "      READY_WAIT=1200 bash tools/smoke.sh"
         docker logs --tail 20 "$NAME" 2>&1 | sed 's/^/    /'
         exit 1
     fi
@@ -254,7 +253,7 @@ if [ "$STATE" != "IDLE" ]; then
     echo "NOT A CLEAN RUN: the stack is in $STATE, not IDLE."
     echo "    The mowing command is dispatched to the current behaviour, so it cannot be"
     echo "    exercised from here. Teardown and re-run:"
-    echo "      bash docker/dev/sim-down.sh && bash docker/dev/sim-up.sh && bash docker/dev/smoke.sh"
+    echo "      bash tools/sim-down.sh && bash tools/sim-up.sh && bash tools/smoke.sh"
     exit 3
 fi
 
@@ -311,7 +310,7 @@ PROBE_ID=$(docker run -d --name "$PROBE" --network "container:$NAME" \
     --label "omqa.prefix=$PREFIX" \
     -v "$REPO:/opt/open_mower_ros:ro" \
     -e ROS_MASTER_URI=http://127.0.0.1:11311/ -e ROS_IP=127.0.0.1 \
-    --entrypoint bash "$IMAGE" -c "$SRC && python3 /opt/open_mower_ros/docker/dev/motion_check.py \
+    --entrypoint bash "$IMAGE" -c "$SRC && python3 /opt/open_mower_ros/tools/motion_check.py \
         --duration $MOTION_SECONDS \
         --topic '/cmd_vel=$CMD_VEL_FLOOR:$CMD_VEL_PEAK' --topic '/joy_vel=0'" 2>&1)
 if [ $? -ne 0 ] || [ -z "$PROBE_ID" ]; then
@@ -372,4 +371,4 @@ if [ "$MOTION_RC" -ne 0 ] || [ "$SEND_RC" -ne 0 ]; then
     echo "SMOKE NOT OK after $((SECONDS - START))s (motion rc=$MOTION_RC, command rc=$SEND_RC)"
     exit "$MOTION_RC"
 fi
-echo "SMOKE OK in $((SECONDS - START))s   (teardown: bash docker/dev/sim-down.sh)"
+echo "SMOKE OK in $((SECONDS - START))s   (teardown: bash tools/sim-down.sh)"
