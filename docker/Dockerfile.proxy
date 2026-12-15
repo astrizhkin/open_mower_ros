@@ -63,14 +63,16 @@ RUN git submodule update --init --recursive
 #    ships is the distro deb ros-jazzy-ntrip-client, from this recipe's own rosdep closure -
 #    src/open_mower/package.xml declares an <exec_depend> on ntrip_client and rosdep resolves that
 #    key to the released deb. Owner decision 2026-12-05: the released package, not the submodule.)
-# Such a marker cannot be committed: a file inside a submodule belongs to the fork. And
-# docker/gen-colcon-ignore.sh cannot write one either - gitlink paths are skipped by design, because a
-# marker there is not versionable from this repository. So the recipe creates it here, at build time,
-# and it is never versioned.
+# Such a marker cannot be committed: a file inside a submodule belongs to the fork. And no
+# standalone ignore generator would write one either - the retired docker/gen-colcon-ignore.sh
+# skipped gitlink paths by design (rule: a gitlink is not a package directory of this repository),
+# and it was retired by owner ruling 2026-12-15 (board task-139) with that rule intact in
+# tools/gitlinks.py and in the runner's gitlink step. So the recipe creates this marker here, at
+# build time, and it is never versioned.
 # The guard after the touches makes the list complete by construction rather than by hand-maintenance:
 # a gitlink this recipe fetches but does not name fails the build naming it, instead of reaching colcon
 # unexamined. The path list is the committed .gitmodules declaration, the same fallback
-# docker/gen-colcon-ignore.sh and tools/gitlinks.py use when the git index is not readable.
+# tools/gitlinks.py and the runner's gitlink step use when the git index is not readable.
 RUN touch /opt/open_mower_ros/src/lib/Slic3r/COLCON_IGNORE && \
     for p in $(sed -n 's/^[[:space:]]*path[[:space:]]*=[[:space:]]*//p' .gitmodules | sed 's/[[:space:]]*$//'); do \
       if test -f "/opt/open_mower_ros/$p/COLCON_IGNORE"; then \
@@ -153,7 +155,10 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 WORKDIR /opt/open_mower_ros
 
-# This creates the sorted list of apt-get install commands.
+# This creates the sorted list of apt-get install commands. The kept-package list is what colcon's
+# own discovery sees in this tree - `colcon list --base-paths . --paths-only`, tree-derived, never
+# hand-typed (it replaced the retired gen-colcon-ignore.sh --print-kept per the owner ruling of
+# 2026-12-15; set-equality proof: team/epic/epic-1-ros2/acceptance/T139/raw/02b).
 #
 # A key rosdep cannot resolve is FATAL here, not skipped. `rosdep install -r` prints
 #   ERROR: ... Cannot locate rosdep definition for [name]
@@ -178,7 +183,7 @@ WORKDIR /opt/open_mower_ros
 ENV ROSDEP_ALLOWED_UNRESOLVED="joint_state_controller"
 
 RUN apt-get update && \
-    bash docker/gen-colcon-ignore.sh --print-kept > /kept_packages.txt && \
+    colcon list --base-paths . --paths-only > /kept_packages.txt && \
     cat /kept_packages.txt && \
     rosdep install --from-paths $(cat /kept_packages.txt) --ignore-src --rosdistro ${ROS_DISTRO} -r --simulate > /rosdep-sim.txt 2> /rosdep-stderr.txt ; \
     rosdep_unresolved=$(sed -n 's/.*Cannot locate rosdep definition for \[\([^]]*\)\].*/\1/p' /rosdep-sim.txt /rosdep-stderr.txt | sort -u) ; \
@@ -228,7 +233,8 @@ RUN bash -c "source /opt/ros/$ROS_DISTRO/setup.bash && source /opt/prebuilt/slic
     colcon build --packages-ignore slic3r_wrapper --event-handlers console_direct+ && \
     echo '=============================================================' && \
     echo 'IMAGE BUILD COVERAGE - this is not a statement that the product works' && \
-    bash docker/gen-colcon-ignore.sh | grep -E '^== (examined|excluded|kept|UNKNOWN)' && \
+    echo 'packages in this tree, counted by colcon list (zero tracked markers; fetched gitlinks are marker-excluded):' && \
+    colcon list --base-paths . --paths-only | wc -l && \
     echo 'built packages:' && ls install && \
     echo 'slic3r_wrapper: NOT in that list by design - built in the slic3r stage, installed to /opt/prebuilt/slic3r, excluded from this build' && \
     echo '============================================================='"
