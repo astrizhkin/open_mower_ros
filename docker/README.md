@@ -13,9 +13,12 @@ own header — do not hand-edit the twin). The name is the owner's branch-audit 
 desktop"); the image tag `omar-devopsbuild-omdebug` already matched the recipe name before the twin
 took it — a happy coincidence worth knowing when reading older round records, whose rows keep the
 former file name as history.
-`dev/` is the **development** harness: the ROS 2 dev image recipe (`dev/Dockerfile`), the dev runbook
-(`dev/AGENTS.md`), and the scripts that bring up a broker and a simulation container on a workstation. Nothing
-under `dev/` is installed on a mower or appears in any shipped image layer.
+`dev/` is the **development** harness: the ROS 2 dev image recipe (`dev/Dockerfile`) and the dev
+runbook (`dev/AGENTS.md`). The scripts that bring up a broker and a simulation container on a
+workstation — and the dev-container starter `run.sh` — moved to `tools/` at the repository root per
+the owner ruling of 2026-12-15 (board task-142); `mosquitto.dev.conf` stayed in `dev/`, and the
+runbook for the scripts stayed with the recipe. Nothing under `dev/` is installed on a mower or
+appears in any shipped image layer, and neither are those scripts wherever they run from.
 
 Between them sits one shell script that describes the *branch* rather than an image:
 `branch-check.sh`, the one entry point that verifies a branch. It is a standing

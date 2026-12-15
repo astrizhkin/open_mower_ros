@@ -196,6 +196,6 @@ Each owns the commands that live in its own directory; none of them restate the 
 |---|---|
 | [docker/AGENTS.md](docker/AGENTS.md) | the container form, container cleanup |
 | [docker/dev/AGENTS.md](docker/dev/AGENTS.md) | the dev harness: ROS 2 dev image recipe, dev container, ROS 1 sim runbook |
-| [tools/AGENTS.md](tools/AGENTS.md) | the tree-side check instruments in `tools/` |
+| [tools/AGENTS.md](tools/AGENTS.md) | the tree-side check instruments in `tools/` — the directory also holds the relocated dev-harness scripts (`smoke.sh`, `sim-up.sh`, `sim-down.sh`, `motion_check.py`, `run.sh`), which are **not** instruments; their status is stated in [tools/README.md](tools/README.md) |
 | [src/open_mower/launch/AGENTS.md](src/open_mower/launch/AGENTS.md) | the launch tree, the launch-side gates, and the live endpoint-pair check |
 | [src/lib/ftc_local_planner/AGENTS.md](src/lib/ftc_local_planner/AGENTS.md) | the FTC controller plugin's own harness |

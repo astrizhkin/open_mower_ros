@@ -43,3 +43,24 @@ a running graph, which the build-only runner cannot produce, so whether and wher
 Anything else the team runs — the census drift diff, the MQTT contract check, the graph gates —
 was moved out of the repository by task-256 precisely because no runner step invokes it; its
 command lines live with it in `team/tools/README.md`, outside the product tree.
+
+## The relocated dev-harness scripts — in `tools/`, but **not** instruments
+
+Per the owner ruling of 2026-12-15 (board task-142), five scripts moved here from `docker/dev/`:
+`smoke.sh`, `sim-up.sh`, `sim-down.sh`, `motion_check.py`, `run.sh`. They are **not** check
+instruments, the branch-verification runner never invokes them, and they are deliberately kept out
+of the table above. Stated honestly:
+
+| script | what it is | honest status on this branch |
+|---|---|---|
+| `sim-up.sh` · `sim-down.sh` | bring up / tear down the era sim stack — `omqa-*` broker + sim container + network, roslaunch as PID 1, on the `striga-omdebug` (ROS 1 noetic) image | **not runnable on this branch's ROS 2 images** — drives a ROS 1 graph (rosmaster discovery) and sources `/opt/ros/noetic/setup.bash` plus a catkin `devel/setup.bash` this tree does not produce |
+| `smoke.sh` | the era two-minute baseline against that stack (botctrl command, motion probe) | same lineage, same not-runnable status; its cross-calls (`sim-up.sh`, `sim-down.sh`, `motion_check.py`) resolve from `tools/` |
+| `motion_check.py` | counts/judges ROS 1 topic traffic (`/cmd_vel`, `/joy_vel`) | judged message types come from the ROS 1 image; **needs rospy** — no ROS 2 equivalent lives in these files |
+| `run.sh` | starts a dev-image container **printing** the ROS 2 discovery settings (domain 42, range LOCALHOST) | the one ROS 2-facing script of the five, and **not runnable as it stands**: its four known-broken lines (shared-name `docker rm -f omdev2`; `--platform linux/arm64` on an amd64 host; the shared checkout bind read-write into a root container; the final `docker exec`) are task-205's to fix. The settings' rationale is owned by [docker/dev/AGENTS.md](../docker/dev/AGENTS.md) |
+
+They are kept as **reference / revival base**: the runbook, the observation records and the
+rationale stay with the dev recipe in
+[docker/dev/AGENTS.md](../docker/dev/AGENTS.md) (the ROS 1 sim harness section and the dev-container
+section), and the scripts call the config that stayed there (`mosquitto.dev.conf`). The ROS 2
+equivalents of what these scripts do are the **per-round acceptance harnesses** — this repository's
+runner plus the harness area at `team/tools/` (`TEAM.md` §5 rule 19) — not these files.

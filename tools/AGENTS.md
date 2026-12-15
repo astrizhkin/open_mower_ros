@@ -178,6 +178,11 @@ is a different number and both are printed.
 
 ## What this page does not cover
 
+- **The five relocated dev-harness scripts that now sit in `tools/` (`smoke.sh`, `sim-up.sh`,
+  `sim-down.sh`, `motion_check.py`, `run.sh`) are not check instruments and are not owned by this
+  page.** Nothing in the branch-verification runner invokes them; their honest status is in
+  [README.md](README.md) and their runbook stays with the dev recipe in
+  [../docker/dev/AGENTS.md](../docker/dev/AGENTS.md).
 - **The launch-side instruments are not here and not runnable from here.** `dep_crosscheck.py` and
   `deployed_params_check.py` live in
   [`../src/open_mower/launch/tools/`](../src/open_mower/launch/tools/) and are owned by
