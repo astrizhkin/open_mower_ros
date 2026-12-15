@@ -23,7 +23,7 @@ test wearing a green coat.
 a submodule commit pointer, so nothing under one is examined, listed or counted — **whether or not this
 worktree fetched it**; the rule and its reason are in `gitlinks()` in
 [`gitlinks.py`](gitlinks.py), which the tree-walking instruments import, and
-[`../docker/AGENTS.md`](../docker/AGENTS.md) states the same rule for the ignore generator. Every
+[`../docker/AGENTS.md`](../docker/AGENTS.md) states the same rule for the runner's step-8 gitlink block. Every
 instrument prints the line `gitlinks skipped (…; source: <source>): <n> <paths>`: the index is the
 authority, and where a bind-mounted linked worktree has no readable index the fallback is the committed
 `.gitmodules` path list — never a test of whether files happen to exist. If that line reports 0 in a

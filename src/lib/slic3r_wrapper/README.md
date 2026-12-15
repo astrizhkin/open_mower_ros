@@ -74,16 +74,18 @@ slic3r_wrapper  src/lib/Slic3r              (ros.catkin)
 slic3r_wrapper  src/lib/slic3r_wrapper      (ros.ament_cmake)
 ```
 
-**The ignore generator no longer classifies it at all.** A path whose entry in the git index is
+**The gitlink rule keeps the fork out of the package counts.** A path whose entry in the git index is
 mode `160000` — a gitlink, a submodule commit pointer — is not a package directory of this
 repository, **whether or not this worktree fetched it**, so nothing under one is examined,
 marked or counted. The rule lives in `gitlinks()` in
-[`../../../tools/gitlinks.py`](../../../tools/gitlinks.py) and in the gitlink block of
-`docker/gen-colcon-ignore.sh`; both read the **index**, and where the index is unreachable — a
+[`../../../tools/gitlinks.py`](../../../tools/gitlinks.py), which the Python instruments import, and
+in the step-8 gitlink block of [`../../../docker/branch-check.sh`](../../../docker/branch-check.sh),
+which the runner runs; both read the **index**, and where the index is unreachable — a
 linked worktree bind-mounted into a container has a `.git` *pointer file* to a host path, so
 `git ls-files` dies with `fatal: not a git repository` — they fall back to the committed
-`.gitmodules` path list, never to an existence test. `--apply` therefore cannot write a
-`COLCON_IGNORE` inside the submodule.
+`.gitmodules` path list, never to an existence test. (The retired `docker/gen-colcon-ignore.sh`
+was the third implementation of this rule until the owner ruling of 2026-12-15, board task-139;
+it also could never write a `COLCON_IGNORE` inside the submodule, for exactly this reason.)
 
 **What that does not change is colcon itself.** Colcon's own discovery still finds the fork's
 catkin manifest in a populated submodule, so the marker remains a **build-step requirement**,
@@ -110,14 +112,15 @@ does not go through the runner — that part of the old sentence was right about
 
 **Every package count in this repository is now gitlink-independent, and this page states the
 rule and carries no number.** The same index rule applies to every tree-walking instrument —
-`docker/gen-colcon-ignore.sh`, `tools/package_state.py`, `tools/check_manifests.py`, all sharing
-`tools/gitlinks.py` — so what they examine no longer depends on whether this worktree fetched
+`tools/package_state.py`, `tools/check_manifests.py`, all sharing
+`tools/gitlinks.py`, and the runner's step-8 block implementing it a second time — so what they examine no longer depends on whether this worktree fetched
 the submodule. Read the counts from the instruments, in the tree you are standing in:
-`./docker/gen-colcon-ignore.sh` with no flag is a dry run and prints its own `== examined:` /
-`== gitlinks skipped (…; source: <source>): <n> <paths> ==` / `== excluded …` / `== kept …`
-lines, and `python3 tools/package_state.py check` prints the count it examined. **If that
+`python3 -B tools/check_manifests.py` prints `manifests examined: <n>` beside its own
+`gitlinks skipped (…; source: <source>): <n> <paths>` line, and `python3 -B tools/package_state.py check` prints the count it examined
+(`CHECK PASS: … (<n> packages)`). **If that
 gitlink line reports 0 in a tree that has submodules, the rule did not run**, and the counts
-beside it describe somebody else's repository as well as this one.
+beside it describe somebody else's repository as well as this one. (The generator whose `==` lines
+this page used to point at was retired on 2026-12-15 by owner ruling — board task-139.)
 
 The symptom this section used to describe — the state check red in an empty-submodule worktree
 and green in a populated one — was the instruments walking the fork's manifest, whose `<name>`

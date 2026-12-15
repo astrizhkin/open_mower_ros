@@ -253,9 +253,10 @@ def relative_to_workspace(path, workspace_root):
 def kept_packages(root, gitlink_paths):
     """Packages colcon will build: a manifest outside a gitlink, not catkin, no committed marker.
 
-    The same classification `docker/gen-colcon-ignore.sh` applies, restated here in Python because
-    this check must run without a shell and must not disagree with the generator about what is
-    built. A package whose directory carries a committed COLCON_IGNORE is not built by the main
+    The same classification the retired `docker/gen-colcon-ignore.sh` applied (removed 2026-12-15,
+    owner ruling, board task-139), restated in Python because
+    this check must run without a shell and must not disagree with the runner's step-8 block about
+    what is built. A package whose directory carries a committed COLCON_IGNORE is not built by the main
     build, so it cannot be a victim of a deleted source path.
     """
     skip = set(gitlink_paths)
@@ -327,9 +328,10 @@ def submodule_manifest(root, gitlink):
     """(package name, build system) declared by a populated submodule's own manifest.
 
     Returns (None, None) where the submodule was never fetched, so the caller says `not examined`
-    instead of guessing. The build-system classification is the one `docker/gen-colcon-ignore.sh` and
-    `kept_packages()` above apply — <build_type>, or no <build_type> with a catkin buildtool_depend —
-    because this check must not disagree with the generator about what this branch can build.
+    instead of guessing. The build-system classification is the one the runner's step-8 block and
+    `kept_packages()` above apply — <build_type>, or no <build_type> with a catkin buildtool_depend,
+    as the retired `docker/gen-colcon-ignore.sh` also applied —
+    because this check must not disagree with the other instruments about what this branch can build.
     """
     manifest = os.path.join(root, gitlink, "package.xml")
     if not os.path.exists(manifest):

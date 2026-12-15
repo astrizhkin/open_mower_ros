@@ -10,10 +10,18 @@ what the Gitea Action builds into the runtime image that ships on a mower, and i
 dev notes, and the scripts that bring up a broker and a simulation container on a workstation. Nothing
 under `dev/` is installed on a mower or appears in any shipped image layer.
 
-Between them sit two shell scripts that describe the *branch* rather than an image:
-`branch-check.sh`, the one entry point that verifies a branch, and `gen-colcon-ignore.sh`, which
-derives the set of packages the build is allowed to see from the tree itself. Both are standing
-instruments, not build steps of any image.
+Between them sits one shell script that describes the *branch* rather than an image:
+`branch-check.sh`, the one entry point that verifies a branch. It is a standing
+instrument, not a build step of any image. (Until 2026-12-15 a second stood beside it,
+`gen-colcon-ignore.sh`, which derived the set of packages the build was allowed to see from the tree
+itself; the owner ruling of that date — branch audit, board task-139 — retired it. The exclusion
+duty it carried had shrunk to nil: zero catkin manifests and zero tracked `COLCON_IGNORE` markers
+survived in the tree at retirement, and the recipe-side scoping of rosdep now comes from colcon's own
+discovery, measured set-equal to the old list.)
+
+| risk note (dated, owner-decision-attributed) | |
+|---|---|
+| **2026-12-15 — what retiring the generator gave up** (owner ruling, branch audit / board task-139) | The generator carried two standing protections that left with it: an **unknown-build-system tripwire** (a `package.xml` with no recognisable build system was *reported*, never silently passed) and a **stale-marker sweeper** (a `COLCON_IGNORE` left in a ported package was removed every run; `tools/package_state.py check` still hard-fails that conflict, so only half the sweeper is truly gone). With zero catkin manifests and zero tracked markers at retirement both were dead code. **The forward consequence, stated honestly: if ROS 1 (catkin) sources are ever imported into this tree again, nothing guards the build.** A catkin manifest reaching colcon configures and dies at `find_package(catkin)` — an error that reads like a package bug — and a fetched-but-unmarked gitlink is indexed by colcon and can even collide on a package name. The recipe guards and runner step 8 still cover the gitlink case; nothing covers the plain "someone vendored a catkin package" case. That protection was a decision to give up, made by the owner on 2026-12-15, not an oversight of this change. |
 
 Commands, exit codes and what each one actually covers live in [AGENTS.md](AGENTS.md). The rules about
 what a container may and may not do on this host — no host networking, no `--privileged`, no bind
