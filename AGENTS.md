@@ -49,11 +49,16 @@ The runner's steps, in order: manifests, the package-state census (pre-build), t
 **vendored-serial blob-set check** (the six vendored `serial` library files, bytes AND git modes),
 the dev recipe-vs-image check, the **production recipes vs configure-time source paths** check, the
 gitlink preconditions (every submodule the tree declares: populated, and marked if its own manifest
-is catkin), the build, package state, the dependency cross-check. **The first non-zero step ends the
+is catkin), the build, package state. (The eleventh step, the dependency cross-check, was moved OUT
+of the repository by the owner ruling of 2026-12-16 — board task-144, "the tools at
+src/open_mower/launch/tools might be useful but they should live not in the repository"; it and the
+pinned node lists now live at `team/epic/epic-1-ros2/tools/`, and the round driver runs it against
+the worktree. The gate did not go away, the step did.) **The first non-zero step ends the
 run**, exiting with that step's own code, so `1` (the answer is no) stays distinguishable from `2`
 (could not ask). **It runs no tests.** Every step reads the tree it is pointed at — the runner has no
 host-data dependency and needs no data mount. If you add a checker, add it to the runner: a check
-nobody runs is not a gate.
+nobody runs is not a gate — and a checker this repository does not ship cannot be a runner step, so
+name the round driver that does run it.
 **Read the counts, not just the code:** a green exit from a step that examined nothing is not a pass.
 
 **The submodule rule, one sentence: every gitlink this tree declares has to be populated before the

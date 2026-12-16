@@ -20,7 +20,9 @@
 // name `ODriveCanNode`, and the relative literals below resolve to the same five wire names.
 // Nothing in this tree asks for them today: the ROS 1 node line is commented out
 // (`launch/include/_odrive_can4x4.launch:8`), the ROS 2 launch starts the ros_control node
-// instead, and `launch/tools/EXPECTED_NODES.hardware.txt` lists only `odrive_driver` and
+// instead, and the pinned hardware list `EXPECTED_NODES.hardware.txt` — with the launch-side
+// instruments at team/epic/epic-1-ros2/tools/, outside this repository since 2026-12-16 — lists only
+// `odrive_driver` and
 // `controller_spawner` — so this is a fidelity decision, not a repair of a live break.
 
 #include <rclcpp/rclcpp.hpp>

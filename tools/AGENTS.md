@@ -183,8 +183,12 @@ is a different number and both are printed.
   page.** Nothing in the branch-verification runner invokes them; their honest status is in
   [README.md](README.md) and their runbook stays with the dev recipe in
   [../docker/dev/AGENTS.md](../docker/dev/AGENTS.md).
-- **The launch-side instruments are not here and not runnable from here.** `dep_crosscheck.py` lives in
-  [`../src/open_mower/launch/tools/`](../src/open_mower/launch/tools/) and is owned by
+- **The launch-side instruments are not here and not runnable from here.** `dep_crosscheck.py`,
+  `gate_manifest.py` and the pinned node lists left this repository on 2026-12-16 (owner ruling,
+  board task-144) and live at `team/epic/epic-1-ros2/tools/` — backticked deliberately: `team/` is
+  outside the worktree, so that is a team reference, not a link. Until then they sat under
+  `src/open_mower/launch/tools/` and the cross-check was runner step 11; the command lines and their
+  exit-code reading are still owned by
   [../src/open_mower/launch/AGENTS.md](../src/open_mower/launch/AGENTS.md). Ownership follows the
   directory the file lives in; a page claiming all of them is how the same commands get several
   owners and start drifting. The instruments that read the **live graph** (`ready_gate.py`,

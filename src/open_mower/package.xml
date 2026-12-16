@@ -19,8 +19,10 @@
     of the launch tree — a package the graph starts, or a plugin/message package the graph
     loads at runtime.
 
-    This list is no longer a transcription anyone has to trust: `launch/tools/dep_crosscheck.py`
-    compares it against the launch tree's `Node(package=…)` names and the package column of the
+    This list is no longer a transcription anyone has to trust: the launch-side cross-check
+    (`dep_crosscheck.py`, which since 2026-12-16 lives outside this repository at
+    team/epic/epic-1-ros2/tools/ — board task-144, and the pinned lists moved with it) compares it
+    against the launch tree's `Node(package=…)` names and the package column of the
     pinned variant lists, and fails on any difference the checker's commented allow-list does
     not explain. If you add, remove or rename an entry here, that check is part of the diff.
 

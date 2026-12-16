@@ -15,11 +15,15 @@ find_package(ament_cmake REQUIRED)
 install(
   DIRECTORY launch params rviz config
   DESTINATION share/${PROJECT_NAME}
-  # launch/tools/ is test scaffolding — the readiness gate, the expected-node lists, the env
-  # parity checker and their generators. It is not part of the product and must not ride into
-  # the install prefix as a by-product of installing launch/. The gate runs from the source
-  # tree; if it ever needs to run from an installed prefix, that is a decision to make
-  # explicitly, not one to take quietly here.
+  # A `tools/` directory under launch/ is test scaffolding, not product, and must not ride into the
+  # install prefix as a by-product of installing launch/. It is a GUARD PATTERN, not a description of
+  # what exists here: as of the owner ruling of 2026-12-16 (board task-144) there is no launch/tools/
+  # in this repository at all — the readiness gate's manifest reader, the dependency cross-check, the
+  # expected-node lists and their companions moved to team/epic/epic-1-ros2/tools/, outside the tree.
+  # They never rode in while they were here (this pattern is why), which is why their move changes
+  # nothing an installed product sees. The pattern stays so that if a tools/ ever appears under
+  # launch/ again, it stays out of the install prefix; if a future gate ever needs to run from an
+  # installed prefix, that is a decision to make explicitly, not one to take quietly here.
   PATTERN "tools" EXCLUDE
   # The *.launch files under launch/ are ROS 1 roslaunch behaviour specs kept as holds, not
   # product. task-83 deleted 20 of the 24 (the GREEN ledger in
