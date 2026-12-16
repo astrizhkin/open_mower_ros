@@ -11,7 +11,7 @@
 # So this is not a refactor of an existing gate: **it is the first runner.** An instrument
 # nobody invokes is not a gate (TEAM.md §3).
 #
-# WHAT IT RUNS, IN THIS ORDER — 11 steps
+# WHAT IT RUNS, IN THIS ORDER — 10 steps
 #   1 tools/check_manifests.py                      pre-build: every package.xml must parse
 #   2 tools/package_state.py check                  pre-build: the package-state census vs the
 #                                                 committed list — tree-derived counts (it ran as
@@ -34,7 +34,13 @@
 #                                                 build-time COLCON_IGNORE inside each such submodule
 #   9 colcon build --merge-install                  the build itself
 #  10 tools/package_state.py check                  post-build: state list vs tree
-#  11 src/open_mower/launch/tools/dep_crosscheck.py launch tree vs manifest vs pinned lists
+#     (an ELEVENTH step, the dependency cross-check, was moved OUT of the repository by the owner
+#     ruling of 2026-12-16, board task-144: 'the tools at src/open_mower/launch/tools might be
+#     useful but they should live not in the repository'. It is still a gate that runs every round,
+#     just not from inside the tree: team/epic/epic-1-ros2/tools/dep_crosscheck.py <worktree>, with
+#     the pinned lists beside it and a SHA256SUMS custody manifest — see
+#     team/epic/epic-1-ros2/acceptance/T144/. A checker nobody runs is not a gate; a checker the
+#     repository no longer ships cannot be a step either.)
 #
 # Step 5 is task-66's, from the H2 review's carry-in C9. The vendored `wjwwood/serial` under
 # `src/lib/serial` is carried UNMODIFIED and that is a property: the H0 review proved its six
@@ -330,7 +336,6 @@ run_step 8 "gitlink preconditions (all submodules: populated + build-time marker
 
 run_step 9 "colcon build --merge-install" colcon build --merge-install
 run_step 10 "package_state check"    python3 -B tools/package_state.py check
-run_step 11 "dep_crosscheck"         python3 -B src/open_mower/launch/tools/dep_crosscheck.py
 
 printf '\nBRANCH CHECK PASSED: %d steps, every one exit 0.\n' "$STEPS"
 exit 0
