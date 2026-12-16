@@ -197,9 +197,11 @@ ROS 1).**
 | `hwcomm_topic` | `/hwcomm/serial_traffic` | optional | — (new, seam) | only honoured when `hwcomm_publish` is true |
 
 `ll_serial_port`, `wheel_radius_m`, `wheel_separation_m` and `mower_esc_enabled` are supplied by
-[`_comms.launch.py`](../open_mower/launch/include/_comms.launch.py) from
-`params/deployed/comms_params.yaml` (STRIGA; plus the `OM_*` env overrides), and the
-`mower_xesc.*` values live in that same file — the ROS 1 `$(find open_mower)/params/hardware_specific/`
+[`_comms.launch.py`](../open_mower/launch/include/_comms.launch.py) from the parameter file its
+`PARAMS_PATH` + `OM_EXT_COMMS_PARAMS` contract names — with `OM_EXT_COMMS_PARAMS` unset it falls back
+to this repository's `params/hardware_specific/STRIGA/comms_params.yaml` — plus the `OM_*` env
+overrides, and the `mower_xesc.*` values live in whichever file that resolves to — the ROS 1
+`$(find open_mower)/params/hardware_specific/`
 per-body layout collapsed with the deploy rework (task-65 chain).
 
 `antislip` reads: `integration_time` 2.0, `absolute_angular_difference` 0.45, `slip_ratio_threshold` 0.95,

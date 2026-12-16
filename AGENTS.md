@@ -38,8 +38,7 @@ copy it into another page.
 
 ```bash
 export WS=/home/andy/Projects/dsh/dsh-workspace/striga     # the docker-daemon view, TEAM.md §1.1
-docker run --rm --platform linux/amd64 -v "$WS/wt-<id>":/ws \
-  -v "$WS/striga-container/mower_params:/data/mower_params:ro" <image-ref> \
+docker run --rm --platform linux/amd64 -v "$WS/wt-<id>":/ws <image-ref> \
   bash -lc 'cd /ws && ./docker/branch-check.sh --image <the same ref>'
 # exit 0. the proving line is the runner's own summary — the step count is printed by the
 # script, so it is not carried here:
@@ -50,14 +49,11 @@ The runner's steps, in order: manifests, the package-state census (pre-build), t
 **vendored-serial blob-set check** (the six vendored `serial` library files, bytes AND git modes),
 the dev recipe-vs-image check, the **production recipes vs configure-time source paths** check, the
 gitlink preconditions (every submodule the tree declares: populated, and marked if its own manifest
-is catkin), the build, package state, the dependency cross-check, the
-deployed-params wrap freshness check. **The first non-zero step ends the run**,
-exiting with that step's own code, so `1` (the answer is no) stays distinguishable from `2` (could
-not ask). **It runs no tests.** The last step is the runner's only host dependency: it reads the
-owner's deployed parameter directory, so the `:ro` mount above is **not decoration** — without it
-that step exits **2 — could not ask — and stops the run**
-(`BRANCH CHECK STOPPED: step 12 (deployed params vs wraps) exit 2`). The step never writes to the
-deployed side. If you add a checker, add it to the runner: a check nobody runs is not a gate.
+is catkin), the build, package state, the dependency cross-check. **The first non-zero step ends the
+run**, exiting with that step's own code, so `1` (the answer is no) stays distinguishable from `2`
+(could not ask). **It runs no tests.** Every step reads the tree it is pointed at — the runner has no
+host-data dependency and needs no data mount. If you add a checker, add it to the runner: a check
+nobody runs is not a gate.
 **Read the counts, not just the code:** a green exit from a step that examined nothing is not a pass.
 
 **The submodule rule, one sentence: every gitlink this tree declares has to be populated before the

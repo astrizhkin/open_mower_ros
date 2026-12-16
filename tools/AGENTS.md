@@ -183,9 +183,8 @@ is a different number and both are printed.
   page.** Nothing in the branch-verification runner invokes them; their honest status is in
   [README.md](README.md) and their runbook stays with the dev recipe in
   [../docker/dev/AGENTS.md](../docker/dev/AGENTS.md).
-- **The launch-side instruments are not here and not runnable from here.** `dep_crosscheck.py` and
-  `deployed_params_check.py` live in
-  [`../src/open_mower/launch/tools/`](../src/open_mower/launch/tools/) and are owned by
+- **The launch-side instruments are not here and not runnable from here.** `dep_crosscheck.py` lives in
+  [`../src/open_mower/launch/tools/`](../src/open_mower/launch/tools/) and is owned by
   [../src/open_mower/launch/AGENTS.md](../src/open_mower/launch/AGENTS.md). Ownership follows the
   directory the file lives in; a page claiming all of them is how the same commands get several
   owners and start drifting. The instruments that read the **live graph** (`ready_gate.py`,

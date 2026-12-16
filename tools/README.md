@@ -16,9 +16,8 @@ What is here, in one line each:
 | `config_census/` | is the recorded dynamic-reconfigure / plain-parameter surface still true, file by file? |
 | `wire_census.py` (+ `wire_census/EXPECTED_WIRES.<profile>.txt`) | do the topic/service/action **names** the tree declares match the names on a live graph capture, per state? (the capture is an input — see [AGENTS.md](AGENTS.md)) |
 
-They are deliberately **not** the launch-side instruments: `dep_crosscheck.py` and
-`deployed_params_check.py` live in
-[`src/open_mower/launch/tools/`](../src/open_mower/launch/tools/) because they read the launch tree,
+They are deliberately **not** the launch-side instruments: `dep_crosscheck.py` lives in
+[`src/open_mower/launch/tools/`](../src/open_mower/launch/tools/) because it reads the launch tree,
 and ownership follows the directory the file lives in. Instruments that read the **live ROS graph** or
 the agent pages are not in this repository at all (`TEAM.md` §5 rule 19, task-256): `expected_nodes.py`,
 `env_parity.py`, `ready_gate.py`, `config_census/check_drift.py` and the MQTT fixture live in the

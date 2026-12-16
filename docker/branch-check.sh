@@ -11,7 +11,7 @@
 # So this is not a refactor of an existing gate: **it is the first runner.** An instrument
 # nobody invokes is not a gate (TEAM.md §3).
 #
-# WHAT IT RUNS, IN THIS ORDER — 12 steps
+# WHAT IT RUNS, IN THIS ORDER — 11 steps
 #   1 tools/check_manifests.py                      pre-build: every package.xml must parse
 #   2 tools/package_state.py check                  pre-build: the package-state census vs the
 #                                                 committed list — tree-derived counts (it ran as
@@ -35,8 +35,6 @@
 #   9 colcon build --merge-install                  the build itself
 #  10 tools/package_state.py check                  post-build: state list vs tree
 #  11 src/open_mower/launch/tools/dep_crosscheck.py launch tree vs manifest vs pinned lists
-#  12 src/open_mower/launch/tools/deployed_params_check.py
-#                                                 params/deployed/ wraps vs the deployed files
 #
 # Step 5 is task-66's, from the H2 review's carry-in C9. The vendored `wjwwood/serial` under
 # `src/lib/serial` is carried UNMODIFIED and that is a property: the H0 review proved its six
@@ -109,13 +107,6 @@
 # sees that nobody made one. The production recipes carry the same list as named `touch` lines with
 # a reason each, and fail the build naming any fetched gitlink neither marked nor built in a stage.
 #
-# Step 12 is task-244's, and it carries the runner's only HOST dependency: it reads the
-# machine's deployed parameter directory, so the invocation must bind-mount it read-only
-# (`-v $WS/striga-container/mower_params:/data/mower_params:ro` — the root AGENTS.md runner
-# block owns the line). Without the mount the step exits **2 — could not ask — and stops the
-# run**: a runner that passed because the owner's directory was not mounted would be a green
-# coat, not a gate. The step never writes to the deployed side.
-#
 # Steps 1, 2 and 10 are the ones TEAM.md §2.2 already named, in the same positions: the
 # manifest check and the package-state census BEFORE the build, the package-state check AFTER
 # it. Step 2 and step 10 are the same instrument seen twice — once before the build is paid
@@ -145,11 +136,10 @@
 # the evidence names what it measured.
 #
 # Usage (from the host, under the guard):
-#   docker run --rm --platform linux/amd64 -v $WS/wt/<tree>:/ws \
-#     -v $WS/striga-container/mower_params:/data/mower_params:ro <image> \
+#   docker run --rm --platform linux/amd64 -v $WS/wt/<tree>:/ws <image> \
 #     bash -lc 'cd /ws && ./docker/branch-check.sh'
-# (the mower_params ro-mount is required by step 12; without it step 12 exits 2 — could not
-#  ask — which is the honest red, not a skip. The canonical line is owned by root AGENTS.md.)
+# (the runner reads nothing outside the tree it is pointed at — no host-data mount is needed.
+#  The canonical line is owned by root AGENTS.md.)
 #
 # WHICH IMAGE step 6 compares against — and why no id is written in this file
 # TEAM.md §1.3 carries no image id on purpose: ids change on every rebuild and a stale id in
@@ -341,7 +331,6 @@ run_step 8 "gitlink preconditions (all submodules: populated + build-time marker
 run_step 9 "colcon build --merge-install" colcon build --merge-install
 run_step 10 "package_state check"    python3 -B tools/package_state.py check
 run_step 11 "dep_crosscheck"         python3 -B src/open_mower/launch/tools/dep_crosscheck.py
-run_step 12 "deployed params vs wraps" python3 -B src/open_mower/launch/tools/deployed_params_check.py --deployed /data/mower_params
 
 printf '\nBRANCH CHECK PASSED: %d steps, every one exit 0.\n' "$STEPS"
 exit 0
