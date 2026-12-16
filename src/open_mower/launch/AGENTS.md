@@ -154,9 +154,12 @@ command and re-quote from your own run rather than repeating anyone's marker.
 
 ## What the package installs — and the probe that proves it
 
-`../CMakeLists.txt` installs `launch params rviz config` into `share/open_mower`. It excludes `tools/`
-(test scaffolding) and every `*.launch`: the ROS 1 roslaunch tree is not product on this branch and
-must not be reachable by a start command. `ros2 launch <pkg> <name>` matches file names **exactly**,
+`../CMakeLists.txt` installs `launch params rviz config` into `share/open_mower`. It excludes any
+`tools/` directory and every `*.launch`: the exclusion kept the launch-side instruments out of the
+install prefix while they were still in the tree (they never rode into it — which is why moving them
+out of the repository changes nothing a running product sees), and the pattern stays as a guard so a
+future `launch/tools/` cannot ride in quietly; the ROS 1 roslaunch tree is not product on this branch
+and must not be reachable by a start command. `ros2 launch <pkg> <name>` matches file names **exactly**,
 over the whole share directory, with no extension appended. **Era note (task-83, 2026-12-10): the ROS 1
 tree in the source tree is no longer whole — 20 of its 24 files are deleted per the README removal
 ledger; the four surviving hold XMLs (`include/_gps`, `_odrive_can4x4`, `_hoverboard4x4`,
@@ -180,18 +183,23 @@ package's probe: it returns a second package's ROS 1 file (`mower_simulation`'s
 `'_move_base.launch*'` matches the **ROS 2** file `launch/include/_move_base.launch.py`, which
 is installed and should be. Use the exact name.
 
-## The launch-side gates
+## The launch-side gates — the gates are real, the instruments left the building
 
-One instrument lives in `launch/tools/`, so it is owned **here**, not by
-[../../../tools/AGENTS.md](../../../tools/AGENTS.md): `dep_crosscheck.py` (runner step 11), plus the
-pinned node lists it reads. Run it from the
-**repository root inside the container, `/ws`** — the image's shell starts at `/`, and from there
-`python3` cannot open the file and exits **2**, the instruments' own *"could not ask"* code, for a
-non-defect.
+**What changed on 2026-12-16 (owner ruling, board task-144), and what did not:** the launch-side
+gates themselves still gate this tree — the dependency cross-check, the two pinned variant lists and
+the union review aid. What moved is where they live: they are no longer in this repository.
+`launch/tools/` is gone; `dep_crosscheck.py`, `gate_manifest.py` and the three pinned lists now sit
+at `team/epic/epic-1-ros2/tools/` (backticked deliberately: `team/` is outside the git worktree, so
+this is a team reference, not a link — the link checker resolves it from the workspace root). The
+cross-check was `docker/branch-check.sh` step 11 until that commit; the runner is ten steps now, and
+the cross-check is a **team-side round gate** instead, run by the round driver against the worktree.
+This page still owns the *command* — the what and the exit-code reading — even though the script it
+names is no longer shipped here. It is not owned by
+[../../../tools/AGENTS.md](../../../tools/AGENTS.md), which counts only the tree-side instruments.
 
 ```bash
-cd /ws
-python3 -B src/open_mower/launch/tools/dep_crosscheck.py
+# host shell — stdlib python3, no ROS, no container needed
+python3 -B team/epic/epic-1-ros2/tools/dep_crosscheck.py "$PWD/wt-<id>"
 # exit 0. proving line:
 # VERDICT: PASS — every difference between the three statements is explained
 # The line above it names what was examined — read the counts, they are part of the proof and they
@@ -201,12 +209,24 @@ python3 -B src/open_mower/launch/tools/dep_crosscheck.py
 # statement about the tree that has stopped being true.
 ```
 
+**The worktree under check is a required argument, and the cwd no longer matters.** That is the
+interface cost of the move: while the script lived in the tree it could infer the root from its own
+location, and the old failure mode was a wrong cwd (exit **2**, `can't open file '//…'`). Now a
+missing or wrong argument exits **2** the same way — `CHECKER ERROR: no repository root given`, or
+`input missing: …` — which is the instrument refusing to answer about a tree nobody pointed at, not
+a defect. Run it from anywhere. (In a container, mount the team directory alongside the tree and pass
+the tree: `-v "$WS/team":/team` then `python3 -B /team/epic/epic-1-ros2/tools/dep_crosscheck.py /ws`.)
+Pinned-list custody: `SHA256SUMS` beside them, verified every round; the era history of all five
+files is `git show 83354e8:src/open_mower/launch/tools/<file>`.
+
 ## The graph instruments — they live in the harness, not in this repository
 
 `expected_nodes.py`, `env_parity.py` and `ready_gate.py` are instruments nothing in CI invokes, so
 they live at `team/tools/launch/`, **outside the product repository** (`TEAM.md` §5 rule 19). Mount
 it alongside the tree (`-v "$WS/team":/team`) and run them against it; `ready_gate.py` imports
-`gate_manifest.py` from the tree, because that file is a runner dependency and stays. Their
+`gate_manifest.py` from **the directory of the `--manifest` path it is given**, so once the lists
+live in the epic that import follows them with no edit on either side — that is why `gate_manifest.py`
+moved with the lists rather than staying behind. Their
 `stub_node.py` / `stub_graph.launch.py` partners were **deleted**: standing up a graph is test
 scaffolding, and test scaffolding does not ship in the product tree.
 
@@ -262,16 +282,19 @@ prints where each name's value came from — read it before trusting the list.
 
 **Both variant lists are DERIVED artifacts: a hand-edited list stops being a check.** Any change
 under `launch/**` (a `*.launch.py` or a surviving `*.launch`) is not done until the generator has run and the lists have been regenerated
-(redirect its stdout into the files; `--evaluate` itself writes nothing). The lists stay in
-`launch/tools/` because runner step 11 reads them. The union file `EXPECTED_NODES.txt` is a review
+(redirect its stdout into the files; `--evaluate` itself writes nothing). The lists live with the
+cross-check that reads them, at `team/epic/epic-1-ros2/tools/` — moved out of `launch/tools/` by the
+owner ruling of 2026-12-16 (board task-144), which is why regenerating them is a team-side act and
+their integrity is the `SHA256SUMS` manifest beside them, not a git blob. The union file
+`EXPECTED_NODES.txt` is a review
 aid: it carries the `# NOT A GATE INPUT` marker, and `ready_gate.py` refuses it by that marker before
 asking the graph anything:
 
 ```bash
 python3 -B /team/tools/launch/ready_gate.py \
-    --manifest src/open_mower/launch/tools/EXPECTED_NODES.txt
+    --manifest /team/epic/epic-1-ros2/tools/EXPECTED_NODES.txt
 # exit 2 — a manifest error, not a verdict:
-# MANIFEST ERROR: src/open_mower/launch/tools/EXPECTED_NODES.txt carries the header `NOT A GATE INPUT` — it is the union of the two mutually exclusive variants, a review aid, not a gate input.
+# MANIFEST ERROR: /team/epic/epic-1-ros2/tools/EXPECTED_NODES.txt carries the header `NOT A GATE INPUT` — it is the union of the two mutually exclusive variants, a review aid, not a gate input.
 ```
 
 ```bash

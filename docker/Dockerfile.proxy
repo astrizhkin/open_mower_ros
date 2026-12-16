@@ -177,7 +177,8 @@ WORKDIR /opt/open_mower_ros
 #   joint_state_controller - a ROS 1 controller name, declared as an <exec_depend> of src/open_mower
 #     and named by params/hardware_specific/STRIGA/drive4x4.yaml; the params are unported on this
 #     branch. It is recorded as an accepted gap by the launch-side gate
-#     (src/open_mower/launch/tools/dep_crosscheck.py). It does not stop the build - an exec_depend is
+#     (dep_crosscheck.py, which lives in team/epic/epic-1-ros2/tools/ — outside this repository
+#     since the owner ruling of 2026-12-16, board task-144). It does not stop the build - an exec_depend is
 #     not needed to compile - but it is why this image carries no joint-state controller, which is a
 #     runtime gap for the hardware line, not a build detail.
 ENV ROSDEP_ALLOWED_UNRESOLVED="joint_state_controller"
