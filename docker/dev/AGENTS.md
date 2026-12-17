@@ -601,7 +601,10 @@ package has that line. The difference tracks the manifest: ament's CMake side re
 conditional `package_ament_cmake.xml` is only what colcon uses to identify the
 package.
 
-Workaround in use by the evidence scripts, and it is a workaround, not a fix:
+Workaround the evidence scripts were using when this section was written, and it was a workaround, not
+a fix (dated: those scripts left the repository on 2026-12-17, board task-145; the condition that
+needed it ended when `src/lib/xbot_remote/package.xml` declared `<build_type>ament_cmake</build_type>`,
+and nothing in the tree runs these lines today):
 
 ```bash
 source /opt/ros/<distro>/setup.bash                              # the entrypoint already did this one
@@ -633,13 +636,18 @@ export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 export CYCLONEDDS_URI='<CycloneDDS><Domain><General><Interfaces><NetworkInterface address="127.0.0.1"/></Interfaces><AllowMulticast>false</AllowMulticast></General></Domain></CycloneDDS>'
 ```
 
-Control experiment (no project code involved): `src/lib/xbot_remote/tools/rmw_discovery_probe.sh`.
+The control experiment for this (no project code involved) was
+`src/lib/xbot_remote/tools/rmw_discovery_probe.sh`
+— that file left the repository on 2026-12-17 (owner ruling, board task-145: "delete all four");
+revival `git show a85d84c:src/lib/xbot_remote/tools/rmw_discovery_probe.sh`. It was a control
+experiment, never a shipped tool, so the finding recorded below stands on its own transcripts.
 
 Re-checked 2026-12-01 so nobody wastes an hour on the obvious shortcut: setting the
 modern `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` with **Fast DDS** does **not** fix
 it under emulation — the listener still sees nothing and the publisher times out.
 Cyclone pinned to loopback is the path that works here, which is why `run.sh` sets
-the range (for the LAN hazard) and the evidence scripts still choose Cyclone.
+the range (for the LAN hazard); the evidence scripts chose Cyclone as well in the era this section was
+written (they left the repository 2026-12-17, board task-145 — the observation itself is unchanged).
 
 **Scope of that claim: QEMU on an x86 host.** It is not a measurement of ARM
 hardware and must not be cited as support for the Cyclone-on-ARM hypothesis. Add to
