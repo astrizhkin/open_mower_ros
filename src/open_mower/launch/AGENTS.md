@@ -109,7 +109,7 @@ docker run --rm --platform linux/amd64 \
     -e OM_EXT_COMMS_PARAMS=comms_params-ros2.yaml -e OM_EXT_LOCALIZATION=localization-ros2.yaml \
     -e RECORDINGS_PATH=/tmp/recordings -e ROS_HOME=/tmp/ros \
     -v "$WS/wt-<id>":/ws \
-    -v "$WS/striga-container/mower_params-ros2:/data/mower_params:ro" \
+    -v "$WS/striga-container-ros2/mower_params-ros2:/data/mower_params:ro" \
     <image-ref> \
     bash -lc 'cd /ws && source install/setup.bash && ros2 launch open_mower open_mower.launch.py'
 # exit 1 on this branch — both variants, once the parameters parse. The marker is the line that

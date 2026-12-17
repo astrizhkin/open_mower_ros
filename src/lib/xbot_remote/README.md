@@ -1,8 +1,10 @@
 # xbot_remote — the app-facing websocket bridge, and the transport that bypasses the mux
 
-**Tier: contract.** New page; there was no README here. Five files: `src/xbot_remote.cpp` (108 lines),
-`CMakeLists.txt` (46), `package.xml` (28), `LICENSE` (MIT, Copyright (c) 2022 Clemens Elflein
-([`LICENSE:1-3`](LICENSE#L1))) and a catkin-template `.gitignore`. Upstream attribution: the source header is
+**Tier: contract.** New page; there was no README here. Five files: `src/xbot_remote.cpp`,
+`CMakeLists.txt`, `package.xml`, `LICENSE` (MIT, Copyright (c) 2022 Clemens Elflein
+([`LICENSE:1-3`](LICENSE#L1))) and a catkin-template `.gitignore` — the file set is named, not counted
+by size: a per-file line count goes false the first time anyone edits the file it names.
+Upstream attribution: the source header is
 *"Created by Clemens Elflein on 22.11.22. Copyright (c) 2022 Clemens Elflein. All rights reserved."*
 ([`xbot_remote.cpp:1-3`](src/xbot_remote.cpp#L1)).
 
