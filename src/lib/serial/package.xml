@@ -23,7 +23,7 @@
     message, no launch file.
   </description>
 
-  <maintainer email="astrizhkin@biarum.com">Striga ROS 2 port team</maintainer>
+  <maintainer email="astrizhkin@biarum.com">Andrey Strizhkin</maintainer>
   <author>William Woodall</author>
   <author>John Harrison</author>
 

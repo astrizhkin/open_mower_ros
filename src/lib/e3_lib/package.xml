@@ -11,7 +11,7 @@
     ONLY on this branch, with src/radio_bridge_node.cpp present but not built; see
     CMakeLists.txt.) tools/PACKAGE_STATE.txt records the state the instrument sees.
   </description>
-  <maintainer email="astrizhkin@example.com">astrizhkin</maintainer>
+  <maintainer email="astrizhkin@biarum.com">Andrey Strizhkin</maintainer>
   <license>MIT</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
