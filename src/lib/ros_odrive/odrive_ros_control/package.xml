@@ -4,7 +4,7 @@
   <name>odrive_ros_control</name>
   <version>0.0.1</version>
   <description>ODrive Hardware Interface for ros_control</description>
-  <maintainer email="astrizhkin@biarum.com">root</maintainer>
+  <maintainer email="astrizhkin@biarum.com">Andrey Strizhkin</maintainer>
   <license>MIT</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>

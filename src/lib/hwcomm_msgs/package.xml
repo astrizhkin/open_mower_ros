@@ -8,7 +8,7 @@
     serial port, with its device-relative direction. Single message, single consumer
     group (the record mode of the ported drivers) and one replay source.
   </description>
-  <maintainer email="clemens.elflein@gmail.com">Clemens Elflein</maintainer>
+  <maintainer email="astrizhkin@biarum.com">Andrey Strizhkin</maintainer>
   <license>Apache 2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>

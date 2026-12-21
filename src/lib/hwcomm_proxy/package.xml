@@ -8,7 +8,7 @@
     backend that can tap its traffic to /hwcomm/serial_traffic, and a fixture backend for
     device-free driver tests.
   </description>
-  <maintainer email="clemens.elflein@gmail.com">Clemens Elflein</maintainer>
+  <maintainer email="astrizhkin@biarum.com">Andrey Strizhkin</maintainer>
   <license>Apache 2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
