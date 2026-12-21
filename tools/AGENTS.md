@@ -46,20 +46,18 @@ python3 -B tools/package_state.py check
 # exit 1 on drift, and hard-fails on an EXCLUSION CONFLICT: a package the state list calls built
 # while a COLCON_IGNORE marker excludes it.
 
-python3 -B tools/config_census/census.py --expect
-# exit 0. proving lines (both):
-# no drift: every discovered file is pinned live-dr, every migrated file is undiscovered and still parses to its pinned name set, and no name set moved. (3 live-dr / 4 migrated / 0 absent; 134 names pinned, 74 discovered live)
-# generated artifact tools/config_census/census.json matches what this tool generates now (regenerated, not restated)
-# The second line is the ARTIFACT GATE: the committed census.json must match what this tool
-# generates now. Failure shape, exit 1:
-# STALE ARTIFACT: <abs path>/tools/config_census/census.json does not match what census.py generates now.
-# The gate catches staleness (artifact ≠ generator), never fabrication: a wrong figure the
-# generator itself computes passes it. Whether the pins match the tree is the next block's job —
-# the trust chain is in config_census/README.md.
-
-python3 -B tools/config_census/plain_reads.py --expect
-# exit 0. proving line:
-# no drift: 17 (.cfg, pinned in fixture.py and re-parsed from the tree) + 6 (plain reads) = 23, as pinned; and the whole-fixture state check (7 files examined) is clean.
+# The config census pair is NOT on this page any more, and is not runnable from here. The owner
+# ruling of 2026-12-21 (board task-150: "ok, relocate tools/config_census to
+# team/epic/epic-1-ros2/tools/config_census") moved `census.py`, `plain_reads.py`, the `fixture.py`
+# pin and the generated `census.json` out of this repository — they were runner steps 3 and 4 until
+# then, and are a team-side round gate run every round against the worktree now (TEAM.md §3). Ownership
+# follows the directory the file lives in, so the command lines, the proving lines and the exit-code
+# reading for them live with them: `team/epic/epic-1-ros2/tools/config_census/README.md` and
+# `team/epic/epic-1-ros2/tools/README.md`. Shape, as measured in `team/epic/epic-1-ros2/acceptance/
+# T150/`: the tree is a REQUIRED argument, `python3 -B team/epic/epic-1-ros2/tools/config_census/
+# census.py <worktree> --expect`, exit split unchanged (0 clean · 1 the answer is no · 2 could not
+# ask, and 2 now also covers a missing or non-tree argument). A `tools/config_census/` reappearing in
+# this tree is the defect that ruling removed, not a second home.
 
 python3 -B tools/serial_blob_check.py
 # exit 0. proving lines — the banner names the tree it measured (`/ws` in the container):
@@ -187,7 +185,9 @@ is a different number and both are printed.
   `gate_manifest.py` and the pinned node lists left this repository on 2026-12-16 (owner ruling,
   board task-144) and live at `team/epic/epic-1-ros2/tools/` — backticked deliberately: `team/` is
   outside the worktree, so that is a team reference, not a link. Until then they sat under
-  `src/open_mower/launch/tools/` and the cross-check was runner step 11; the command lines and their
+  `src/open_mower/launch/tools/` and the cross-check was runner step 11; the census pair joined that
+  sentence on 2026-12-21 (owner ruling, board task-150) from `tools/config_census/`, where it had been
+  runner steps 3 and 4 — the gate did not go away, the step did; the command lines and their
   exit-code reading are still owned by
   [../src/open_mower/launch/AGENTS.md](../src/open_mower/launch/AGENTS.md). Ownership follows the
   directory the file lives in; a page claiming all of them is how the same commands get several
@@ -203,7 +203,7 @@ is a different number and both are printed.
   its two documented PlotJuggler GUI names — every workspace dependency of the family is computed at
   build time by rosdep — so a
   declared-versus-installed comparison of them is vacuous. What checks them is
-  `recipe_source_delete_check.py` above (runner step 7), which asks the different question a recipe
+  `recipe_source_delete_check.py` above (runner step 5), which asks the different question a recipe
   like that can actually answer: does it delete, or hand to colcon unignored, a source path the tree
   needs at configure time.
 - **`check_manifests.py` proves manifests parse, not that they are correct**, and

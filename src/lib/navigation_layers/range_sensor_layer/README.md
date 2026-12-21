@@ -191,7 +191,9 @@ different, from [`uss_costmap_params.yaml:39-74`](../../../open_mower/params/uss
 `rqt_reconfigure`. **Five on this branch**: the table keeps all six because it is the record of what the ROS 1
 layer read, and the two that left are named above (`ns`, and `transform_tolerance_` → `transform_tolerance`).
 
-**This count is measured, not asserted.** `python3 ../../../../tools/config_census/plain_reads.py --expect`
+**This count is measured, not asserted.** `python3 team/epic/epic-1-ros2/tools/config_census/plain_reads.py <worktree> --expect` —
+run from the workspace root; the instrument left this repository on 2026-12-21 (owner ruling, board
+task-150) and its own page is `team/epic/epic-1-ros2/tools/config_census/README.md`.
 prints these with their line numbers, adds the 14 in the `.cfg`, and asserts **17 + 6 = 23** across this layer
 and `contact_sensor_layer` — **17 + 10 = 27** on the ROS 1 line. It also prints the read forms its pattern would
 miss, and exits 1 if any count moves. The tool pinned the ROS 1 spelling `nh.param("x", …)`; task-193 deleted
@@ -201,7 +203,7 @@ literal-name `get_parameter`) rather than certify zero. Note that 23 counts **pe
 names* across the two packages is **20**, not 23 (22 of 27 on the ROS 1 line: the two that left at task-193
 were the two `ns` reads, and the one that left at task-226 is `debug_publisher`, whose knob the host now makes
 unconditional). **The number to copy is the one the tool prints, not this sentence.**
-**The check for the migration state of this layer's `.cfg` is `python3 ../../../../tools/config_census/census.py --expect`** —
+**The check for the migration state of this layer's `.cfg` is `python3 team/epic/epic-1-ros2/tools/config_census/census.py <worktree> --expect`** —
 it asserts that a file pinned `live-dr` really is named by a `generate_dynamic_reconfigure_options()` block and
 that a file pinned `migrated` really is not, and exits 1 naming the file and the state. **This file is pinned
 `migrated` as of task-193**: the CMakeLists no longer calls the codegen block (no Jazzy release), and the live

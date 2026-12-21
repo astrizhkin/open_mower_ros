@@ -5,15 +5,19 @@
 //   dynamic_reconfigure codegen. dynamic_reconfigure has no Jazzy release (plan §11.4, and the
 //   same reason already recorded for FTCPlanner, RangeSensorLayer and ContactSensorLayer), so the
 //   codegen block is gone and this header is the live declaration. cfg/MowerLogic.cfg stays in the
-//   tree as the RECORD of the parameter set and is censused by tools/config_census/fixture.py —
-//   the census fixture, not this comment, is what proves the name set did not move.
+//   tree as the RECORD of the parameter set and is censused by the census fixture —
+//   team/epic/epic-1-ros2/tools/config_census/fixture.py, which left this repository by the owner
+//   ruling of 2026-12-21 (board task-150) and sat at tools/config_census/fixture.py in this tree
+//   until then — and the census fixture, not this comment, is what proves the name set did not move.
 //
 // THE CONTRACT
 //   Every name, type and default below is transcribed from cfg/MowerLogic.cfg by the generator
 //   recorded at team/epic/epic-1-ros2/artifacts/task-278/gen_param_table.py, and the parsed name
-//   set was diffed against the pinned set in tools/config_census/fixture.py (61 names, no
-//   difference in either direction). A renamed or retyped parameter is a mower running on a
-//   default, so the table is generated rather than typed.
+//   set was diffed against the pinned set in that fixture (61 names, no difference in either
+//   direction; the diff ran against the pin at its then-path inside this tree,
+//   tools/config_census/fixture.py — the file's home, not the measurement, is what moved). A
+//   renamed or retyped parameter is a mower running on a default, so the table is generated
+//   rather than typed.
 //
 // WHAT DELIBERATELY DID NOT COME ACROSS — stated here so it is not discovered later
 //   * The .cfg carries min/max for 33 of the 61. dynamic_reconfigure used those to CLAMP values

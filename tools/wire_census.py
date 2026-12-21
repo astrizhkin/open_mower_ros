@@ -2,7 +2,9 @@
 """Wire-name census — the crossing pair: names the TREE declares vs names the LIVE graph shows.
 
 This is the instrument H2's review asked for by name (note C3) and H2's run record proved was
-missing (deviation 2): the config census pair (`tools/config_census/`) pins the dynamic_reconfigure
+missing (deviation 2): the config census pair — `tools/config_census/` in this tree when this
+instrument was written, `team/epic/epic-1-ros2/tools/config_census/` since the owner ruling of
+2026-12-21 (board task-150), which moved it out of the repository — pins the dynamic_reconfigure
 surface — parameter NAMES per file — and has no topic surface at all, so there was nothing to
 extend. This file adds that surface WITHOUT touching it: different domain, different fixture.
 
