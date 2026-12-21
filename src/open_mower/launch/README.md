@@ -504,7 +504,7 @@ have one: `xb_pose_out` (repaired earlier) and `odom_3d_out` (this branch).
 `kalman_state`, `gps_vel`, `gps_baselink` and `debug_expected_motion_vector` behind `debug`. Both switches
 default to `false` in `xbot_positioning.cpp`, `_localization.launch.py` passes `debug: False` inline, and
 neither switch is set by the converted parameter copy
-(`striga-container/mower_params-ros2/localization-ros2.yaml`). So they are latent: at this tip
+(`striga-container-ros2/mower_params-ros2/localization-ros2.yaml`). So they are latent: at this tip
 `ros2 node info /xbot_positioning` lists `/xbot_positioning/odom_3d_out` and `/xbot_positioning/xb_pose` as the
 node's only data publishers besides `/tf`
 (`team/epic/epic-1-ros2/reviews/task-12-probes/rev297-E-xbot-positioning-node-info.txt`). Enable either switch
