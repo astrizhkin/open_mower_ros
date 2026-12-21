@@ -262,8 +262,14 @@ the planner's reaction, not through the global costmap.
   source ([`src/contact_sensor_layer.cpp:1`](src/contact_sensor_layer.cpp#L1)) and *Andrey Strizhkin* in the
   header ([`contact_sensor_layer.h:4`](include/contact_sensor_layer/contact_sensor_layer.h#L4)) — three
   spellings of one name. The `<maintainer>` / `<author>` pair in
-  [`package.xml`](package.xml) lists maintainer **"David V. Lu!!" with an `astrizhkin@biarum.com` email** and
-  author *Andrey Strizhkin*: the maintainer field was inherited from the sibling package and never corrected.
+  [`package.xml`](package.xml) lists maintainer **"Andrey Strizhkin" with the `astrizhkin@biarum.com` email**
+  and author *Andrey Strizhkin*. The maintainer field's **name text** had been inherited from the sibling
+  [`range_sensor_layer`](../range_sensor_layer/README.md), whose own manifest still names *David V. Lu!!*,
+  while this package's email attribute was ours at the manifest's first appearance in this repository (the
+  navigation_layers flatten) — a mixed row, not a whole copy. **That field was corrected on 2026-12-21** by
+  the owner's ruling on the attribution decision table (task-148, `f42a221`, merged at `5b2a3c9`); the
+  `<author>` line was deliberately left alone. The wording this page carried before — "never corrected" —
+  is precisely what that ruling made false.
   (This page used to cite that pair by line; this branch rewrote the manifest and moved it, so the citation is
   now by element.)
 - License **BSD** (`<license>` in [`package.xml`](package.xml)); there is **no `LICENSE` file in this package**.
