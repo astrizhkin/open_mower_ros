@@ -49,93 +49,106 @@ WORKDIR /opt/open_mower_ros
 
 RUN git submodule update --init --recursive
 
-# ---- build-time ignore markers: every fetched submodule this branch cannot build ----
-# A fully-fetched tree is NOT a buildable tree on this branch. Each gitlink carries a manifest of its
-# own, and this recipe has ONE build system (ament/colcon), so colcon must never index a submodule's
-# manifest directly. The exclusions are written out below rather than inferred: an exclusion you can
-# grep for is a decision, one you have to infer is a gap.
-#   src/lib/Slic3r        the vendored fork. Its library IS built here, but through the ament wrapper
-#                         src/lib/slic3r_wrapper in the `slic3r` stage below - never from the fork's
-#                         own manifest, whose <name> is ALSO `slic3r_wrapper`, which makes colcon die
-#                         with "Duplicate package names not supported" before building anything.
+# ---- fetched-submodule audit: every gitlink is NAMED, exclusion or own-stage build ----
+# A fully-fetched tree is not automatically a buildable tree on this branch. Each gitlink carries a
+# manifest of its own, and this recipe has ONE build system (ament/colcon), so what the main build
+# does with each manifest is written out below rather than inferred: a decision you can grep for is
+# a decision, one you have to infer is a gap.
+#   src/lib/Slic3r        the vendored fork, pinned on its `ros2` branch. Since 2026-12-23 (board
+#                         task-153) its ROOT manifest IS the ament package `slic3r_wrapper` that the
+#                         `slic3r` stage below builds from this very checkout - the fork's own
+#                         packaging, ported back from the workspace-side ament wrapper
+#                         src/lib/slic3r_wrapper, which that same commit deleted. It is still kept
+#                         out of the MAIN build: the assemble stage deletes the path, because the
+#                         fork's layer is consumed prebuilt from /opt/prebuilt/slic3r. Before
+#                         task-153 the fork carried a catkin manifest whose <name> was ALSO
+#                         `slic3r_wrapper`, colliding with that workspace wrapper, and the submodule
+#                         needed a build-time COLCON_IGNORE here so colcon would not die with
+#                         "Duplicate package names not supported"; collision and marker are both
+#                         gone. Revival cite: git show 7f9de50:src/lib/slic3r_wrapper/CMakeLists.txt
 #   (no other gitlink is declared. src/lib/ntrip_client was a gitlink pinned at upstream tag 1.3.0,
 #    a catkin manifest this branch could not build, and is gone: the RTK/NTRIP client this image
 #    ships is the distro deb ros-jazzy-ntrip-client, from this recipe's own rosdep closure -
 #    src/open_mower/package.xml declares an <exec_depend> on ntrip_client and rosdep resolves that
 #    key to the released deb. Owner decision 2026-12-05: the released package, not the submodule.)
-# Such a marker cannot be committed: a file inside a submodule belongs to the fork. And no
-# standalone ignore generator would write one either - the retired docker/gen-colcon-ignore.sh
-# skipped gitlink paths by design (rule: a gitlink is not a package directory of this repository),
-# and it was retired by owner ruling 2026-12-15 (board task-139) with that rule intact in
-# tools/gitlinks.py and in the runner's gitlink step. So the recipe creates this marker here, at
-# build time, and it is never versioned.
-# The guard after the touches makes the list complete by construction rather than by hand-maintenance:
+# A build-time marker, when a future pin needs one, cannot be committed: a file inside a submodule
+# belongs to the fork. And no standalone ignore generator would write one either - the retired
+# docker/gen-colcon-ignore.sh was retired by owner ruling 2026-12-15 (board task-139). So if a
+# marker were ever needed again, this stage creates it here, at build time, and it is never
+# versioned. No marker is needed at today's pin: the gitlink's own manifest is the package this
+# recipe builds.
+# The guard after the audit makes the list complete by construction rather than by hand-maintenance:
 # a gitlink this recipe fetches but does not name fails the build naming it, instead of reaching colcon
 # unexamined. The path list is the committed .gitmodules declaration, the same fallback
 # tools/gitlinks.py and the runner's gitlink step use when the git index is not readable.
-RUN touch /opt/open_mower_ros/src/lib/Slic3r/COLCON_IGNORE && \
-    for p in $(sed -n 's/^[[:space:]]*path[[:space:]]*=[[:space:]]*//p' .gitmodules | sed 's/[[:space:]]*$//'); do \
-      if test -f "/opt/open_mower_ros/$p/COLCON_IGNORE"; then \
+RUN for p in $(sed -n 's/^[[:space:]]*path[[:space:]]*=[[:space:]]*//p' .gitmodules | sed 's/[[:space:]]*$//'); do \
+      if test "$p" = "src/lib/Slic3r"; then \
+        echo "SUBMODULE IS A PACKAGE OF THIS BUILD - BUILT IN ITS OWN STAGE (its root manifest is the ament package slic3r_wrapper; the slic3r stage below builds it from this checkout, and the assemble stage deletes this path before the main build): $p"; \
+      elif test -f "/opt/open_mower_ros/$p/COLCON_IGNORE"; then \
         echo "SUBMODULE EXCLUDED FROM THE COLCON BUILD (build-time COLCON_IGNORE, never committed): $p"; \
       else \
-        echo "FATAL: this recipe fetches submodule $p but neither excludes it above nor builds it in its own stage. Decide which it is: add a named touch with a reason, or add a stage that builds it. Refusing to hand it to colcon unexamined."; \
+        echo "FATAL: this recipe fetches submodule $p but neither excludes it above nor builds it in its own stage. Decide which it is: add a named touch with a reason, or build it in a dedicated stage. Refusing to hand it to colcon unexamined."; \
         exit 1; \
       fi; \
     done && \
-    echo "SUBMODULE EXCLUSIONS COMPLETE: every gitlink declared in .gitmodules is named above or built in its own stage"
+    echo "SUBMODULE AUDIT COMPLETE: every gitlink declared in .gitmodules is named above - built in its own stage, or excluded by a build-time COLCON_IGNORE"
 
 
 # ---- the Slic3r layer: the vendored fork's geometry library, built once, installed to a prefix ----
 # This is the ROS 1 recipe's `slic3r` stage, restored for colcon. The owner's ruling of 2026-12-05
 # keeps the coverage planner in the product, built on Slic3r as before; the 2026-12-02 ruling that
 # this branch has ONE build system was a ruling about build systems, not permission to delete a
-# feature. The stage copies from `fetch` instead of deriving from it, so it caches on the fork and
-# the wrapper rather than on every commit - the same reason the ROS 1 file gives for the shape.
-# What the layer is: the ament wrapper src/lib/slic3r_wrapper, which builds libslic3r and the
-# geometry libraries the fork bundles with it. What it is not: the fork's own application, which the
-# wrapper configures with EXCLUDE_FROM_ALL and never compiles, and nothing inside src/lib/Slic3r is
-# edited by this recipe.
+# feature. The stage copies from `fetch` instead of deriving from it, so it caches on the fork rather
+# than on every commit - the same reason the ROS 1 file gives for the shape.
+# What the layer is: the fork's OWN root package - the gitlink src/lib/Slic3r checked out at the
+# pin, whose root manifest is the ament package slic3r_wrapper - which builds libslic3r and the
+# geometry libraries the fork bundles with it. What it is not: the fork's own application, which that
+# root CMakeLists configures with EXCLUDE_FROM_ALL and never compiles, and nothing inside
+# src/lib/Slic3r is edited by this recipe. (Until 2026-12-23 the layer built a workspace-side ament
+# wrapper instead; board task-153 ported it into the fork and deleted the copy. Revival cite:
+# git show 7f9de50:src/lib/slic3r_wrapper/CMakeLists.txt.)
 FROM base AS slic3r
 
 ENV DEBIAN_FRONTEND=noninteractive
 
 # The submodule is FETCHED, not copied: the fetch stage ran `git submodule update --init
 # --recursive`, which checks out the gitlink this branch records - src/lib/Slic3r =
-# 48ab075c4c114e07aa935880bcb8f5732cdb37c6, remote https://github.com/astrizhkin/Slic3r. Both
-# directories land at their repository-relative layout because the wrapper resolves the fork as
-# `${CMAKE_CURRENT_SOURCE_DIR}/../Slic3r` (src/lib/slic3r_wrapper/CMakeLists.txt).
+# 508352aeeff683514aa5c74f713804ec046cb176 on the fork's ros2 branch, remote
+# https://github.com/astrizhkin/Slic3r. The package builds at its repository-relative path; its
+# root CMakeLists resolves the geometry sources under `${CMAKE_CURRENT_SOURCE_DIR}`, so the fork
+# builds the same whether it stands at a workspace root or under src/lib/ (as here).
 COPY --link --from=fetch /opt/open_mower_ros/src/lib/Slic3r /opt/slic3r_workspace/src/lib/Slic3r
-COPY --link --from=fetch /opt/open_mower_ros/src/lib/slic3r_wrapper /opt/slic3r_workspace/src/lib/slic3r_wrapper
 
-# The fork carries its own ROS 1 wrapper manifest whose <name> is ALSO `slic3r_wrapper`. Colcon
-# indexes it next to the ament wrapper and dies with "Duplicate package names not supported" before
-# building anything. A COLCON_IGNORE inside a submodule belongs to the fork, so it cannot be
-# committed from this repository: it is created here, at build time, and never versioned.
-RUN touch /opt/slic3r_workspace/src/lib/Slic3r/COLCON_IGNORE
+# No ignore marker anywhere in this stage and none is needed: the stage's workspace holds exactly
+# ONE manifest - the fork's own ament one. The duplicate-name collision the old fetch-stage and
+# in-stage markers guarded against (the fork's catkin manifest vs the workspace-side ament wrapper,
+# both named slic3r_wrapper) ended with board task-153 on 2026-12-23, when the pin moved to the
+# fork's ported ros2 branch and the wrapper copy was deleted.
 
 WORKDIR /opt/slic3r_workspace
 
 # The layer resolves its OWN dependencies, as the ROS 1 stage did, so its apt step caches on the
-# dependency list rather than on every commit. The path is the wrapper package, NOT `src`, and that
-# is a measured difference from the ROS 1 shape: rosdep does not honour COLCON_IGNORE, and the fork's
-# manifest carries the SAME package name as the wrapper, so the whole-tree form resolves the fork's
-# `catkin` key and never sees the wrapper's boost dependencies at all. The first build attempt of this
-# stage showed exactly that (raw/01-production-build-docker-Dockerfile-31ff8e72-276-devops-2026-12-05.log,
-# Step 16/37): `slic3r_wrapper: Cannot locate rosdep definition for [catkin]`, then
+# dependency list rather than on every commit. The path is the gitlink's own package dir, NOT `src`.
+# (Dated origin of that scoping, kept because the transcript is the proof: until 2026-12-23 the path
+# was the workspace-side wrapper package, and the whole-tree form resolved the fork's `catkin` key
+# and never saw the wrapper's boost dependencies at all - rosdep does not honour COLCON_IGNORE. The
+# first build attempt of this stage showed exactly that
+# (raw/01-production-build-docker-Dockerfile-31ff8e72-276-devops-2026-12-05.log, Step 16/37):
+# `slic3r_wrapper: Cannot locate rosdep definition for [catkin]`, then
 # `0 upgraded, 0 newly installed`, then one step later
-# `Could NOT find Boost (missing: Boost_INCLUDE_DIR system thread filesystem)`.
+# `Could NOT find Boost (missing: Boost_INCLUDE_DIR system thread filesystem)`.)
 # An empty list is not an error to apt-get - `apt-get install --yes` with no arguments prints its
 # summary and exits 0 - so emptiness is checked here rather than inherited as a silent no-op that
 # surfaces two steps later as a compiler error.
-# The layer's own apt closure, from the wrapper's manifest. Same rule as the main build's step below:
+# The layer's own apt closure, from the package's manifest. Same rule as the main build's step below:
 # a key rosdep cannot resolve is fatal here rather than skipped by `-r` and discovered later as a
 # missing header.
-RUN rosdep install --from-paths src/lib/slic3r_wrapper --ignore-src --rosdistro ${ROS_DISTRO} -r --simulate > /rosdep-layer.txt 2> /rosdep-layer-stderr.txt ; \
+RUN rosdep install --from-paths src/lib/Slic3r --ignore-src --rosdistro ${ROS_DISTRO} -r --simulate > /rosdep-layer.txt 2> /rosdep-layer-stderr.txt ; \
     layer_unresolved=$(sed -n 's/.*Cannot locate rosdep definition for \[\([^]]*\)\].*/\1/p' /rosdep-layer.txt /rosdep-layer-stderr.txt | sort -u) ; \
     if [ -n "$layer_unresolved" ]; then echo "FATAL: rosdep cannot resolve a key the slic3r layer declares:" ; echo "$layer_unresolved" | sed 's/^/   /' ; echo "It would be silently absent and the layer would stop later at a find_package() that reads like a compiler bug. Name the rosdep key in the manifest (rosdep db | grep -i <name> finds it)." ; exit 1 ; fi ; \
     apt_install_list=$(sed --expression '1d' /rosdep-layer.txt | sort | tr -d '\n' | sed --expression 's/  apt-get install//g') && \
     echo "apt list: [$apt_install_list]" && \
-    if [ -z "$apt_install_list" ]; then echo "FATAL: rosdep resolved no system dependencies for the slic3r layer. The wrapper declares libboost-*-dev, so an empty list means the wrapper was not seen."; exit 1; fi && \
+    if [ -z "$apt_install_list" ]; then echo "FATAL: rosdep resolved no system dependencies for the slic3r layer. The package declares libboost-*-dev, so an empty list means it was not seen."; exit 1; fi && \
     apt-get update && apt-get install --no-install-recommends --yes $apt_install_list && \
     rm -rf /var/lib/apt/lists/*
 
@@ -207,7 +220,8 @@ FROM base AS assemble
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-#Fetch the slic3r layer built above, this only changes if the fork or the wrapper changed (probably never)
+#Fetch the slic3r layer built above, this only changes if the fork's pin moves (it moved on
+#2026-12-23, task-153) or the layer recipe changes
 COPY --link --from=slic3r /opt/prebuilt/slic3r /opt/prebuilt/slic3r
 
 #Fetch the list of packages, this only changes if new dependencies have been added (only sometimes)
@@ -220,7 +234,7 @@ RUN apt-get update && \
 # This will already have the submodules initialized, no need to clone again
 COPY --link --from=fetch /opt/open_mower_ros /opt/open_mower_ros
 
-# Deleted only now, after the slic3r stage above has already been built and installed from this tree: the main build below excludes the wrapper, so nothing after this line reads the fork's sources.
+# Deleted only now, after the slic3r stage above has already been built and installed from this tree: this deletion IS how the main build below excludes the fork's package, so nothing after this line reads or rebuilds the fork's sources.
 RUN rm -rf /opt/open_mower_ros/src/lib/Slic3r /apt-install_list
 
 WORKDIR /opt/open_mower_ros
@@ -228,16 +242,19 @@ WORKDIR /opt/open_mower_ros
 # The main workspace build consumes the Slic3r layer: sourcing the prefix puts slic3r_wrapper on
 # CMAKE_PREFIX_PATH and AMENT_PREFIX_PATH, so find_package(slic3r_wrapper) in
 # src/lib/slic3r_coverage_planner/CMakeLists.txt resolves the prebuilt archives instead of rebuilding
-# them. --packages-ignore is the colcon form of the ROS 1 -DCATKIN_BLACKLIST_PACKAGES=slic3r_wrapper:
-# the wrapper is built ONCE, in the slic3r stage, and the planner is built here against it.
+# them. The exclusion is the rm above: the package dir this build would otherwise discover is
+# deleted first. (Until 2026-12-23 this line also carried --packages-ignore slic3r_wrapper, the
+# colcon form of the ROS 1 -DCATKIN_BLACKLIST_PACKAGES: it was needed while a same-named wrapper dir
+# survived in the copied tree. Board task-153 deleted that dir; the flag lost its subject, and a dead
+# flag misreports which exclusion is live.)
 RUN bash -c "source /opt/ros/$ROS_DISTRO/setup.bash && source /opt/prebuilt/slic3r/setup.bash && \
-    colcon build --packages-ignore slic3r_wrapper --event-handlers console_direct+ && \
+    colcon build --event-handlers console_direct+ && \
     echo '=============================================================' && \
     echo 'IMAGE BUILD COVERAGE - this is not a statement that the product works' && \
-    echo 'packages in this tree, counted by colcon list (zero tracked markers; fetched gitlinks are marker-excluded):' && \
+    echo 'packages in this tree, counted by colcon list (zero tracked markers; the fetched Slic3r gitlink was deleted from this stage above, not marked):' && \
     colcon list --base-paths . --paths-only | wc -l && \
     echo 'built packages:' && ls install && \
-    echo 'slic3r_wrapper: NOT in that list by design - built in the slic3r stage, installed to /opt/prebuilt/slic3r, excluded from this build' && \
+    echo 'slic3r_wrapper: NOT in that list by design - built in the slic3r stage, installed to /opt/prebuilt/slic3r, its source path deleted by this stage before this build' && \
     echo '============================================================='"
 
 RUN echo "export OM_SOFTWARE_VERSION=$(git describe --tags || git describe --always || echo "v0.0.0")" > version_info.env

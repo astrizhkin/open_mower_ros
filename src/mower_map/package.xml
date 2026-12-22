@@ -59,10 +59,12 @@
     The vendored Slic3r fork, consumed as the CMake package `slic3r_wrapper`. Declared as
     a build_depend so the dependency is visible in the manifest even though the ament-side
     equivalent of the old catkin COMPONENT lookup does not exist yet; see CMakeLists.txt
-    for exactly which headers and symbols this package uses. It is a prerequisite owned by
-    the Slic3r-on-ROS-2 task. Until that lands the node target is switched off by
-    MOWER_MAP_BUILD_NODE=OFF, so this package builds its rosidl interfaces only and the
-    mower_map_service executable is not produced.
+    for exactly which headers and symbols this package uses. It became resolvable on this
+    branch when task-269 merged a build wrapper (2026-12-05), and since 2026-12-23 (board
+    task-153) that package is the fork's own root manifest at the gitlink src/lib/Slic3r —
+    the separate wrapper under src/lib/slic3r_wrapper was deleted in that retarget. The
+    node target now defaults ON (MOWER_MAP_BUILD_NODE=OFF only for trees that carry no
+    buildable slic3r_wrapper, where this package builds its rosidl interfaces only).
   -->
   <build_depend>slic3r_wrapper</build_depend>
 

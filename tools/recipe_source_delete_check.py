@@ -294,7 +294,9 @@ def configure_time_requirements(root, kept, gitlink_paths):
 
     A package requires a gitlink path at configure time when its own build file resolves that path:
     either the full repository-relative path, or a relative hop into it (`../Slic3r`, which is how
-    `src/lib/slic3r_wrapper/CMakeLists.txt` names the fork). CMake `#` comment lines are skipped —
+    the workspace-side ROS 2 wrapper named the fork until task-153 (2026-12-23) ported that wrapper
+    into the fork itself and deleted the copy; no kept package of today's tree names a gitlink path
+    by hop). CMake `#` comment lines are skipped —
     a comment that names a path is documentation, not a requirement, and treating one as a
     requirement would make this check cry wolf about packages that never touch the tree.
     """

@@ -5,20 +5,21 @@ hands over a polygon plus holes and gets back a list of poses. Everything downst
 the ExePath goals, [`ftc_local_planner`](../ftc_local_planner/README.md) — consumes what this node returns, so
 the shape of that answer is a contract even though it is implemented in a single source file.
 
-Three packages are documented here, because the other two exist only to serve the first:
+Two packages, as this workspace sees them — since 2026-12-23 (board task-153) the second is the
+gitlink itself, and inside it lives the build package that serves the first:
 
 | | |
 |---|---|
 | `src/lib/slic3r_coverage_planner/` | the ROS node: one service, one message, one service type, ~850 lines of our code |
-| `src/lib/slic3r_wrapper/` | the **ament_cmake build wrapper** this branch builds: compiles `libslic3r` and the geometry libraries the fork bundles, and exports the CMake package `slic3r_wrapper` with the target `slic3r_wrapper::slic3r_wrapper`. Its own page: [`../slic3r_wrapper/README.md`](../slic3r_wrapper/README.md) |
-| `src/lib/Slic3r/` | **a git submodule**, not a vendored directory — the fork itself, plus the **catkin** wrapper the fork carries (package name `slic3r_wrapper`), which this branch does not build |
+| `src/lib/Slic3r/` | **a git submodule**, not a vendored directory — the fork itself, pinned on the fork's **`ros2`** branch since 2026-12-23: its ROOT manifest is the **ament_cmake build package** `slic3r_wrapper` this branch builds — it compiles `libslic3r` and the geometry libraries the fork bundles, and exports the CMake package `slic3r_wrapper` with the target `slic3r_wrapper::slic3r_wrapper`. That package's own page lives inside the fork (its root `README.md`). Before 2026-12-23 the build wrapper was a separate workspace-side package at `src/lib/slic3r_wrapper/` — deleted by task-153, revival `git show 7f9de50:src/lib/slic3r_wrapper/README.md` — and the fork then carried only a **catkin** wrapper this branch did not build |
 
 > **The submodule is not a folder in this repo.** `git ls-files -s src/lib/Slic3r` returns mode `160000`
-> (a gitlink) pinned at `48ab075c`, and [`.gitmodules`](../../../.gitmodules) points it at
+> (a gitlink) pinned at `508352ae`, on the `ros2` branch that [`.gitmodules`](../../../.gitmodules) has
+> named since 2026-12-23 (board task-153), and `.gitmodules` points it at
 > `https://github.com/astrizhkin/Slic3r` — our fork of `slic3r/Slic3r`. So there is no page to write *inside*
 > `src/lib/Slic3r/` from this repository: a file there belongs to the fork, and the parent would have to move
-> the gitlink. What this repository can write down is the page for the package that **builds** it —
-> [`../slic3r_wrapper/README.md`](../slic3r_wrapper/README.md) — and the dependency facts restated below.
+> the gitlink. What this repository writes down is the page for the consumer node and the dependency facts
+> restated below; the page for the package that **builds** the fork is now inside the fork itself.
 
 ## The seam: a service, not an action
 
@@ -172,11 +173,14 @@ generates 3D-print toolpaths, pointed at a lawn.
 
 ## The dependency: what `slic3r_wrapper` is, and what it costs
 
-- **It is a fork, pinned by commit.** Submodule at `48ab075c` ("wrap as catkin package"), remote
+- **It is a fork, pinned by commit.** Submodule at `508352ae` ("slic3r_wrapper: port the catkin root
+  wrapper to ament_cmake (ROS 2)"), on the fork's `ros2` branch — the branch [`.gitmodules`](../../../.gitmodules)
+  names since 2026-12-23 (board task-153); remote
   `https://github.com/astrizhkin/Slic3r`, upstream `slic3r/Slic3r`. The checkout is a **detached HEAD**, so a
-  reproducible build depends on that commit still existing on the fork. It does: the fork's `master` is at
-  `48ab075c` and the repository is public, so `git submodule update --init` works over anonymous HTTPS with
-  no credential — measured, not assumed.
+  reproducible build depends on that commit still existing on the fork. It does: `git ls-remote` against the
+  public fork answers `508352ae…` for its `ros2` ref (measured at the pin, not assumed), so
+  `git submodule update --init` works over anonymous HTTPS with no credential. The fork's `master` still sits
+  at the previous pin `48ab075c` ("wrap as catkin package").
 - **It is old.** `slic3r_wrapper` declares version **1.3.0** ([`../Slic3r/package.xml`](../Slic3r/package.xml))
   — the 2016-era Slic3r line, whose geometry engine we depend on.
 - **It is AGPL-3.0**, and so is the planner: the `<license>` element of this package's own
@@ -190,18 +194,24 @@ generates 3D-print toolpaths, pointed at a lawn.
   `admesh`, `BSpline`, `miniz`, `ZipArchive`, `exprtk`, plus `boost/nowide` headers. The build produces **nine
   static libraries** (`SLIC3R_STATIC ON` in the fork's `src/CMakeLists.txt`), and the header install is
   admittedly crude — it copies `xs/src/` wholesale, which is what the fork's own catkin wrapper did and what
-  [`slic3r_wrapper/CMakeLists.txt`](../slic3r_wrapper/CMakeLists.txt) still does, into
+  its ported root build file [`../Slic3r/CMakeLists.txt`](../Slic3r/CMakeLists.txt) still does, into
   `include/slic3r_wrapper/`; the fork's own two-line README says *"Install phase for headers looks dirty"*.
   The library compiles against the dev image's g++ 13 / CMake 3.28 **without touching the fork**. The fork's
   **application** does not: `src/slic3r.cpp` uses `std::ifstream` without including `<fstream>`, and that is
-  reported rather than patched — the wrapper adds the fork's subdirectory `EXCLUDE_FROM_ALL`, so the
-  application is never compiled here.
+  reported rather than patched — the fork's root build file adds that subdirectory `EXCLUDE_FROM_ALL` (the
+  shape the deleted workspace wrapper used, carried into the fork by the 2026-12-23 port), so the application
+  is never compiled here.
 - **A clean build needs the network.** A build of this package requires
-  `git submodule update --init src/lib/Slic3r`; without it the submodule directory is empty and
-  `slic3r_wrapper` refuses to configure with a message naming that remedy. **On this branch the image recipe
-  does not yet do the submodule step for Slic3r** — the stage that built the planner was commented out during
-  the conversion — so the recipe change is DevOps work, and until it lands the planner builds in a workspace
-  that initialised its submodules, not in the shipped image.
+  `git submodule update --init src/lib/Slic3r`; without it the submodule directory is empty and the pin's
+  package is simply absent — the package-state census goes red with its row missing, and this package's
+  `find_package(slic3r_wrapper REQUIRED)` fails, both naming the fetch in their own words. (Era: the deleted
+  workspace wrapper refused to configure with a message naming that remedy — revival
+  `git show 7f9de50:src/lib/slic3r_wrapper/CMakeLists.txt`.) **On this branch the production recipes carry a
+  dedicated `slic3r` stage** that initialises the submodule, builds the pin from its own manifest, and hands
+  the install prefix to the main build (retargeted 2026-12-23, board task-153); the dev runner just builds
+  the whole checkout, where the submodule only has to be populated on the host. The conversion-era state in
+  which the planner's stage was commented out is long gone — it returned with the production slic3r stage on
+  2026-12-05 (task-271).
 - **The version string comes from git.** The fork's build runs `git rev-parse --short HEAD`, so building from a
   tarball or a git-less checkout silently changes it.
 - **This package's own build** is `ament_cmake`: `find_package(slic3r_wrapper REQUIRED)` and

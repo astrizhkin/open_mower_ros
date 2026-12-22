@@ -48,8 +48,9 @@ docker run --rm --platform linux/amd64 -v "$WS/wt-<id>":/ws <image-ref> \
 The runner's steps, in order: manifests, the package-state census (pre-build), the
 **vendored-serial blob-set check** (the six vendored `serial` library files, bytes AND git modes),
 the dev recipe-vs-image check, the **production recipes vs configure-time source paths** check, the
-gitlink preconditions (every submodule the tree declares: populated, and marked if its own manifest
-is catkin), the build, package state. (The eleventh step, the dependency cross-check, was moved OUT
+gitlink preconditions (every submodule the tree declares: populated, and what the build does with
+its manifest — a catkin pin marked, an ament pin built from its own manifest), the build, package
+state. (The eleventh step, the dependency cross-check, was moved OUT
 of the repository by the owner ruling of 2026-12-16 — board task-144, "the tools at
 src/open_mower/launch/tools might be useful but they should live not in the repository"; it and the
 pinned node lists now live at `team/epic/epic-1-ros2/tools/`, and the round driver runs it against
@@ -69,28 +70,35 @@ runner can answer anything about the build, and the runner says so instead of wo
 Run `git submodule update --init <path>` for each path the step names. With one empty the step exits
 **2 — could not ask** and prints that exact command, rather than skipping: a step that quietly passes
 where its subject is absent is not a gate, and the answer must not depend on incidental tree state.
-With each one populated the same step creates a `COLCON_IGNORE` **inside** every submodule whose own
-manifest is catkin, printing one line per gitlink and then a count line
-(`== gitlink preconditions: <n> examined, <n> marked …, <n> not marked`). It covers every gitlink, not
-one named path, because a fetched submodule stops the build in two different ways: its own manifest can
-declare a package name the workspace already has — the Slic3r fork declares the same package name as
-`src/lib/slic3r_wrapper`, so colcon dies with `Duplicate package names not supported` — or its own
-manifest can be catkin, in which case colcon configures it and it dies at `find_package(catkin)`. The
-only gitlink this tree declares is `src/lib/Slic3r`, the vendored Slic3r fork, which the workspace does
-not build; the RTK/NTRIP client is not a submodule in this tree, it is the distro deb pulled by
-`open_mower`'s own `<exec_depend>`. A gitlink whose manifest is **not** catkin is printed and left unmarked —
-whether such a submodule should be built is a decision, and the printed line is where a reader sees
-that nobody made one. Those markers **cannot be committed**: a file inside a submodule belongs to the
-fork. There is no standalone ignore generator left to point at them — the one that existed was
-retired by owner ruling 2026-12-15 (board task-139), and it never wrote inside a gitlink path
-anyway; the runner creates them itself, and the production
-recipes create their own in the stage that fetches.
+With each one populated the same step classifies it, printing one line per gitlink and then a count
+line (`== gitlink preconditions: <n> examined, <n> marked …, <n> not marked`). A catkin-manifest pin
+gets a `COLCON_IGNORE` **created inside it at build time** — and the step covers every gitlink, not
+one named path, because a fetched submodule whose manifest colcon cannot build stops the build. It
+stopped this build in two ways, both dated now: the Slic3r fork's old catkin manifest declared the
+same package name as `src/lib/slic3r_wrapper`, so colcon died with `Duplicate package names not
+supported`; the removed RTK/NTRIP submodule was catkin and colcon configured it to its death at
+`find_package(catkin)` — that client is now the distro deb pulled by `open_mower`'s own
+`<exec_depend>`. **The normal case flipped on 2026-12-23 (board task-153): the only gitlink this
+tree declares is `src/lib/Slic3r`, pinned on the fork's `ros2` branch, whose root manifest is the
+ament package `slic3r_wrapper` that this branch BUILDS from its own manifest — in the runner's build
+and in the production recipes' own `slic3r` stage. The step prints DECLARED + BUILT for it and marks
+nothing.** A pin in any other shape whose package nobody wants built is a decision to write down at
+the step, not one to leave to colcon. Markers **cannot be committed**: a file inside a submodule
+belongs to the fork. There is no standalone ignore generator left to point at them — the one that
+existed was retired by owner ruling 2026-12-15 (board task-139), and it never wrote inside a gitlink
+path anyway; where a marker is needed the runner creates it, and the production recipes audit the
+same list in the stage that fetches. The deleted workspace-side wrapper's build file survives as a
+revival cite: `git show 7f9de50:src/lib/slic3r_wrapper/CMakeLists.txt`.
 
-**What the clean-tree stamp reads in a populated tree:** once the runner has run, `git status
---porcelain` shows one source-level dirty line per marked submodule, ` M src/lib/<submodule>`, and
-those lines *are* the markers. `git checkout -- src/lib/<submodule>` does not remove one and the next
-runner run puts it back, so take the stamp either before the runner or expecting those lines. Build
-output is a separate matter — see the `.gitignore` note under Build and test.
+**What the clean-tree stamp reads in a populated tree:** since 2026-12-23 (board task-153) the
+runner marks nothing in this tree, so after a runner run `git status --porcelain` shows nothing
+about the submodule — its fetched tree answers to its own recorded commit and the runner never
+touches it. (Dated era: while the Slic3r pin carried a catkin manifest and the step created a
+marker inside it, each marked submodule showed exactly one source-level dirty line
+` M src/lib/<submodule>`; `git checkout -- src/lib/<submodule>` did not remove one and the next
+runner run put it back, so stamps had to be taken before the runner or expecting those lines. That
+era ended with the wrapper.) Build output is a separate matter — see the `.gitignore` note under
+Build and test.
 
 ## Build and test
 

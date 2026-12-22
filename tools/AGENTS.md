@@ -19,14 +19,21 @@ ask.** A check that examined nothing exits 2, never 0. Every instrument prints h
 before it prints a verdict; read that number, because a check that examined zero things is an unrun
 test wearing a green coat.
 
-**A gitlink path is not a package directory.** A path whose entry in the git index is mode `160000` is
-a submodule commit pointer, so nothing under one is examined, listed or counted — **whether or not this
-worktree fetched it**; the rule and its reason are in `gitlinks()` in
+**A gitlink is a submodule commit pointer — and since 2026-12-23 (board task-153) the tree-walking
+instruments descend into it.** A path whose entry in the git index is mode `160000` is resolved by
+that rule — **whether or not this worktree fetched it**; the rule, its reason and the dated flip are
+in `gitlinks()` in
 [`gitlinks.py`](gitlinks.py), which the tree-walking instruments import, and
-[`../docker/AGENTS.md`](../docker/AGENTS.md) states the same rule for the runner's step-8 gitlink block. Every
-instrument prints the line `gitlinks skipped (…; source: <source>): <n> <paths>`: the index is the
+[`../docker/AGENTS.md`](../docker/AGENTS.md) states the same rule for the runner's gitlink block (step 6).
+What an instrument does with the listed paths follows its subject: `package_state.py` and
+`check_manifests.py` list what the pin declares — an ament root manifest at a gitlink root is a
+package of this build — while `recipe_source_delete_check.py` keeps skipping and says why in the
+line it prints (its subject is a recipe's MAIN build, which never sees a pin that recipe builds in its
+own stage and deletes before that build runs). Each prints which role it took:
+`gitlinks descended into (…; source: <source>): <n> <paths>`, or `gitlinks skipped (…; source:
+<source>): <n> <paths>`. The index is the
 authority, and where a bind-mounted linked worktree has no readable index the fallback is the committed
-`.gitmodules` path list — never a test of whether files happen to exist. If that line reports 0 in a
+`.gitmodules` path list — never a test of whether files happen to exist. If either line reports 0 in a
 tree that has submodules, the rule did not run.
 
 ## The instruments this page owns
@@ -36,7 +43,7 @@ cd /ws                                     # the image's shell starts at /
 python3 -B tools/check_manifests.py
 # exit 0. proving lines — the counts are the instrument's, printed in the tree you are standing in:
 # manifests examined: <n>, invalid: 0
-# gitlinks skipped (not packages of this repository; source: <source>): <n> <paths>
+# gitlinks descended into (their manifests are packages of this build once the pin carries one; source: <source>): <n> <paths>
 # exit 2 when the examined count is zero — in a tree that holds no package.xml it prints:
 # CHECK ERROR: no package.xml found under /ws — refusing to report a result
 
@@ -98,7 +105,11 @@ python3 -B tools/recipe_source_delete_check.py
 # exit 0. proving lines (the counts are the instrument's, printed in the tree you are standing in):
 # == kept packages examined: <n>
 # == configure-time requirements found: <n>
-#    src/lib/Slic3r <- slic3r_wrapper (src/lib/slic3r_wrapper/CMakeLists.txt:<line>, a relative hop into it)
+#    (dated example line, era up to 2026-12-23:
+#     src/lib/Slic3r <- slic3r_wrapper (src/lib/slic3r_wrapper/CMakeLists.txt:<line>, a relative hop into it)
+#     — the resolver was the deleted workspace wrapper; since task-153 this tree prints
+#     `== configure-time requirements found: 0`, because no kept package of the main build hops into
+#     a gitlink: the pin's own build file hops inside itself, and its package is built in-stage)
 # == examined: <n> recipe(s), <n> gitlink path(s), <n> configure-time requirement(s)
 #   (the default set is the production family — read the instrument's count, don't carry it:
 #    it became three on 2026-12-15 when the desktop twin joined DEFAULT_RECIPES, board task-140)
@@ -108,10 +119,16 @@ python3 -B tools/recipe_source_delete_check.py
 # FAIL R2 docker/Dockerfile.proxy:108 — deletes the source path 'src/lib/Slic3r' (...) while the main build still builds package 'slic3r_wrapper', which resolves that path in src/lib/slic3r_wrapper/CMakeLists.txt:43 (a relative hop into it); exclude it from the main build (--packages-ignore slic3r_wrapper) or stop deleting the path
 # FAIL R3 docker/Dockerfile:87 — the main build sees the submodule 'src/lib/Slic3r' populated and unignored; its own manifest declares the catkin build system (src/lib/Slic3r/package.xml), which this recipe does not build at all, so colcon configures it and the build dies at find_package(catkin); it declares the package name 'slic3r_wrapper' (src/lib/Slic3r/package.xml), which this repository also declares at 'slic3r_wrapper', so colcon dies with 'Duplicate package names not supported' before building anything — delete the tree after the stage that needs it is built, or create src/lib/Slic3r/COLCON_IGNORE at build time
 # exit 2 = CANNOT ASK: a named recipe is unreadable, or the tree declares no gitlink so the question has no subject.
+# (the R1/R2/R3 example lines above are era output, measured 2026-12-05 against the wrapper-era
+#  recipes. Since 2026-12-23 (board task-153) no pair these lines name exists in this tree — the
+#  wrapper is deleted, the pin's own manifest is ament, and its package is built in its own stage and
+#  removed before the main build — but every arm stays live as a guard for future pins.)
 # R3 has TWO failure modes, and knowing only one of them is a gap: a fetched submodule whose own
 # manifest is catkin stops the build at `find_package(catkin)` even when no package of this
 # repository shares its name, and the duplicate-name case stops it before anything is configured.
-# Both are live on this branch, on different submodules.
+# Both were live on this branch at measurement, on different submodules; neither pair survives in
+# this tree since 2026-12-23 (the RTK submodule is gone; the Slic3r pin is built from its own ament
+# manifest), which is exactly what the arms are kept to catch next time.
 # A build-time marker counts wherever the main build inherits it: created in the main stage, or in the
 # stage the main stage copies its whole workspace from. Marking in the fetch stage is what makes the
 # fetched tree buildable for every later stage, so a check that looked only at the main stage would

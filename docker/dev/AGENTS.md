@@ -752,16 +752,19 @@ false the same hour it is written.)*
 
 ## Building the workspace in this image — the Slic3r stage
 
-The image builds nothing itself: the checkout is bind-mounted and the build runs in the container. Two steps of
-that build belong to **this** page rather than to the package, because they are properties of the environment
-and of the image, not of the code being compiled:
+The image builds nothing itself: the checkout is bind-mounted and the build runs in the container. One step of
+that build belongs to **this** page rather than to the package, because it is a property of the
+environment and of the image, not of the code being compiled:
 
 ```bash
 git submodule update --init src/lib/Slic3r    # on the HOST, before the container starts — see below
 # then, in the container at the repository root:
 cd /ws
-touch src/lib/Slic3r/COLCON_IGNORE
 colcon build --merge-install
+# (Dated: until 2026-12-23, board task-153, this block carried one more line after the cd —
+#  `touch src/lib/Slic3r/COLCON_IGNORE` — because the fork's catkin manifest then needed hiding
+#  from colcon. The transcript quoted below was produced with that era command, and its counts
+#  predate later ports anyway; re-run the block in your own tree for your own count.)
 # exit 0. proving line, copied from the transcript (measured 2026-12-06, COLD build, image a41bcaf095f5…):
 # Summary: 17 packages finished [6min 50s]
 #   3 packages had stderr output: mower_logic slic3r_wrapper xbot_monitoring
@@ -774,11 +777,12 @@ colcon build --merge-install
 #  the superseded 2026-12-06 11-step run stays at team/epic/epic-1-ros2/artifacts/task-284/raw/13-…)
 ```
 
-**Why the marker exists, and why it is not in the tree.** The vendored fork carries its own ROS 1 wrapper at
-`src/lib/Slic3r/package.xml`, and that package is **also named `slic3r_wrapper`** — the same name as the
-ament wrapper in `src/lib/slic3r_wrapper`. With the submodule populated and no marker, `colcon list` reports
+**Why the marker is gone, and the error it prevented (dated).** Until 2026-12-23 (board task-153) the
+vendored fork carried its own ROS 1 wrapper at `src/lib/Slic3r/package.xml`, **also named
+`slic3r_wrapper`** — the same name as this repository's ament wrapper at `src/lib/slic3r_wrapper`.
+With the submodule populated and no marker, `colcon list` reported
 that one name twice — once for the fork's catkin package under `src/lib/Slic3r`, once for the ament wrapper
-under `src/lib/slic3r_wrapper` — and the build dies with something that reads like a manifest bug rather than
+under `src/lib/slic3r_wrapper` — and the build died with something that reads like a manifest bug rather than
 like a build-system choice. The failure, byte-exact from the transcript:
 
 ```
@@ -792,18 +796,25 @@ colcon stamps its own elapsed time on the first line — `[0.298s]` in that run,
 three path lines carry no stamp.
 
 A `COLCON_IGNORE` inside a submodule belongs to the fork, so it **cannot be versioned
-from this repository**: it is a build-time step. Two consequences this page used to state wrongly,
-both corrected: a tree-clean proof must **expect** the marker once the runner has run — `git status
---porcelain` prints exactly one dirty line ` M src/lib/Slic3r`, which is the marker, not an edit —
-and the marker **is** created by the runner: its gitlink step (step 6) creates it as part of the
-population precondition (task-273). The standalone ignore generator this page used to point at is
+from this repository** — that is why the era's marker was a build-time step. What changed on
+2026-12-23: the pin moved to the fork's `ros2` branch, where the fork's packaging **is** the ament
+package this build wants, and the duplicate workspace-side copy was deleted, so no marker is needed
+anywhere and the runner's gitlink step touches nothing inside the submodule. Two era statements, now
+historical: a tree-clean proof used to **expect** one dirty ` M src/lib/Slic3r` line once the runner
+had run (the marker, not an edit — that line is gone with the marker), and the runner's step 6 used
+to create it as part of the population precondition (task-273); step 6 now prints DECLARED + BUILT
+and marks nothing in this tree. The standalone ignore generator this page used to point at is
 gone — retired 2026-12-15 by owner ruling (board task-139) — and it never wrote inside a submodule
-anyway; the `docker/Dockerfile*` recipes create their own in the stage that fetches.
+anyway; the `docker/Dockerfile*` recipes build the pin in their own `slic3r` stage and delete the
+path before their main build.
 
 **The submodule is fetched, not copied.** `git submodule update --init src/lib/Slic3r` runs on the host: a
 container bind-mounting a *worktree* cannot run submodule steps (the tree's `.git` entry is a pointer to a host
-path), and the fetch needs the forge. The gitlink is `48ab075c4c114e07aa935880bcb8f5732cdb37c6` and the fork's
-`master` is that commit, so a fresh anonymous-HTTPS clone reproduces the pin.
+path), and the fetch needs the forge. The gitlink is `508352aeeff683514aa5c74f713804ec046cb176` on the fork's
+**`ros2`** branch — the branch `.gitmodules` names since 2026-12-23 (board task-153), where the fork carries
+its own ament packaging; the fork's `master` still sits at the old catkin-era commit
+`48ab075c4c114e07aa935880bcb8f5732cdb37c6`. A fresh anonymous-HTTPS clone fetches all the fork's refs, so
+it reproduces the pin either way.
 
 **What the image must carry for this stage to work.** The fork's own build file calls
 `find_package(Boost REQUIRED COMPONENTS system thread filesystem)` (`src/lib/Slic3r/src/CMakeLists.txt`, the
@@ -828,9 +839,12 @@ red `…/raw/16-negative-control-command-logged-271b-devops-2026-12-05.log`. The
 control anyone else can reproduce.**
 
 **The fork's own application is excluded, not repaired.** `src/lib/Slic3r/src/slic3r.cpp` does not compile
-against g++ 13 (it uses `std::ifstream` without including `<fstream>`); the wrapper adds the subdirectory with
-`EXCLUDE_FROM_ALL`, so that target is configured and never compiled. Nothing inside `src/lib/Slic3r` is edited
-from this repository, and the fork's catkin wrapper is not used — this branch has one build system.
+against g++ 13 (it uses `std::ifstream` without including `<fstream>`); the fork's ROOT CMakeLists adds
+that subdirectory with `EXCLUDE_FROM_ALL` — packaging carried into the fork by the 2026-12-23 port commit
+(`508352ae`), where the deleted workspace wrapper's shape used to live — so the target is configured and
+never compiled. Nothing inside `src/lib/Slic3r` is edited from this repository, and the fork's former
+catkin wrapper is gone — that same commit turned the fork's root wrapper into the ament manifest this
+build consumes; this branch has one build system.
 
 ## What this page does cover, read-only
 

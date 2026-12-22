@@ -167,7 +167,9 @@ ENV DEBIAN_FRONTEND=noninteractive
 #   `find_package(Boost REQUIRED COMPONENTS system thread filesystem)` (src/lib/Slic3r/src/CMakeLists.txt,
 #   the line right after `set(Boost_NO_BOOST_CMAKE ON)`), and `libslic3r` really does use
 #   `boost::filesystem` (IO.cpp, Model.cpp, Print.cpp, IO/AMF.cpp), so the requirement is not a stale
-#   find-module. `src/lib/slic3r_wrapper/package.xml` declares the same name as a build_depend, and the
+#   find-module. The fork's own root manifest `src/lib/Slic3r/package.xml` declares the same name as a
+#   build_depend (since 2026-12-23, board task-153: the packaging moved into the fork; before that it
+#   was declared by the deleted workspace wrapper `src/lib/slic3r_wrapper/package.xml`), and the
 #   rosdep key resolves to this apt package of the same name.
 #   The gap has a sharper shape than "a header is missing", and it matters for diagnosis:
 #   `/usr/include/boost/filesystem.hpp` **is** in the image already — it comes from `libboost1.83-dev`,

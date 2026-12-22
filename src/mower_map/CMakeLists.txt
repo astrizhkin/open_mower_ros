@@ -37,7 +37,11 @@ find_package(nlohmann_json REQUIRED)
 # that is a recipe decision to make out loud, not something to hide in a build file.
 
 # The vendored Slic3r fork, consumed as a CMake package named `slic3r_wrapper` (the
-# <name> in src/lib/Slic3r/package.xml). This is a PREREQUISITE, not something this branch
+# <name> in src/lib/Slic3r/package.xml — since 2026-12-23, board task-153, that manifest at
+# the gitlink root IS the ament package this workspace builds; until then the build package
+# was a separate wrapper at src/lib/slic3r_wrapper and the manifest at that path was the
+# fork's catkin one, which this branch did not build). This is a PREREQUISITE, not something
+# this branch
 # provides: on the ROS 1 line the package was resolved as a catkin COMPONENT, and there is
 # no ament-side equivalent yet. Owner ruling (2026-12-05): build the vendored library and
 # keep the geometry calls exactly as they are; do NOT re-implement the wrapper on raw
@@ -71,20 +75,29 @@ find_package(nlohmann_json REQUIRED)
 # names reachable via `using namespace Slic3r;`). An option whose stated reason has expired
 # is scaffolding that hides a build gap, so the default follows the tree.
 #
-# The option is kept, not deleted, for one honest reason: a tree that does **not** carry
-# `src/lib/slic3r_wrapper` — an older integration branch, or a partial checkout — can still
+# The option is kept, not deleted, for one honest reason: a tree that does **not** carry a
+# buildable `slic3r_wrapper` package — an older integration branch (before 2026-12-23 that
+# meant one without the separate `src/lib/slic3r_wrapper` wrapper merged), or a partial
+# checkout where `src/lib/Slic3r` was never fetched — can still
 # build the rosidl half of this package with `-DMOWER_MAP_BUILD_NODE=OFF`. That is the same
 # tree-relative statement as before, with the polarity reversed.
 #
-# Two build-step requirements the option does NOT cover, both named in
-# src/lib/slic3r_wrapper/README.md and repeated here because they bite:
+# Two build-step requirements the option does NOT cover, restated here because they bite
+# (until 2026-12-23 both were written in src/lib/slic3r_wrapper/README.md — deleted by board
+# task-153, revival `git show 7f9de50:src/lib/slic3r_wrapper/README.md`; the fork's root
+# CMakeLists and this workspace's AGENTS pages carry them now):
 #   1. `git submodule update --init src/lib/Slic3r` — the submodule is empty in a fresh
-#      worktree and the wrapper fails with a FATAL_ERROR naming the remedy.
-#   2. `src/lib/Slic3r/COLCON_IGNORE` must exist at build time. The fork's own manifest
-#      declares the same package name, so without the marker colcon dies with
-#      `Duplicate package names not supported: slic3r_wrapper`. The marker lives inside a
-#      submodule and cannot be versioned from this repository, so it is a build step, not a
-#      commit — committing it would report the superproject as modified.
+#      worktree. Since task-153 the pin's own manifest IS the package this package depends
+#      on, so an unfetched pin removes it from the build entirely — the package-state census
+#      goes red with its row absent and the find_package below fails — rather than tripping a
+#      separate wrapper's FATAL_ERROR.
+#   2. No build-time marker, since 2026-12-23: the pin sits on the fork's `ros2` branch,
+#      whose root manifest is the ament package this build wants, and the duplicate-name
+#      hazard ended with the deleted wrapper. (Era: `src/lib/Slic3r/COLCON_IGNORE` had to
+#      exist at build time — the fork's then-catkin manifest declared the same package name,
+#      and without the marker colcon died with `Duplicate package names not supported:
+#      slic3r_wrapper` — and the marker lived inside a submodule, so it could not be
+#      versioned from this repository.)
 #
 # Consequence, stated plainly: with the node built, `lib/mower_map/mower_map_service` is
 # installed and the launch-level failure that named this package should stop naming it.
@@ -180,7 +193,9 @@ else()
     "mower_map: the mower_map_service NODE IS NOT BUILT. Cause: the package "
     "slic3r_wrapper is not resolvable in THIS workspace, and the node's geometry calls "
     "come from it. Only the rosidl interfaces of this package are built. Re-check with "
-    "-DMOWER_MAP_BUILD_NODE=ON once slic3r_wrapper is merged into the tree being built. "
+    "-DMOWER_MAP_BUILD_NODE=ON once slic3r_wrapper is resolvable in the tree being built — "
+    "since 2026-12-23 that means the Slic3r gitlink is fetched and its package built "
+    "(era wording: once the wrapper package was merged). "
     "This is a blocked rung with a named cause, tracked in team/epic/epic-1-ros2; it is "
     "not a feature removal.")
 endif()

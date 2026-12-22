@@ -11,8 +11,10 @@ project(slic3r_coverage_planner VERSION 0.0.0 LANGUAGES C CXX)
 #
 # The dependency that made the conversion drop this package is named here rather than left
 # to a marker file: this node links the vendored AGPL Slic3r fork in src/lib/Slic3r, through
-# the ament package `slic3r_wrapper` (src/lib/slic3r_wrapper), which builds libslic3r and the
-# geometry libraries that fork bundles — its own Clipper 6.4.2, not a distro Clipper.
+# the ament package `slic3r_wrapper` — since 2026-12-23 (board task-153) the fork's OWN root
+# manifest at that gitlink; before it, a separate workspace wrapper at src/lib/slic3r_wrapper —
+# which builds libslic3r and the geometry libraries that fork bundles — its own Clipper 6.4.2,
+# not a distro Clipper.
 #
 # The Slic3r surface this package uses, read from src/coverage_planner.cpp rather than
 # guessed, and much larger than the map service's:

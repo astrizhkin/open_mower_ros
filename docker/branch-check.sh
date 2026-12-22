@@ -27,9 +27,13 @@
 #                                                 configure-time source paths (a gitlink a recipe
 #                                                 deletes, or hands to colcon unignored)
 #   6 submodule_precondition                        EVERY gitlink this tree declares: populated, and
-#                                                 ignored by colcon when its own manifest is catkin.
-#                                                 Pre-build, and it MUTATES the tree: it creates a
-#                                                 build-time COLCON_IGNORE inside each such submodule
+#                                                 how it relates to the colcon build. Since 2026-12-23
+#                                                 (board task-153) an ament-manifest pin - today's
+#                                                 Slic3r gitlink - is a package of this build: the step
+#                                                 says DECLARED+BUILT and leaves it unmarked. A catkin
+#                                                 pin would still need a marker, and the step MUTATES
+#                                                 the tree in that case: it creates a build-time
+#                                                 COLCON_IGNORE inside each such submodule
 #   7 colcon build --merge-install                  the build itself
 #   8 tools/package_state.py check                  post-build: state list vs tree
 #     (an ELEVENTH step, the dependency cross-check, was moved OUT of the repository by the owner
@@ -106,22 +110,28 @@
 # their printed counts, side by side in this run (step 1 vs step 6).
 # Population is proved by a file test INSIDE the submodule, never by `git submodule status`, which
 # prints the uninitialised form for a populated submodule in a linked worktree.
-# The marker colcon needs cannot be versioned from this repository — a file inside a submodule
-# belongs to the fork — and no standalone ignore generator is left to point at it either: the
-# one that existed refused gitlink paths by design and was retired by owner ruling 2026-12-15
-# (board task-139). So the runner
-# creates it here, at build time, and never commits it. The stamp consequence is owned by the root
-# AGENTS.md: a populated tree then shows one source-level dirty line per marked submodule,
-# ` M src/lib/<submodule>`, and those lines are these markers, not someone's edit.
+# The runner mutates the tree only when a marker is needed: the marker colcon would require cannot
+# be versioned from this repository — a file inside a submodule belongs to the fork — and no
+# standalone ignore generator is left to point at it either: the one that existed refused gitlink
+# paths by design and was retired by owner ruling 2026-12-15 (board task-139). So where a catkin pin
+# needs a marker, the runner creates it here, at build time, and never commits it, and the stamp
+# consequence is owned by the root AGENTS.md: a populated tree then shows one source-level dirty
+# line per MARKED submodule, ` M src/lib/<submodule>`, and those lines are those markers, not
+# someone's edit. Since 2026-12-23 (board task-153) no pin in this tree needs one: the Slic3r
+# gitlink pins the fork's `ros2` branch, whose root manifest is the ament package this build BUILDS,
+# so the step prints DECLARED + BUILT, touches nothing, and the porcelain stays silent about the
+# submodule after a run.
 # The step refuses with **2 — could not ask** when a gitlink is not populated, printing the exact
 # command that fixes it, rather than skipping. A step that quietly passes in the tree where its
 # subject is absent is the same defect as a tool that counts a gitlink as a package: the answer
 # depends on incidental tree state. It sits immediately BEFORE the build, not at the top of the run,
 # so every step that was already reachable in an empty tree stays reachable.
-# A gitlink whose manifest is NOT catkin is printed and left unmarked rather than silently marked:
-# whether such a submodule should be built is a decision, and the printed line is where a reader
-# sees that nobody made one. The production recipes carry the same list as named `touch` lines with
-# a reason each, and fail the build naming any fetched gitlink neither marked nor built in a stage.
+# A gitlink whose manifest is NOT catkin is printed and, since 2026-12-23 (board task-153), the step
+# names the decision: an ament root manifest at the gitlink makes it a package of this build -
+# DECLARED + BUILT, unmarked - which is today's Slic3r pin. A fetched gitlink colcon indexes whose
+# package nobody wants built is a decision to write down here, not one to leave to colcon. The
+# production recipes carry the same list with a named audit arm and a reason each, and fail the build
+# naming any fetched gitlink neither marked nor built in its own stage.
 #
 # Steps 1, 2 and 8 are the ones TEAM.md §2.2 already named, in the same positions: the
 # manifest check and the package-state census BEFORE the build, the package-state check AFTER
@@ -227,7 +237,7 @@ printf '== step 4 image argument: %s\n' \
   "${IMAGE:-none — step 4 inspects the image this run is executing in}"
 
 # ---------------------------------------------------------------------------------------
-# Step 6 — every gitlink this tree declares: populated, and marked if its manifest is catkin
+# Step 6 — every gitlink this tree declares: populated, and what the build does with its manifest
 # ---------------------------------------------------------------------------------------
 # The gitlink set: the index is the authority, .gitmodules is the fallback. Same rule, same
 # fallback, same printed source as tools/gitlinks.py — two instruments reading one rule is what
@@ -249,11 +259,13 @@ else
   GITLINK_SOURCE="nothing - no readable git index and no .gitmodules in this tree"
 fi
 
-# Population, proved by a file test inside the submodule. For src/lib/Slic3r the test is the one
-# src/lib/slic3r_wrapper/CMakeLists.txt applies to SLIC3R_VENDORED_DIR, so the runner and the
-# package cannot disagree about what "populated" means. For any other gitlink the test is the
-# general one: the directory holds entries. `git submodule status` is not used anywhere here — in a
-# linked worktree it prints the uninitialised form for a submodule that IS populated.
+# Population, proved by a file test inside the submodule. For src/lib/Slic3r the test still names
+# src/CMakeLists.txt — a subdirectory its OWN root CMakeLists add_subdirectory()s into the build, and
+# until 2026-12-23 the same file the deleted workspace wrapper (src/lib/slic3r_wrapper/CMakeLists.txt)
+# checked as SLIC3R_VENDORED_DIR — so the runner and the package cannot disagree about what
+# "populated" means. For any other gitlink the test is the general one: the directory holds entries.
+# `git submodule status` is not used anywhere here — in a linked worktree it prints the
+# uninitialised form for a submodule that IS populated.
 populated_test () {          # 0 = populated, 1 = empty
   local g="$1"
   if [ "$g" = "src/lib/Slic3r" ]; then
@@ -290,9 +302,12 @@ submodule_precondition () {
     if ! populated_test "$g"; then
       printf 'SUBMODULE NOT POPULATED: %s is a gitlink (.gitmodules) and is empty in this tree.\n' "$g"
       printf 'The build cannot answer for a tree whose submodules are half-fetched: fetched and unignored, a\n'
-      printf 'submodule hands its own manifest to colcon; unfetched, it hands nothing. For src/lib/Slic3r the\n'
-      printf 'first symptom is a CMake error part-way through the build that leaves every post-build step\n'
-      printf 'unreachable. Run this, then re-run the runner:\n'
+      printf 'submodule hands its own manifest to colcon; unfetched, it hands nothing. Since 2026-12-23\n'
+      printf '(task-153) the src/lib/Slic3r root manifest IS a package of this build, so the package-state\n'
+      printf 'census (steps 2 and 8) goes red first - its row is absent - and the build itself would fail at\n'
+      printf 'the coverage planner'"'"'s find_package(slic3r_wrapper). (Dated era: the failure used to surface\n'
+      printf 'as a CMake error part-way through the deleted wrapper'"'"'s vendored-dir guard.) Run this, then\n'
+      printf 're-run the runner:\n'
       printf '  git submodule update --init %s\n' "$g"
       printf 'Exit 2 = could not ask. The tree cannot answer the build question; it is no verdict on the code.\n'
       return 2
@@ -303,9 +318,11 @@ submodule_precondition () {
       continue
     fi
     if ! manifest_is_catkin "$g/package.xml"; then
-      printf '  %s: populated, its manifest is NOT catkin — NOT marked. colcon will index and build it.\n' "$g"
-      printf '     If this branch is not meant to build it, that is a decision to write down here, not one to\n'
-      printf '     leave to colcon.\n'
+      printf '  %s: populated, its manifest is NOT catkin — DECLARED + BUILT, no marker.\n' "$g"
+      printf '     Since 2026-12-23 (board task-153) this branch BUILDS the gitlink package from its own\n'
+      printf '     manifest (the Slic3r pin sits on the fork'"'"'s ros2 branch for exactly that). If a future\n'
+      printf '     pin is declared but NOT meant to be built, that is a decision to write down here, not\n'
+      printf '     one to leave to colcon — the catkin arm below is where a marker gets created.\n'
       unmarked=$((unmarked+1))
       continue
     fi
@@ -314,21 +331,25 @@ submodule_precondition () {
     else
       if ! : > "$g/COLCON_IGNORE"; then
         printf 'CANNOT WRITE THE BUILD MARKER: %s/COLCON_IGNORE could not be created.\n' "$g"
-        printf 'Without it colcon indexes the submodule'"'"'s own manifest (%s/package.xml) and stops before\n' "$g"
-        printf 'building anything: for src/lib/Slic3r with "Duplicate package names not supported:\n'
-        printf 'slic3r_wrapper", because the fork declares that same name.\n'
+        printf 'Without it colcon indexes the submodule'"'"'s own manifest (%s/package.xml): a catkin\n' "$g"
+        printf 'manifest gets configured and dies at find_package(catkin). The duplicate-name shape of\n'
+        printf 'this failure was real for src/lib/Slic3r until 2026-12-23 — the fork'"'"'s catkin manifest and\n'
+        printf 'the workspace wrapper both declared slic3r_wrapper — and board task-153 ended it by moving\n'
+        printf 'the pin to the fork'"'"'s ament ros2 branch and deleting the wrapper copy.\n'
         return 2
       fi
       printf '  %s: populated, catkin manifest -> created %s/COLCON_IGNORE at build time (never committed)\n' "$g" "$g"
     fi
     marked=$((marked+1))
   done
-  printf '== gitlink preconditions: %d examined, %d marked (catkin, never built from their own manifest), %d not marked\n' \
+  printf '== gitlink preconditions: %d examined, %d marked (catkin pins only, never built from their own manifest), %d not marked (declared+built, or no manifest)\n' \
     "${#GITLINKS[@]}" "$marked" "$unmarked"
-  printf 'Expected tree state afterwards: the superproject reports one source-level dirty line per marked\n'
-  printf 'submodule, " M src/lib/<submodule>". Those lines are these markers — they cannot be committed from\n'
-  printf 'this repository, so do not "clean" them with git checkout; take the clean-tree stamp before this\n'
-  printf 'step, or with those lines.\n'
+  printf 'Expected tree state afterwards: each MARKED submodule shows one source-level dirty line,\n'
+  printf '" M src/lib/<submodule>" — those lines are the markers, they cannot be committed from this\n'
+  printf 'repository, and are not to be "cleaned" with git checkout. A gitlink this step did not mark\n'
+  printf 'shows no such line: its fetched tree answers to its own commit and nobody touched it. Since\n'
+  printf '2026-12-23 (task-153) the only pin this tree declares is BUILT, not marked, so after a run the\n'
+  printf 'porcelain is silent about it — take the clean-tree stamp expecting that.\n'
   return 0
 }
 
@@ -341,7 +362,7 @@ if [ -n "$IMAGE" ]; then RECIPE_ARGS+=(--image "$IMAGE"); fi
 run_step 4 "image recipe vs image"  python3 -B tools/image_recipe_check.py "${RECIPE_ARGS[@]}"
 
 run_step 5 "production recipes vs configure-time sources" python3 -B tools/recipe_source_delete_check.py
-run_step 6 "gitlink preconditions (all submodules: populated + build-time markers)" submodule_precondition
+run_step 6 "gitlink preconditions (all submodules: populated; catkin marked, ament built)" submodule_precondition
 
 run_step 7 "colcon build --merge-install" colcon build --merge-install
 run_step 8 "package_state check"    python3 -B tools/package_state.py check

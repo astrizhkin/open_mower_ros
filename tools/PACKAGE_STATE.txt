@@ -6,9 +6,10 @@
 #   interfaces-only  rosidl interfaces only, NO target, unbuilt sources present
 #                    -> NOT a ported package
 #   ros1-not-built   catkin manifest, present in the tree, excluded from the build
-# a gitlink — a path whose entry in the git index is mode 160000 — is a submodule
-#   commit pointer, not a package of this repository: nothing under one is listed,
-#   whether or not the submodule happens to be populated in this worktree.
+# a gitlink — a path whose entry in the git index is mode 160000 — is a submodule commit
+#   pointer; since 2026-12-23 (task-153) its ROOT manifest is listed as a package of this
+#   build (the Slic3r pin on the fork's ros2 branch carries one), so an unfetched
+#   submodule makes this list drift — fetch it: git submodule update --init <path>.
 # total packages: 29  ament-no-targets=3, interfaces-only (7 unbuilt source files)=1, ros2-code=21, ros2-msgs=4
 # name	build_type	state	path
 contact_sensor_layer	ament_cmake	ros2-code	src/lib/navigation_layers/contact_sensor_layer
@@ -29,7 +30,7 @@ open_mower	ament_cmake	ament-no-targets	src/open_mower
 range_sensor_layer	ament_cmake	ros2-code	src/lib/navigation_layers/range_sensor_layer
 serial	ament_cmake	ros2-code	src/lib/serial
 slic3r_coverage_planner	ament_cmake	ros2-code	src/lib/slic3r_coverage_planner
-slic3r_wrapper	ament_cmake	ros2-code	src/lib/slic3r_wrapper
+slic3r_wrapper	ament_cmake	ros2-code	src/lib/Slic3r
 vesc_driver	ament_cmake	ros2-code	src/lib/xesc_ros/vesc_driver
 xbot_driver_gps	ament_cmake	ros2-code	src/lib/xbot_driver_gps
 xbot_monitoring	ament_cmake	ros2-code	src/lib/xbot_monitoring
