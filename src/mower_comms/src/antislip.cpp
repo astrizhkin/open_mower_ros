@@ -117,9 +117,9 @@ void onImu(sensor_msgs::msg::Imu::SharedPtr msg) {
   if(slipDetected) {
     if(!angularSlip) {
       if(abs(sum_wheel_rotation-sum_imu_rotation)>absoluteAngularDifference*10) {
-        RCLCPP_ERROR_STREAM_THROTTLE(gnode->get_logger(), *gnode->get_clock(), 500,"[antislip] Angular slip unplausible difference. Integral rotations IMU="<<sum_imu_rotation<<" Wheel="<<sum_wheel_rotation);
+        RCLCPP_ERROR_STREAM_THROTTLE(gnode->get_logger(), *gnode->get_clock(), 500,"Angular slip unplausible difference. Integral rotations IMU="<<sum_imu_rotation<<" Wheel="<<sum_wheel_rotation);
       }else{
-        RCLCPP_WARN_STREAM(gnode->get_logger(), "[antislip] Angular slip started. Integral rotations IMU="<<sum_imu_rotation<<" Wheel="<<sum_wheel_rotation<<" Slip ratio=" << slipRatio);
+        RCLCPP_WARN_STREAM(gnode->get_logger(), "Angular slip started. Integral rotations IMU="<<sum_imu_rotation<<" Wheel="<<sum_wheel_rotation<<" Slip ratio=" << slipRatio);
         angularSlip = true;
         angularSlipStarted = rclcpp::Time(msg->header.stamp);
       }
@@ -129,13 +129,13 @@ void onImu(sensor_msgs::msg::Imu::SharedPtr msg) {
     }
   }else{
     if(angularSlip) {
-      RCLCPP_WARN_STREAM(gnode->get_logger(), "[antislip] Angular slip ended in "<<(rclcpp::Time(msg->header.stamp) - angularSlipStarted).seconds()<<"s");
+      RCLCPP_WARN_STREAM(gnode->get_logger(), "Angular slip ended in "<<(rclcpp::Time(msg->header.stamp) - angularSlipStarted).seconds()<<"s");
     }
     angularSlip = false;
   }
 
   if (angularSlip && (rclcpp::Time(msg->header.stamp) - angularSlipStarted).seconds() > angularAntislipTimeout) {
-    RCLCPP_WARN_STREAM_THROTTLE(gnode->get_logger(), *gnode->get_clock(), 500,"[antislip] Angular antislip activated. Integral rotations IMU="<<sum_imu_rotation<<" Wheel="<<sum_wheel_rotation);
+    RCLCPP_WARN_STREAM_THROTTLE(gnode->get_logger(), *gnode->get_clock(), 500,"Angular antislip activated. Integral rotations IMU="<<sum_imu_rotation<<" Wheel="<<sum_wheel_rotation);
     geometry_msgs::msg::Twist cmd;
     cmd.linear.x = antislipVel;
     cmd.angular.z = 0.0;
@@ -170,25 +170,25 @@ int main(int argc, char **argv) {
   //    gnode->create_subscription<nav_msgs::msg::Odometry>("odom3d_in", 10, onOdomIn);
   gnode->declare_parameter("integration_time", 2.0);
   integrationTime = gnode->get_parameter("integration_time").as_double();
-  RCLCPP_INFO_STREAM(gnode->get_logger(), "[antislip] Configured integration time: " << integrationTime);
+  RCLCPP_INFO_STREAM(gnode->get_logger(), "Configured integration time: " << integrationTime);
   //if (paramNh.param("relative_angular_difference", relativeAngularDifference, 10.0)) {
   //  RCLCPP_INFO_STREAM(gnode->get_logger(), "[antislip] Configured relative angular difference: " << relativeAngularDifference);
   //}
   gnode->declare_parameter("absolute_angular_difference", 0.45);
   absoluteAngularDifference = gnode->get_parameter("absolute_angular_difference").as_double();
-  RCLCPP_INFO_STREAM(gnode->get_logger(), "[antislip] Configured absolute angular difference: " << absoluteAngularDifference);
+  RCLCPP_INFO_STREAM(gnode->get_logger(), "Configured absolute angular difference: " << absoluteAngularDifference);
   gnode->declare_parameter("slip_ratio_threshold", 0.95);
   slipRatoThreshold = gnode->get_parameter("slip_ratio_threshold").as_double();
-  RCLCPP_INFO_STREAM(gnode->get_logger(), "[antislip] Configured slip ratio threshold: " << slipRatoThreshold);
+  RCLCPP_INFO_STREAM(gnode->get_logger(), "Configured slip ratio threshold: " << slipRatoThreshold);
   gnode->declare_parameter("wheel_noise_angular_threshold", 0.1);
   wheelNoiseAngularThreshold = gnode->get_parameter("wheel_noise_angular_threshold").as_double();
-  RCLCPP_INFO_STREAM(gnode->get_logger(), "[antislip] Configured wheel noise angular threshold: " << wheelNoiseAngularThreshold);
+  RCLCPP_INFO_STREAM(gnode->get_logger(), "Configured wheel noise angular threshold: " << wheelNoiseAngularThreshold);
   gnode->declare_parameter("antislip_vel", 0.3);
   antislipVel = gnode->get_parameter("antislip_vel").as_double();
-  RCLCPP_INFO_STREAM(gnode->get_logger(), "[antislip] Configured antislip_vel: " << antislipVel);
+  RCLCPP_INFO_STREAM(gnode->get_logger(), "Configured antislip_vel: " << antislipVel);
   gnode->declare_parameter("angular_antislip_timeout", 1.0);
   angularAntislipTimeout = gnode->get_parameter("angular_antislip_timeout").as_double();
-  RCLCPP_INFO_STREAM(gnode->get_logger(), "[antislip] Configured angular antislip temeout: " << angularAntislipTimeout);
+  RCLCPP_INFO_STREAM(gnode->get_logger(), "Configured angular antislip temeout: " << angularAntislipTimeout);
 
   //here we may need
   //1. cmd veleocity

@@ -244,10 +244,10 @@ slic3r_coverage_planner::msg::Path determinePathForOutline(std_msgs::msg::Header
     for (int i = 0; i < group.size(); i++) {
         auto points = group[i].equally_spaced_points(scale_(0.1));
         if (points.size() < 2) {
-            if (!silent) RCLCPP_INFO(planner_logger(), "[coverage_planner] Skipping single dot");
+            if (!silent) RCLCPP_INFO(planner_logger(), "Skipping single dot");
             continue;
         }
-        if (!silent) RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] Got " << points.size() << " points");
+        if (!silent) RCLCPP_INFO_STREAM(planner_logger(), "Got " << points.size() << " points");
 
         if (!is_first_point) {
             // Find a good transition point between the loops.
@@ -373,7 +373,7 @@ Polygon merge(Polygon &subject, Polygon &clip){
     if(output.size()==1){
         return output[0];
     } else {
-        RCLCPP_WARN_STREAM(planner_logger(), "[coverage_planner] Unable to merge (out polygons count "<< (int)(output.size()) <<"), reverted to subject");
+        RCLCPP_WARN_STREAM(planner_logger(), "Unable to merge (out polygons count "<< (int)(output.size()) <<"), reverted to subject");
         return subject;
     }
 }
@@ -388,13 +388,13 @@ Polygon substract(Polygon &subject, Polygon &clip){
 
     Slic3r::Polygons output = Slic3r::_clipper(ClipperLib::ClipType::ctDifference,subjectPolygons,clipPolygons,false);
     if(output.empty()){
-        RCLCPP_WARN(planner_logger(), "[coverage_planner] Unable to substract (no output polygons), reverted to subject");
+        RCLCPP_WARN(planner_logger(), "Unable to substract (no output polygons), reverted to subject");
         return subject;
     }else{
         if(output.size()==1) {
             return output[0];
         } else {
-            RCLCPP_WARN_STREAM(planner_logger(), "[coverage_planner] Problematic substract (output polygons count "<< (int)(output.size()) <<"), selecting buggest one ...");
+            RCLCPP_WARN_STREAM(planner_logger(), "Problematic substract (output polygons count "<< (int)(output.size()) <<"), selecting buggest one ...");
             double biggestArea = 0;
             int biggestIndex = -1;
             for (int i=0; i < output.size(); i++) {
@@ -405,10 +405,10 @@ Polygon substract(Polygon &subject, Polygon &clip){
                 }
             }
             if (biggestIndex != -1)  {
-                RCLCPP_WARN_STREAM(planner_logger(), "[coverage_planner] ... at index "<<biggestIndex<<". Max area "<<unscale(unscale(biggestArea))<<" m2");
+                RCLCPP_WARN_STREAM(planner_logger(), "... at index "<<biggestIndex<<". Max area "<<unscale(unscale(biggestArea))<<" m2");
                 return output[biggestIndex];
             } else {
-                RCLCPP_WARN_STREAM(planner_logger(), "[coverage_planner] ... reverting to subject. Max area "<<unscale(unscale(biggestArea))<<" m2");
+                RCLCPP_WARN_STREAM(planner_logger(), "... reverting to subject. Max area "<<unscale(unscale(biggestArea))<<" m2");
                 return subject;
             }
         }
@@ -419,11 +419,11 @@ void printArea(std::string msg, Polygon &p) {
     double area = p.area();
     area = unscale(area);
     area = unscale(area);
-    RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner]       "<<msg<< " area = " << area<<" m2");
+    RCLCPP_INFO_STREAM(planner_logger(), "      "<<msg<< " area = " << area<<" m2");
 }
 
 bool planPath(const PlanPathSrv::Request::SharedPtr req, PlanPathSrv::Response::SharedPtr res) {
-    if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] Got plan path request");
+    if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "Got plan path request");
     // PORT-F: ros::Time::now() -> the node clock, which honours use_sim_time the same way.
     rclcpp::Time t1 = planner_node->get_clock()->now();
 
@@ -441,7 +441,7 @@ bool planPath(const PlanPathSrv::Request::SharedPtr req, PlanPathSrv::Response::
 
     std::vector<Polygon> holes;
 
-    if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] total holes count "<<req->holes.size());
+    if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "total holes count "<<req->holes.size());
 
     //convert hols to scaled slic3r instances, remove outliers
     for (auto &hole: req->holes) {
@@ -451,15 +451,15 @@ bool planPath(const PlanPathSrv::Request::SharedPtr req, PlanPathSrv::Response::
             hole_poly.points.push_back(scaled_pt);
         }
         if (relation(outline_poly,hole_poly)==-1) {
-            if (!req->silent) RCLCPP_INFO(planner_logger(), "[coverage_planner] hole outside outline, remove");
+            if (!req->silent) RCLCPP_INFO(planner_logger(), "hole outside outline, remove");
         } else {
-            if (!req->silent) RCLCPP_INFO(planner_logger(), "[coverage_planner] hole inside or intersects outline, proceed");
+            if (!req->silent) RCLCPP_INFO(planner_logger(), "hole inside or intersects outline, proceed");
             hole_poly.make_clockwise();
             holes.push_back(hole_poly);
         } 
     }
 
-    if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] total inlier holes count "<<holes.size());
+    if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "total inlier holes count "<<holes.size());
 
     //merge intersected holes, remove holes in holes
     CHECK_INTERSECTIONS:;
@@ -468,7 +468,7 @@ bool planPath(const PlanPathSrv::Request::SharedPtr req, PlanPathSrv::Response::
         for(int j=(i-1);j>=0;j--) {
             int rel = relation(holes[j],holes[i]);
             if(rel == 1) {
-                if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] removing small hole "<< (int)i<<" from bigger hole "<<(int)j);
+                if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "removing small hole "<< (int)i<<" from bigger hole "<<(int)j);
                 #ifdef DEBUG_AREA
                     if (!req->silent) {
                         printArea("small",holes[i]);
@@ -478,7 +478,7 @@ bool planPath(const PlanPathSrv::Request::SharedPtr req, PlanPathSrv::Response::
                 holes.erase(holes.begin()+i);
                 break;
             }else if(rel==0){
-                if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] merging hole "<<(int)j<<" with "<<(int)i);
+                if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "merging hole "<<(int)j<<" with "<<(int)i);
                 Polygon merged = merge(holes[j],holes[i]);
                 #ifdef DEBUG_AREA
                     if (!req->silent) {
@@ -496,12 +496,12 @@ bool planPath(const PlanPathSrv::Request::SharedPtr req, PlanPathSrv::Response::
         }
     }
 
-    if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] total clean inlier holes count "<<holes.size());
+    if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "total clean inlier holes count "<<holes.size());
 
     //substract from outline intersected holes
     for(int i = (holes.size() - 1);i>=0;i--) {
         if(relation(outline_poly,holes[i])==0){
-            if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] substracting from outline hole "<<(int)i);
+            if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "substracting from outline hole "<<(int)i);
             #ifdef DEBUG_AREA
                 if (!req->silent) printArea("ouline before ",outline_poly);
             #endif
@@ -516,7 +516,7 @@ bool planPath(const PlanPathSrv::Request::SharedPtr req, PlanPathSrv::Response::
         }
     }
 
-    if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] total true holes count "<<holes.size());
+    if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "total true holes count "<<holes.size());
 
     // This ExPolygon contains our input area with holes.
     Slic3r::ExPolygon expoly(outline_poly);
@@ -536,7 +536,7 @@ bool planPath(const PlanPathSrv::Request::SharedPtr req, PlanPathSrv::Response::
     // detect how many perimeters must be generated for this island
     int loops = req->perimeter_only ? 1 : req->outline_count;
 
-    if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] generating " << loops << " outlines");
+    if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "generating " << loops << " outlines");
 
     const int loop_number = loops - 1;  // 0-indexed loops
     const int inner_loop_number = loop_number - req->outline_overlap_count;
@@ -580,10 +580,10 @@ bool planPath(const PlanPathSrv::Request::SharedPtr req, PlanPathSrv::Response::
 
         if (!req->silent) {
             for (int i = 0;i<contours.size();i++){
-                RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] countour " << i << " has " << (int)(contours.at(i).size()) << " loops");
+                RCLCPP_INFO_STREAM(planner_logger(), "countour " << i << " has " << (int)(contours.at(i).size()) << " loops");
             }
             for (int i = 0;i<holes.size();i++){
-                RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] holes " << i << " has " << (int)(holes.at(i).size()) << " loops");
+                RCLCPP_INFO_STREAM(planner_logger(), "holes " << i << " has " << (int)(holes.at(i).size()) << " loops");
             }
         }
 
@@ -678,7 +678,7 @@ bool planPath(const PlanPathSrv::Request::SharedPtr req, PlanPathSrv::Response::
             fill->complete = false;
             fill->link_max_length = 0;
 
-            if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] Starting Fill. Poly size:" << surface.expolygon.contour.points.size());
+            if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "Starting Fill. Poly size:" << surface.expolygon.contour.points.size());
 
             Slic3r::Polylines lines = fill->fill_surface(surface);
             append_to(fill_lines, lines);
@@ -686,9 +686,9 @@ bool planPath(const PlanPathSrv::Request::SharedPtr req, PlanPathSrv::Response::
             fill = nullptr;
 
             if (!req->silent) {
-                RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] Fill Complete. Polyline count: " << lines.size());
+                RCLCPP_INFO_STREAM(planner_logger(), "Fill Complete. Polyline count: " << lines.size());
                 for (int i = 0; i < lines.size(); i++) {
-                    RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] Polyline " << i << " has point count: " << lines[i].points.size());
+                    RCLCPP_INFO_STREAM(planner_logger(), "Polyline " << i << " has point count: " << lines[i].points.size());
                 }
             }
         }
@@ -775,10 +775,10 @@ bool planPath(const PlanPathSrv::Request::SharedPtr req, PlanPathSrv::Response::
 
         auto equally_spaced_points = line.equally_spaced_points(scale_(0.1));
         if (equally_spaced_points.size() < 2) {
-            if (!req->silent) RCLCPP_INFO(planner_logger(), "[coverage_planner] Skipping single dot");
+            if (!req->silent) RCLCPP_INFO(planner_logger(), "Skipping single dot");
             continue;
         }
-        if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] Got " << equally_spaced_points.size() << " points");
+        if (!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "Got " << equally_spaced_points.size() << " points");
 
         Point *lastPoint = nullptr;
         for (auto &pt: equally_spaced_points) {
@@ -833,7 +833,7 @@ bool planPath(const PlanPathSrv::Request::SharedPtr req, PlanPathSrv::Response::
     }
 
     rclcpp::Time t2 = planner_node->get_clock()->now();
-    if(!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "[coverage_planner] plan path fishished in " << (t2-t1).seconds()<< " s");
+    if(!req->silent) RCLCPP_INFO_STREAM(planner_logger(), "plan path fishished in " << (t2-t1).seconds()<< " s");
     return true;
 }
 

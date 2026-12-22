@@ -237,7 +237,7 @@ class FollowPathClient : public PollableNav {
     goal.goal_checker_id = goal_checker_id.empty() ? goalCheckerIdForController(controller_id) : goal_checker_id;
     if (goal.goal_checker_id.empty()) {
       RCLCPP_WARN(node_->get_logger(),
-                  "[mower_logic] %s: no goal_checker_id for controller_id '%s' — the host will abort this goal "
+                  "%s: no goal_checker_id for controller_id '%s' — the host will abort this goal "
                   "unless its current_goal_checker parameter resolves (the product config sets none).",
                   action_name_.c_str(), controller_id.c_str());
     }
@@ -245,7 +245,7 @@ class FollowPathClient : public PollableNav {
     auto options = rclcpp_action::Client<ActionT>::SendGoalOptions();
     auto send_future = client_->async_send_goal(goal, options);
     if (!waitFuture(send_future, std::chrono::seconds(10), context_)) {
-      RCLCPP_WARN(node_->get_logger(), "[mower_logic] %s: goal send interrupted (context invalid or timeout)",
+      RCLCPP_WARN(node_->get_logger(), "%s: goal send interrupted (context invalid or timeout)",
                   action_name_.c_str());
       state_ = NavState::LOST;
       return;
@@ -254,7 +254,7 @@ class FollowPathClient : public PollableNav {
     if (!handle) {
       rejected_ = true;
       state_ = NavState::REJECTED;
-      RCLCPP_WARN(node_->get_logger(), "[mower_logic] %s: goal rejected", action_name_.c_str());
+      RCLCPP_WARN(node_->get_logger(), "%s: goal rejected", action_name_.c_str());
       return;
     }
     goal_handle_ = handle;
@@ -301,7 +301,7 @@ class FollowPathClient : public PollableNav {
           state_ = NavState::SUCCEEDED;
         } else {
           state_ = NavState::ABORTED;
-          RCLCPP_WARN(node_->get_logger(), "[mower_logic] %s: finished with error_code %u (%s)", action_name_.c_str(),
+          RCLCPP_WARN(node_->get_logger(), "%s: finished with error_code %u (%s)", action_name_.c_str(),
                       result_ ? result_->error_code : 0xFFFF, result_ ? result_->error_msg.c_str() : "no result");
         }
         sent_ = false;
@@ -506,7 +506,7 @@ class DriveToPoseClient : public PollableNav {
 
     auto send_future = planner_client_->async_send_goal(goal);
     if (!waitFuture(send_future, std::chrono::seconds(10), context_)) {
-      RCLCPP_WARN(node_->get_logger(), "[mower_logic] %s: plan goal send interrupted", planner_action_.c_str());
+      RCLCPP_WARN(node_->get_logger(), "%s: plan goal send interrupted", planner_action_.c_str());
       state_ = NavState::LOST;
       planning_ = false;
       return;
@@ -515,14 +515,14 @@ class DriveToPoseClient : public PollableNav {
     if (!handle) {
       state_ = NavState::REJECTED;
       planning_ = false;
-      RCLCPP_WARN(node_->get_logger(), "[mower_logic] %s: plan goal rejected", planner_action_.c_str());
+      RCLCPP_WARN(node_->get_logger(), "%s: plan goal rejected", planner_action_.c_str());
       return;
     }
     plan_handle_ = handle;
     plan_result_future_ = planner_client_->async_get_result(plan_handle_);
 
     if (!waitFuture(plan_result_future_, std::chrono::seconds(60), context_)) {
-      RCLCPP_WARN(node_->get_logger(), "[mower_logic] %s: plan result interrupted", planner_action_.c_str());
+      RCLCPP_WARN(node_->get_logger(), "%s: plan result interrupted", planner_action_.c_str());
       state_ = NavState::LOST;
       planning_ = false;
       return;
@@ -532,7 +532,7 @@ class DriveToPoseClient : public PollableNav {
     planning_ = false;
     if (!result || result->error_code != 0 || result->path.poses.empty()) {
       state_ = NavState::ABORTED;
-      RCLCPP_WARN(node_->get_logger(), "[mower_logic] %s: no path (%u: %s)", planner_action_.c_str(),
+      RCLCPP_WARN(node_->get_logger(), "%s: no path (%u: %s)", planner_action_.c_str(),
                   result ? result->error_code : 0xFFFF, result ? result->error_msg.c_str() : "no result");
       return;
     }

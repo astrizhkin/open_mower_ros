@@ -74,7 +74,7 @@ typename SrvT::Response::SharedPtr callService(rclcpp::Client<SrvT>& client, con
   }
   if (!client.service_is_ready()) {
     RCLCPP_WARN(rclcpp::get_logger("mower_logic"),
-                "[mower_logic] service '%s' is not available — the call was not sent. The reference's "
+                "service '%s' is not available — the call was not sent. The reference's "
                 "ros::ServiceClient::call() failed the same way; what happens next is the caller's "
                 "retry loop, not a wait here.",
                 client.get_service_name());
@@ -94,7 +94,7 @@ typename SrvT::Response::SharedPtr callService(rclcpp::Client<SrvT>& client, con
         return future.get();
       } catch (const std::exception& e) {
         RCLCPP_WARN(rclcpp::get_logger("mower_logic"),
-                    "[mower_logic] service '%s' returned an error for the call: %s", client.get_service_name(),
+                    "service '%s' returned an error for the call: %s", client.get_service_name(),
                     e.what());
         return nullptr;
       }
@@ -105,7 +105,7 @@ typename SrvT::Response::SharedPtr callService(rclcpp::Client<SrvT>& client, con
     }
     if (++not_ready_slices >= kServerGoneSlices) {
       RCLCPP_WARN(rclcpp::get_logger("mower_logic"),
-                  "[mower_logic] service '%s' went away while the call was outstanding — giving up on "
+                  "service '%s' went away while the call was outstanding — giving up on "
                   "this call. The reference's call() returned false on the same event.",
                   client.get_service_name());
       return nullptr;

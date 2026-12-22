@@ -93,7 +93,7 @@ hardware_interface::CallbackReturn ODriveHardwareInterface::on_init(
 
     if (info_.joints.empty()) {
         RCLCPP_ERROR(rclcpp::get_logger("odrive_hi"),
-            "[odrive_hi] no joints declared for hardware '%s'", info_.name.c_str());
+            "no joints declared for hardware '%s'", info_.name.c_str());
         return CallbackReturn::ERROR;
     }
 
@@ -101,7 +101,7 @@ hardware_interface::CallbackReturn ODriveHardwareInterface::on_init(
         auto node_id_it = joint.parameters.find("node_id");
         if (node_id_it == joint.parameters.end()) {
             RCLCPP_ERROR(rclcpp::get_logger("odrive_hi"),
-                "[odrive_hi] node_id not declared for joint '%s'", joint.name.c_str());
+                "node_id not declared for joint '%s'", joint.name.c_str());
             return CallbackReturn::ERROR;
         }
         int node_id = 0;
@@ -109,7 +109,7 @@ hardware_interface::CallbackReturn ODriveHardwareInterface::on_init(
             node_id = std::stoi(node_id_it->second);
         } catch (const std::exception& e) {
             RCLCPP_ERROR(rclcpp::get_logger("odrive_hi"),
-                "[odrive_hi] node_id '%s' for joint '%s' is not an integer: %s",
+                "node_id '%s' for joint '%s' is not an integer: %s",
                 node_id_it->second.c_str(), joint.name.c_str(), e.what());
             return CallbackReturn::ERROR;
         }
@@ -117,7 +117,7 @@ hardware_interface::CallbackReturn ODriveHardwareInterface::on_init(
             // 11-bit ids: `node_id_ << 5 | cmd`, and the dispatch below reads the node half
             // back with `frame.can_id >> 5`.
             RCLCPP_ERROR(rclcpp::get_logger("odrive_hi"),
-                "[odrive_hi] node_id %d for joint '%s' is outside the addressable range 0..63",
+                "node_id %d for joint '%s' is outside the addressable range 0..63",
                 node_id, joint.name.c_str());
             return CallbackReturn::ERROR;
         }
@@ -125,7 +125,7 @@ hardware_interface::CallbackReturn ODriveHardwareInterface::on_init(
     }
 
     RCLCPP_INFO(rclcpp::get_logger("odrive_hi"),
-        "[odrive_hi] %zu axes declared for hardware '%s' (CAN interface '%s')",
+        "%zu axes declared for hardware '%s' (CAN interface '%s')",
         axes_.size(), info_.name.c_str(), can_intf_name_.c_str());
 
     return CallbackReturn::SUCCESS;
@@ -136,7 +136,7 @@ hardware_interface::CallbackReturn ODriveHardwareInterface::on_configure(
     auto node = get_node();
     if (!node) {
         RCLCPP_ERROR(rclcpp::get_logger("odrive_hi"),
-            "[odrive_hi] no node available for the hardware component");
+            "no node available for the hardware component");
         return CallbackReturn::ERROR;
     }
 
@@ -164,7 +164,7 @@ hardware_interface::CallbackReturn ODriveHardwareInterface::on_configure(
     if (!can_intf_.init(can_intf_name_, &event_loop_,
         std::bind(&ODriveHardwareInterface::on_can_msg, this, std::placeholders::_1))) {
         RCLCPP_ERROR(rclcpp::get_logger("odrive_hi"),
-            "[odrive_hi] Failed to initialize SocketCAN on %s", can_intf_name_.c_str());
+            "Failed to initialize SocketCAN on %s", can_intf_name_.c_str());
         // Brief §1/D5 decision point: FAILURE, not ERROR. A missing CAN link is retryable — the
         // interface can appear after the process starts (vcan, or a link coming up after a
         // supervisor restart) and the same transition can be attempted again — whereas a
@@ -175,7 +175,7 @@ hardware_interface::CallbackReturn ODriveHardwareInterface::on_configure(
     }
 
     RCLCPP_INFO(rclcpp::get_logger("odrive_hi"),
-        "[odrive_hi] Initialized SocketCAN on %s", can_intf_name_.c_str());
+        "Initialized SocketCAN on %s", can_intf_name_.c_str());
 
     // The component's endpoints (the `sdo` service above all) are only answerable if its node is
     // in an executor that is spinning. Measured here rather than read off the headers: the
@@ -186,7 +186,7 @@ hardware_interface::CallbackReturn ODriveHardwareInterface::on_configure(
     // did, which is what the host in src/main.cpp is written to avoid.
     if (executor_.lock() == nullptr) {
         RCLCPP_WARN(rclcpp::get_logger("odrive_hi"),
-            "[odrive_hi] no executor handle for the hardware component; the 'sdo' service will "
+            "no executor handle for the hardware component; the 'sdo' service will "
             "not be serviced");
     }
 
@@ -242,7 +242,7 @@ hardware_interface::return_type ODriveHardwareInterface::prepare_command_mode_sw
             const auto slash = key.find('/');
             if (slash == std::string::npos) {
                 RCLCPP_ERROR(rclcpp::get_logger("odrive_hi"),
-                    "[odrive_hi] command interface key '%s' is not '<joint>/<interface>'",
+                    "command interface key '%s' is not '<joint>/<interface>'",
                     key.c_str());
                 return false;
             }
@@ -251,7 +251,7 @@ hardware_interface::return_type ODriveHardwareInterface::prepare_command_mode_sw
             Axis* axis = find_axis(joint);
             if (axis == nullptr) {
                 RCLCPP_ERROR(rclcpp::get_logger("odrive_hi"),
-                    "[odrive_hi] command interface key '%s' names no axis of this hardware",
+                    "command interface key '%s' names no axis of this hardware",
                     key.c_str());
                 return false;
             }
@@ -262,7 +262,7 @@ hardware_interface::return_type ODriveHardwareInterface::prepare_command_mode_sw
                      iface == hardware_interface::HW_IF_TORQUE) kind = 2;
             if (kind < 0) {
                 RCLCPP_ERROR(rclcpp::get_logger("odrive_hi"),
-                    "[odrive_hi] interface '%s' of joint '%s' is not one this hardware drives "
+                    "interface '%s' of joint '%s' is not one this hardware drives "
                     "(position, velocity, effort, torque)", iface.c_str(), joint.c_str());
                 return false;
             }
@@ -301,7 +301,7 @@ hardware_interface::return_type ODriveHardwareInterface::perform_command_mode_sw
             case 2: axis.torque_input_enabled_ = enable; mode_switch = true; break;
             default: break;
         }
-        RCLCPP_INFO(rclcpp::get_logger("odrive_hi"), "[odrive_hi] mode switch '%s' -> %s",
+        RCLCPP_INFO(rclcpp::get_logger("odrive_hi"), "mode switch '%s' -> %s",
             axis.joint_name_.c_str(), enable ? "claimed" : "released");
         if (mode_switch) {
             set_axis_command_mode(axis);
@@ -348,13 +348,13 @@ hardware_interface::return_type ODriveHardwareInterface::read(
             axis.init_state_ = Axis::INIT_IDLE;
             if (prev_connected_state) {
                 RCLCPP_WARN(rclcpp::get_logger("odrive_hi"),
-                    "[odrive_hi] '%s': disconnected, no heartbeat for %.1fs",
+                    "'%s': disconnected, no heartbeat for %.1fs",
                     axis.joint_name_.c_str(),
                     stamp_unset(axis.last_heartbeat_stamp_)
                         ? -1.0 : (time - axis.last_heartbeat_stamp_).seconds());
             } else {
                 RCLCPP_WARN_THROTTLE(rclcpp::get_logger("odrive_hi"), *get_clock(), 10000,
-                    "[odrive_hi] '%s': still disconnected, no heartbeat for %.1fs",
+                    "'%s': still disconnected, no heartbeat for %.1fs",
                     axis.joint_name_.c_str(),
                     stamp_unset(axis.last_heartbeat_stamp_)
                         ? -1.0 : (time - axis.last_heartbeat_stamp_).seconds());
@@ -362,7 +362,7 @@ hardware_interface::return_type ODriveHardwareInterface::read(
         } else {
             if (!prev_connected_state) {
                 RCLCPP_INFO(rclcpp::get_logger("odrive_hi"),
-                    "[odrive_hi] '%s': axis connected, axis state %d, axis error 0x%x",
+                    "'%s': axis connected, axis state %d, axis error 0x%x",
                     axis.joint_name_.c_str(), axis.axis_state_, axis.axis_errors_);
                 //init stamps with current time so we can collect mesages after connection
                 axis.ctrl_sent_status_stamp_ = time;
@@ -463,7 +463,7 @@ hardware_interface::return_type ODriveHardwareInterface::write(
     // Global CAN bus cooldown — blocks all axis setpoints after a send failure
     bool cooldown_active = can_intf_.is_send_cooldown_active(SEND_FAIL_COOLDOWN);
     if (!cooldown_active && cooldown_frames_drop_ > 0) {
-        RCLCPP_WARN(rclcpp::get_logger("odrive_hi"), "[odrive_hi] CAN cooldown droped %d frames",
+        RCLCPP_WARN(rclcpp::get_logger("odrive_hi"), "CAN cooldown droped %d frames",
             cooldown_frames_drop_);
         cooldown_frames_drop_ = 0;
     }
@@ -528,19 +528,19 @@ void ODriveHardwareInterface::init_steps(Axis& axis, const rclcpp::Time& time) {
         }
     } else if (axis.init_state_ == Axis::INIT_SENT) {
         if (axis.axis_state_ == AXIS_STATE_CLOSED_LOOP_CONTROL && axis.axis_errors_ == 0) {
-            RCLCPP_WARN(rclcpp::get_logger("odrive_hi"), "[odrive_hi] '%s': init done",
+            RCLCPP_WARN(rclcpp::get_logger("odrive_hi"), "'%s': init done",
                 axis.joint_name_.c_str());
             axis.init_state_ = Axis::INIT_IDLE;
         } else if ((time - axis.init_start_time_).seconds() >= INIT_CONFIRM_SEC) {
             axis.init_retry_count_++;
             if (axis.init_retry_count_ >= INIT_RETRY_LIMIT) {
                 RCLCPP_ERROR(rclcpp::get_logger("odrive_hi"),
-                    "[odrive_hi] '%s': init failed after %u retries",
+                    "'%s': init failed after %u retries",
                     axis.joint_name_.c_str(), INIT_RETRY_LIMIT);
                 axis.connected = false;
                 axis.init_state_ = Axis::INIT_IDLE;
             } else {
-                RCLCPP_WARN(rclcpp::get_logger("odrive_hi"), "[odrive_hi] '%s': init retry %u/%u",
+                RCLCPP_WARN(rclcpp::get_logger("odrive_hi"), "'%s': init retry %u/%u",
                     axis.joint_name_.c_str(), axis.init_retry_count_, INIT_RETRY_LIMIT);
                 axis.init_start_time_ = time;
                 set_axis_command_mode(axis);
@@ -554,7 +554,7 @@ void ODriveHardwareInterface::query_errors(Axis& axis) {
         Request_Get_Motor_Error_msg_t msg;
         if (!axis.send_silent(msg)) {
             RCLCPP_ERROR_THROTTLE(rclcpp::get_logger("odrive_hi"), *get_clock(), 1000,
-                "[odrive_hi] Failed to request motor error. Node id=%d", axis.node_id_);
+                "Failed to request motor error. Node id=%d", axis.node_id_);
         }
     }
 }
@@ -567,7 +567,7 @@ void ODriveHardwareInterface::write_setpoint(Axis& axis) {
         msg.Torque_FF   = axis.torque_input_enabled_ ? axis.torque_setpoint_              : 0.0f;
         if (!axis.send_silent(msg)) {
             RCLCPP_ERROR_THROTTLE(rclcpp::get_logger("odrive_hi"), *get_clock(), 1000,
-                "[odrive_hi] Failed to send setpoint message. Node id=%d", axis.node_id_);
+                "Failed to send setpoint message. Node id=%d", axis.node_id_);
         }
     } else if (axis.vel_input_enabled_) {
         Set_Input_Vel_msg_t msg;
@@ -575,14 +575,14 @@ void ODriveHardwareInterface::write_setpoint(Axis& axis) {
         msg.Input_Torque_FF  = axis.torque_input_enabled_ ? axis.torque_setpoint_ : 0.0f;
         if (!axis.send_silent(msg)) {
             RCLCPP_ERROR_THROTTLE(rclcpp::get_logger("odrive_hi"), *get_clock(), 1000,
-                "[odrive_hi] Failed to send setpoint message. Node id=%d", axis.node_id_);
+                "Failed to send setpoint message. Node id=%d", axis.node_id_);
         }
     } else if (axis.torque_input_enabled_) {
         Set_Input_Torque_msg_t msg;
         msg.Input_Torque = axis.torque_setpoint_;
         if (!axis.send_silent(msg)) {
             RCLCPP_ERROR_THROTTLE(rclcpp::get_logger("odrive_hi"), *get_clock(), 1000,
-                "[odrive_hi] Failed to send setpoint message. Node id=%d", axis.node_id_);
+                "Failed to send setpoint message. Node id=%d", axis.node_id_);
         }
     }
     // no control enabled — don't send any setpoint and it is ok
@@ -620,7 +620,7 @@ void ODriveHardwareInterface::on_can_msg(const can_frame& frame) {
         if (frame.can_id != prev_error_) {
             std::string desc = can_utils::format_can_error_frame(frame);
             RCLCPP_ERROR(rclcpp::get_logger("odrive_hi"),
-                "[odrive_hi] CAN error (new): %s, errors %d, previous repeated %d times",
+                "CAN error (new): %s, errors %d, previous repeated %d times",
                 desc.c_str(), can_error_total_count_, can_error_repeating_count_);
             last_print_time_sec_ = now;
             prev_error_ = frame.can_id;
@@ -630,7 +630,7 @@ void ODriveHardwareInterface::on_can_msg(const can_frame& frame) {
             if (now - last_print_time_sec_ > 2.0) {
                 std::string desc = can_utils::format_can_error_frame(frame);
                 RCLCPP_ERROR(rclcpp::get_logger("odrive_hi"),
-                    "[odrive_hi] CAN error (repeat): %s, errors %d, repeating %d",
+                    "CAN error (repeat): %s, errors %d, repeating %d",
                     desc.c_str(), can_error_total_count_, can_error_repeating_count_);
                 last_print_time_sec_ = now;
             }
@@ -647,20 +647,20 @@ void ODriveHardwareInterface::on_can_msg(const can_frame& frame) {
     }
     if (!axis_found) {
         RCLCPP_WARN(rclcpp::get_logger("odrive_hi"),
-            "[odrive_hi] Got can message for unknown axis  %d", can_id);
+            "Got can message for unknown axis  %d", can_id);
     }
 }
 
 void ODriveHardwareInterface::set_axis_command_mode(Axis& axis) {
     if (!axis.connected) {
         RCLCPP_INFO(rclcpp::get_logger("odrive_hi"),
-            "[odrive_hi] Skip control mode setup, axis '%s' is not connected. ",
+            "Skip control mode setup, axis '%s' is not connected. ",
             axis.joint_name_.c_str());
         return;
     }
     if (!active_) {
         RCLCPP_INFO(rclcpp::get_logger("odrive_hi"),
-            "[odrive_hi] Interface inactive. Setting '%s' to idle.", axis.joint_name_.c_str());
+            "Interface inactive. Setting '%s' to idle.", axis.joint_name_.c_str());
         Set_Axis_State_msg_t idle_msg;
         idle_msg.Axis_Requested_State = AXIS_STATE_IDLE;
         axis.send_log(idle_msg, "AXIS_STATE_IDLE");
@@ -677,19 +677,19 @@ void ODriveHardwareInterface::set_axis_command_mode(Axis& axis) {
 
     if (axis.pos_input_enabled_) {
         RCLCPP_INFO(rclcpp::get_logger("odrive_hi"),
-            "[odrive_hi] Setting '%s' to position control.", axis.joint_name_.c_str());
+            "Setting '%s' to position control.", axis.joint_name_.c_str());
         control_msg.Control_Mode = CONTROL_MODE_POSITION_CONTROL;
     } else if (axis.vel_input_enabled_) {
         RCLCPP_INFO(rclcpp::get_logger("odrive_hi"),
-            "[odrive_hi] Setting '%s' to velocity control.", axis.joint_name_.c_str());
+            "Setting '%s' to velocity control.", axis.joint_name_.c_str());
         control_msg.Control_Mode = CONTROL_MODE_VELOCITY_CONTROL;
     } else if (axis.torque_input_enabled_) {
         RCLCPP_INFO(rclcpp::get_logger("odrive_hi"),
-            "[odrive_hi] Setting '%s' to torque control.", axis.joint_name_.c_str());
+            "Setting '%s' to torque control.", axis.joint_name_.c_str());
         control_msg.Control_Mode = CONTROL_MODE_TORQUE_CONTROL;
     } else {
         RCLCPP_INFO(rclcpp::get_logger("odrive_hi"),
-            "[odrive_hi] No control mode. Setting '%s' to idle.", axis.joint_name_.c_str());
+            "No control mode. Setting '%s' to idle.", axis.joint_name_.c_str());
         state_msg.Axis_Requested_State = AXIS_STATE_IDLE;
         axis.send_log(state_msg, "AXIS_STATE_IDLE");
         return;
@@ -705,7 +705,7 @@ void ODriveHardwareInterface::sdo_service_callback(
     odrive_ros_control::srv::SDO::Response::SharedPtr response) {
     Axis* target = find_axis(request->axis_name);
     if (!target) {
-        RCLCPP_ERROR(rclcpp::get_logger("odrive_hi"), "[odrive_hi] SDO: unknown axis '%s'",
+        RCLCPP_ERROR(rclcpp::get_logger("odrive_hi"), "SDO: unknown axis '%s'",
             request->axis_name.c_str());
         response->success = false;
         response->return_code = 0xFF;
@@ -751,7 +751,7 @@ void ODriveHardwareInterface::sdo_service_callback(
     response->value = target->sdo_transaction_->sdo_response_value_;
 
     if (!ok) {
-        RCLCPP_WARN(rclcpp::get_logger("odrive_hi"), "[odrive_hi] SDO timeout for axis '%s' endpoint 0x%x",
+        RCLCPP_WARN(rclcpp::get_logger("odrive_hi"), "SDO timeout for axis '%s' endpoint 0x%x",
             request->axis_name.c_str(), request->endpoint_id);
     }
 }
@@ -826,7 +826,7 @@ void Axis::on_can_msg(const rclcpp::Time& timestamp, const can_frame& frame) {
             motor_errors_ = msg.Active_Errors;
             disarm_reason_ = msg.Disarm_Reason;
             RCLCPP_ERROR(rclcpp::get_logger("odrive_hi"),
-                "[odrive_hi] Received '%s' motor error 0x%x", joint_name_.c_str(), motor_errors_);
+                "Received '%s' motor error 0x%x", joint_name_.c_str(), motor_errors_);
             break;
         }
         case Get_Temperature_msg_t::cmd_id: {
@@ -854,7 +854,7 @@ void Axis::on_can_msg(const rclcpp::Time& timestamp, const can_frame& frame) {
             if (sdo_transaction_->sdo_async_) {
                 if (msg.Return_Code != 0) {
                     RCLCPP_WARN(rclcpp::get_logger("odrive_hi"),
-                        "[odrive_hi] SDO async error: endpoint=0x%x, value=0x%x, return_code=%u %s",
+                        "SDO async error: endpoint=0x%x, value=0x%x, return_code=%u %s",
                         msg.Endpoint_ID, msg.Value, msg.Return_Code, joint_name_.c_str());
                 }
             }
@@ -876,11 +876,11 @@ void Axis::on_can_msg(const rclcpp::Time& timestamp, const can_frame& frame) {
         }
         default:
             RCLCPP_WARN(rclcpp::get_logger("odrive_hi"),
-                "[odrive_hi] Got unknown message axis %d, cmd 0x%x", node_id_, cmd);
+                "Got unknown message axis %d, cmd 0x%x", node_id_, cmd);
             break;
     }
     if (message_too_short) {
-        RCLCPP_WARN(rclcpp::get_logger("odrive_hi"), "[odrive_hi] message 0x%x too short", cmd);
+        RCLCPP_WARN(rclcpp::get_logger("odrive_hi"), "message 0x%x too short", cmd);
     }
 }
 

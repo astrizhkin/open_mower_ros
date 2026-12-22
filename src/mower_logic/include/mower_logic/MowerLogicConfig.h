@@ -384,17 +384,17 @@ inline ConfigRead readConfig(const rclcpp::Node::SharedPtr& node) {
     if (v.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER) {
       cfg.*(p.field) = static_cast<int>(v.as_int());
     } else if (v.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET || isUnsetSpelling(v)) {
-      RCLCPP_WARN(node->get_logger(), "[mower_logic] parameter '%s' not set, using default %d", p.name, p.def);
+      RCLCPP_WARN(node->get_logger(), "parameter '%s' not set, using default %d", p.name, p.def);
       cfg.*(p.field) = p.def;
     } else if (v.get_type() == rclcpp::ParameterType::PARAMETER_STRING && coerceInt(v, cfg.*(p.field))) {
       RCLCPP_WARN(node->get_logger(),
-                  "[mower_logic] parameter '%s' arrived as the string \"%s\"; read as integer %d "
+                  "parameter '%s' arrived as the string \"%s\"; read as integer %d "
                   "(the launch tree substitutes environment values as strings).",
                   p.name, v.as_string().c_str(), cfg.*(p.field));
     } else {
       out.rejected.push_back(rejectedText(p.name, v, "integer"));
       RCLCPP_ERROR(node->get_logger(),
-                   "[mower_logic] parameter %s — this node cannot parse it. NOT defaulting it to %d.", p.name, p.def);
+                   "parameter %s — this node cannot parse it. NOT defaulting it to %d.", p.name, p.def);
       cfg.*(p.field) = p.def;
     }
   }
@@ -406,16 +406,16 @@ inline ConfigRead readConfig(const rclcpp::Node::SharedPtr& node) {
       // ROS 1 dynamic_reconfigure accepted an int written where a double was declared.
       cfg.*(p.field) = static_cast<double>(v.as_int());
     } else if (v.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET || isUnsetSpelling(v)) {
-      RCLCPP_WARN(node->get_logger(), "[mower_logic] parameter '%s' not set, using default %g", p.name, p.def);
+      RCLCPP_WARN(node->get_logger(), "parameter '%s' not set, using default %g", p.name, p.def);
       cfg.*(p.field) = p.def;
     } else if (v.get_type() == rclcpp::ParameterType::PARAMETER_STRING && coerceDouble(v, cfg.*(p.field))) {
       RCLCPP_WARN(node->get_logger(),
-                  "[mower_logic] parameter '%s' arrived as the string \"%s\"; read as double %g.",
+                  "parameter '%s' arrived as the string \"%s\"; read as double %g.",
                   p.name, v.as_string().c_str(), cfg.*(p.field));
     } else {
       out.rejected.push_back(rejectedText(p.name, v, "double"));
       RCLCPP_ERROR(node->get_logger(),
-                   "[mower_logic] parameter %s — this node cannot parse it. NOT defaulting it to %g.", p.name, p.def);
+                   "parameter %s — this node cannot parse it. NOT defaulting it to %g.", p.name, p.def);
       cfg.*(p.field) = p.def;
     }
   }
@@ -424,17 +424,17 @@ inline ConfigRead readConfig(const rclcpp::Node::SharedPtr& node) {
     if (v.get_type() == rclcpp::ParameterType::PARAMETER_BOOL) {
       cfg.*(p.field) = v.as_bool();
     } else if (v.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET || isUnsetSpelling(v)) {
-      RCLCPP_WARN(node->get_logger(), "[mower_logic] parameter '%s' not set, using default %s", p.name,
+      RCLCPP_WARN(node->get_logger(), "parameter '%s' not set, using default %s", p.name,
                   p.def ? "true" : "false");
       cfg.*(p.field) = p.def;
     } else if (v.get_type() == rclcpp::ParameterType::PARAMETER_STRING && coerceBool(v, cfg.*(p.field))) {
       RCLCPP_WARN(node->get_logger(),
-                  "[mower_logic] parameter '%s' arrived as the string \"%s\"; read as boolean %s.",
+                  "parameter '%s' arrived as the string \"%s\"; read as boolean %s.",
                   p.name, v.as_string().c_str(), cfg.*(p.field) ? "true" : "false");
     } else {
       out.rejected.push_back(rejectedText(p.name, v, "boolean"));
       RCLCPP_ERROR(node->get_logger(),
-                   "[mower_logic] parameter %s — this node cannot parse it. NOT defaulting it to %s.", p.name,
+                   "parameter %s — this node cannot parse it. NOT defaulting it to %s.", p.name,
                    p.def ? "true" : "false");
       cfg.*(p.field) = p.def;
     }
@@ -444,12 +444,12 @@ inline ConfigRead readConfig(const rclcpp::Node::SharedPtr& node) {
     if (v.get_type() == rclcpp::ParameterType::PARAMETER_STRING) {
       cfg.*(p.field) = v.as_string();
     } else if (v.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET) {
-      RCLCPP_WARN(node->get_logger(), "[mower_logic] parameter '%s' not set, using default '%s'", p.name, p.def);
+      RCLCPP_WARN(node->get_logger(), "parameter '%s' not set, using default '%s'", p.name, p.def);
       cfg.*(p.field) = p.def;
     } else {
       out.rejected.push_back(rejectedText(p.name, v, "string"));
       RCLCPP_ERROR(node->get_logger(),
-                   "[mower_logic] parameter %s — this node cannot parse it. NOT defaulting it to '%s'.", p.name, p.def);
+                   "parameter %s — this node cannot parse it. NOT defaulting it to '%s'.", p.name, p.def);
       cfg.*(p.field) = p.def;
     }
   }

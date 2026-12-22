@@ -277,7 +277,7 @@ void registerActions(std::string prefix, const std::vector<xbot_msgs::msg::Actio
   auto response = mower_logic::callWithRetry<xbot_msgs::srv::RegisterActionsSrv>(*actionRegistrationClient,
                                                                                 nodeContext, srv.request);
   if (!response) {
-    RCLCPP_ERROR(lg(), "[mower_logic] Error registering actions for %s. THIS SHOULD NEVER HAPPEN", prefix.c_str());
+    RCLCPP_ERROR(lg(), "Error registering actions for %s. THIS SHOULD NEVER HAPPEN", prefix.c_str());
   }
 }
 
@@ -299,9 +299,9 @@ void setRobotPose(geometry_msgs::msg::Pose& pose, std::string reason) {
     if (!nodeContext->is_valid()) {
       return;  // shutdown, not a failure to report as an emergency
     }
-    RCLCPP_ERROR(lg(), "[mower_logic] Error setting robot pose. Going to emergency. THIS SHOULD NEVER HAPPEN");
+    RCLCPP_ERROR(lg(), "Error setting robot pose. Going to emergency. THIS SHOULD NEVER HAPPEN");
     setEmergencyMode(true, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_POSE,
-                     "[mower_logic] Error setting robot pose", 0.0);
+                     "Error setting robot pose", 0.0);
   }
 }
 
@@ -311,7 +311,7 @@ void poseReceived(const xbot_msgs::msg::AbsolutePose::SharedPtr msg) {
   last_pose2D = *msg;
 
 #ifdef VERBOSE_DEBUG
-  RCLCPP_INFO(lg(), "[mower_logic] pose received with accuracy %f", last_pose2D.position_accuracy);
+  RCLCPP_INFO(lg(), "pose received with accuracy %f", last_pose2D.position_accuracy);
 #endif
   pose_time = nowT();
 }
@@ -328,7 +328,7 @@ void statusReceived(const mower_msgs::msg::Status::SharedPtr msg) {
   std::lock_guard<std::recursive_mutex> lk{mower_logic_mutex};
 
 #ifdef VERBOSE_DEBUG
-  RCLCPP_INFO(lg(), "[mower_logic] statusReceived");
+  RCLCPP_INFO(lg(), "statusReceived");
 #endif
   last_status = *msg;
   status_time = nowT();
@@ -347,7 +347,7 @@ void statusReceived(const mower_msgs::msg::Status::SharedPtr msg) {
 
 // Abort the currently running behaviour
 void abortExecution(std::string reason) {
-  RCLCPP_WARN_STREAM_THROTTLE(lg(), clk(), 1000, "[mower_logic] Abort current behavior with reason: " << reason);
+  RCLCPP_WARN_STREAM_THROTTLE(lg(), clk(), 1000, "Abort current behavior with reason: " << reason);
   if (currentBehavior != nullptr) {
     currentBehavior->abort();
   }
@@ -365,8 +365,8 @@ bool setGPS(bool enabled, std::string reason) {
     if (!nodeContext->is_valid()) {
       return false;
     }
-    RCLCPP_ERROR(lg(), "[mower_logic] Error setting GPS. Going to emergency. THIS SHOULD NEVER HAPPEN");
-    setEmergencyMode(true, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_GPS, "[mower_logic] Error setting GPS",
+    RCLCPP_ERROR(lg(), "Error setting GPS. Going to emergency. THIS SHOULD NEVER HAPPEN");
+    setEmergencyMode(true, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_GPS, "Error setting GPS",
                      0.0);
   }
 
@@ -381,7 +381,7 @@ bool setMowerEnabledEx(bool enabled, float power, bool direction) {
 
   if (!config_copy.enable_mower && enabled) {
     RCLCPP_WARN_STREAM_THROTTLE(lg(), clk(), 10000,
-                                "[mower_logic] setMowerEnabled() - Mower should be enabled but is hard-disabled in the "
+                                "setMowerEnabled() - Mower should be enabled but is hard-disabled in the "
                                 "config.");
     enabled = false;
   }
@@ -398,7 +398,7 @@ bool setMowerEnabledEx(bool enabled, float power, bool direction) {
       mower_logic::callWithRetry<mower_msgs::srv::MowerControlSrv>(*mowClient, nodeContext, mow_srv.request);
   if (!response) {
     if (nodeContext->is_valid()) {
-      RCLCPP_ERROR(lg(), "[mower_logic] Error setting mower enabled. THIS SHOULD NEVER HAPPEN");
+      RCLCPP_ERROR(lg(), "Error setting mower enabled. THIS SHOULD NEVER HAPPEN");
     }
   }
 
@@ -413,7 +413,7 @@ bool setMowerEnabled(bool enabled) {
 // it only temporary overrides autonomous velocity commands for a time configured in twist_mux config
 void stopMoving(std::string reason) {
   RCLCPP_WARN_STREAM_THROTTLE(lg(), clk(), 10000,
-                              "[mower_logic] stopMoving() - stopping bot movement with reason [" << reason << "]");
+                              "stopMoving() - stopping bot movement with reason [" << reason << "]");
   geometry_msgs::msg::Twist stop;
   stop.angular.z = 0;
   stop.linear.x = 0;
@@ -443,7 +443,7 @@ void setEmergencyMode(bool set_reset, uint8_t emergency_bit, std::string reason,
       mower_logic::callWithRetry<mower_msgs::srv::EmergencyModeSrv>(*emergencyClient, nodeContext, emergencyMode.request);
   if (!response) {
     if (nodeContext->is_valid()) {
-      RCLCPP_ERROR(lg(), "[mower_logic] Error setting emergency enabled to %d bit %d. THIS SHOULD NEVER HAPPEN",
+      RCLCPP_ERROR(lg(), "Error setting emergency enabled to %d bit %d. THIS SHOULD NEVER HAPPEN",
                    static_cast<int>(set_reset), static_cast<int>(emergency_bit));
     }
   }
@@ -454,17 +454,17 @@ void updateUI() {
     try {
       high_level_status.current_area = MowingBehavior::INSTANCE.get_current_area();
     } catch (const std::runtime_error& re) {
-      RCLCPP_ERROR_STREAM(lg(), "[mower_logic] Error getting current area: " << re.what());
+      RCLCPP_ERROR_STREAM(lg(), "Error getting current area: " << re.what());
     }
     try {
       high_level_status.current_path = MowingBehavior::INSTANCE.get_current_path();
     } catch (const std::runtime_error& re) {
-      RCLCPP_ERROR_STREAM(lg(), "[mower_logic] Error getting current path: " << re.what());
+      RCLCPP_ERROR_STREAM(lg(), "Error getting current path: " << re.what());
     }
     try {
       high_level_status.current_pose_index = MowingBehavior::INSTANCE.get_current_pose_index();
     } catch (const std::runtime_error& re) {
-      RCLCPP_ERROR_STREAM(lg(), "[mower_logic] Error getting current path index: " << re.what());
+      RCLCPP_ERROR_STREAM(lg(), "Error getting current path index: " << re.what());
     }
   } else {
     high_level_status.current_area = -1;
@@ -536,7 +536,7 @@ void checkSafety() {
           // emergency and docked and idle or area recording, so it's safe to reset the emergency mode, reset it. It's
           // safe since we won't start moving in this mode.
           setEmergencyMode(false, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_LOW_BATTERY,
-                           "[mower_logic] Docked and charger battery reset", 0.0);
+                           "Docked and charger battery reset", 0.0);
         }
       }
     } else {
@@ -545,9 +545,9 @@ void checkSafety() {
   }
 
   if (status_copy.imu_timeout) {
-    RCLCPP_WARN_STREAM_THROTTLE(lg(), clk(), 5000, "[mower_logic] EMERGENCY IMU timeout");
+    RCLCPP_WARN_STREAM_THROTTLE(lg(), clk(), 5000, "EMERGENCY IMU timeout");
     setEmergencyMode(true, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_STATUS_TIMEOUT,
-                     "[mower_logic] IMU timeout", 0.0);
+                     "IMU timeout", 0.0);
     return;
   }
 
@@ -556,9 +556,9 @@ void checkSafety() {
   // Note that the mowing behavior will pause as well by itself.
   if (now - pose_t > rclcpp::Duration(std::chrono::seconds(1)) || now - odom_t > rclcpp::Duration(std::chrono::seconds(1))) {
     RCLCPP_WARN_STREAM_THROTTLE(lg(), clk(), 5000,
-                                "[mower_logic] EMERGENCY pose/odom values stopped. pose dt: "
+                                "EMERGENCY pose/odom values stopped. pose dt: "
                                     << (nowT() - pose_t).seconds() << " odom dt: " << (nowT() - odom_t).seconds());
-    setEmergencyMode(true, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_POSE, "[mower_logic] pose/odom values timeout",
+    setEmergencyMode(true, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_POSE, "pose/odom values timeout",
                      0.0);
     return;
   }
@@ -567,16 +567,16 @@ void checkSafety() {
   // convert to degree
   normalGravityAngle *= 180 / M_PI;
   if (normalGravityAngle > 30) {
-    RCLCPP_WARN_STREAM_THROTTLE(lg(), clk(), 5000, "[mower_logic] EMERGENCY pose gravity angle "
+    RCLCPP_WARN_STREAM_THROTTLE(lg(), clk(), 5000, "EMERGENCY pose gravity angle "
                                                        << normalGravityAngle << " is out of bound "
                                                        << (nowT() - pose_t).seconds());
     setEmergencyMode(true, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_POSE,
-                     "[mower_logic] pose gravity angle is out of bound", 0.0);
+                     "pose gravity angle is out of bound", 0.0);
     return;
   } else {
     if (normalGravityAngle < 25) {
       setEmergencyMode(false, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_POSE,
-                       "[mower_logic] pose gravity angle is ok", 0.0);
+                       "pose gravity angle is ok", 0.0);
     }
   }
 
@@ -584,10 +584,10 @@ void checkSafety() {
   // Since these should never drop out, we enter emergency instead of "only" stopping
   if (now - status_t > rclcpp::Duration(std::chrono::seconds(3)) || status_copy.ll_timeout) {
     RCLCPP_WARN_STREAM_THROTTLE(lg(), clk(), 5000,
-                                "[mower_logic] EMERGENCY /mower/status values stopped. dt was: "
+                                "EMERGENCY /mower/status values stopped. dt was: "
                                     << (nowT() - status_t).seconds());
     setEmergencyMode(true, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_STATUS_TIMEOUT,
-                     "[mower_logic] /mower/status or LL timeout", 0.0);
+                     "/mower/status or LL timeout", 0.0);
     return;
   }
 
@@ -598,12 +598,12 @@ void checkSafety() {
       status_copy.front_left_esc_status.status <= mower_msgs::msg::ESCStatus::ESC_STATUS_ERROR ||
       (config_copy.enable_mower && status_copy.mow_esc_status.status <= mower_msgs::msg::ESCStatus::ESC_STATUS_ERROR)) {
     RCLCPP_ERROR(lg(),
-                 "[mower_logic] EMERGENCY: at least one motor control errored. errors RL: %d, RR: %d, FL: %d, FR: %d, "
+                 "EMERGENCY: at least one motor control errored. errors RL: %d, RR: %d, FL: %d, FR: %d, "
                  "MOW: %d",
                  status_copy.rear_left_esc_status.status, status_copy.rear_right_esc_status.status,
                  status_copy.front_left_esc_status.status, status_copy.front_right_esc_status.status,
                  status_copy.mow_esc_status.status);
-    setEmergencyMode(true, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_ESC, "[mower_logic] motor control errored",
+    setEmergencyMode(true, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_ESC, "motor control errored",
                      0.0);
     return;
   } else {
@@ -612,9 +612,9 @@ void checkSafety() {
         status_copy.front_right_esc_status.status == mower_msgs::msg::ESCStatus::ESC_STATUS_OVERHEATED ||
         status_copy.front_left_esc_status.status == mower_msgs::msg::ESCStatus::ESC_STATUS_OVERHEATED ||
         status_copy.mow_esc_status.status == mower_msgs::msg::ESCStatus::ESC_STATUS_OVERHEATED) {
-      RCLCPP_ERROR_STREAM(lg(), "[mower_logic] EMERGENCY for 5 minutes: at least one motor or ESC is overheated");
+      RCLCPP_ERROR_STREAM(lg(), "EMERGENCY for 5 minutes: at least one motor or ESC is overheated");
       setEmergencyMode(true, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_TEMPERATURE,
-                       "[mower_logic] motor or ESC is overheated", 300.0);
+                       "motor or ESC is overheated", 300.0);
       return;
     }
   }
@@ -626,10 +626,10 @@ void checkSafety() {
     if (low_mow_rpm_start.nanoseconds() == 0) {
       low_mow_rpm_start = now;
     } else if ((now - low_mow_rpm_start).seconds() >= 10.0) {
-      RCLCPP_ERROR_STREAM(lg(), "[mower_logic] EMERGENCY: mower blade RPM=" << status_copy.mow_esc_status.rpm
+      RCLCPP_ERROR_STREAM(lg(), "EMERGENCY: mower blade RPM=" << status_copy.mow_esc_status.rpm
                                                                           << " below 1000 for over 10 seconds while mower "
                                                                              "should be running");
-      setEmergencyMode(true, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_ESC, "[mower_logic] mower blade low RPM",
+      setEmergencyMode(true, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_ESC, "mower blade low RPM",
                        0.0);
       return;
     }
@@ -657,22 +657,22 @@ void checkSafety() {
 
     if (worst_sum_long > max_energy_long) {
       double avg_p = worst_sum_long / WHEEL_THERMAL_WINDOW_LONG;
-      RCLCPP_ERROR_STREAM(lg(), "[mower_logic] EMERGENCY: wheel motor "
+      RCLCPP_ERROR_STREAM(lg(), "EMERGENCY: wheel motor "
                                     << worst_motor_long << " thermal overload, avg I^2R = " << avg_p << "W (max "
                                     << config_copy.wheel_motor_overload_power_long << "W) over "
                                     << WHEEL_THERMAL_WINDOW_LONG << "s");
       setEmergencyMode(true, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_TEMPERATURE,
-                       "[mower_logic] wheel motor long thermal overload", 300.0);
+                       "wheel motor long thermal overload", 300.0);
     } else if (worst_sum_short > max_energy_short) {
       double avg_p = worst_sum_short / WHEEL_THERMAL_WINDOW_SHORT;
-      RCLCPP_ERROR_STREAM(lg(), "[mower_logic] EMERGENCY: wheel motor "
+      RCLCPP_ERROR_STREAM(lg(), "EMERGENCY: wheel motor "
                                     << worst_motor_short << " thermal overload, avg I^2R = " << avg_p << "W (max "
                                     << config_copy.wheel_motor_overload_power_short << "W) over "
                                     << WHEEL_THERMAL_WINDOW_SHORT << "s");
       setEmergencyMode(true, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_TEMPERATURE,
-                       "[mower_logic] wheel motor short thermal overload", 30.0);
+                       "wheel motor short thermal overload", 30.0);
     } else {
-      RCLCPP_INFO_STREAM_THROTTLE(lg(), clk(), 5000, "[mower_logic] wheel thermal long="
+      RCLCPP_INFO_STREAM_THROTTLE(lg(), clk(), 5000, "wheel thermal long="
                                                          << worst_sum_long / WHEEL_THERMAL_WINDOW_LONG
                                                          << "W short=" << worst_sum_short / WHEEL_THERMAL_WINDOW_SHORT
                                                          << "W");
@@ -685,7 +685,7 @@ void checkSafety() {
     setLastGoodGPS(nowT());
     high_level_status.gps_quality_percent = 1.0 - fmin(1.0, last_pose.position_accuracy / config_copy.max_position_accuracy);
     RCLCPP_INFO_STREAM_THROTTLE(lg(), clk(), 10000,
-                                "[mower_logic] GPS quality: " << high_level_status.gps_quality_percent);
+                                "GPS quality: " << high_level_status.gps_quality_percent);
   } else {
     // GPS = bad, set quality to 0
     high_level_status.gps_quality_percent = 0;
@@ -693,7 +693,7 @@ void checkSafety() {
       // set this if we don't even have an orientation
       high_level_status.gps_quality_percent = -1;
     }
-    RCLCPP_WARN_STREAM_THROTTLE(lg(), clk(), 1000, "[mower_logic] Low quality GPS");
+    RCLCPP_WARN_STREAM_THROTTLE(lg(), clk(), 1000, "Low quality GPS");
   }
 
   bool gpsTimeout = (now - good_gps).seconds() > config_copy.gps_timeout;
@@ -701,7 +701,7 @@ void checkSafety() {
   if (gpsTimeout) {
     // GPS = bad, set quality to 0
     high_level_status.gps_quality_percent = 0;
-    RCLCPP_WARN_STREAM_THROTTLE(lg(), clk(), 1000, "[mower_logic] GPS timeout");
+    RCLCPP_WARN_STREAM_THROTTLE(lg(), clk(), 1000, "GPS timeout");
   }
 
   if (currentBehavior != nullptr && currentBehavior->needs_gps()) {
@@ -810,7 +810,7 @@ void checkSafety() {
   if (dockingNeeded && currentBehavior != &DockingBehavior::INSTANCE &&
       currentBehavior != &UndockingBehavior::RETRY_INSTANCE && currentBehavior != &IdleBehavior::INSTANCE &&
       currentBehavior != &IdleBehavior::DOCKED_INSTANCE) {
-    RCLCPP_INFO_STREAM(lg(), "[mower_logic] " << dockingReason.rdbuf());
+    RCLCPP_INFO_STREAM(lg(), dockingReason.rdbuf());
     abortExecution(dockingReason.str());
   }
 }
@@ -852,7 +852,7 @@ rcl_interfaces::msg::SetParametersResult onParametersSet(const std::vector<rclcp
     rejected = std::move(read.rejected);
     if (rejected.empty()) {
       RCLCPP_INFO_STREAM(lg(),
-                         "[mower_logic] Setting mower_logic config (" << relevant.size() << " parameter change(s))");
+                         "Setting mower_logic config (" << relevant.size() << " parameter change(s))");
       last_config = std::move(read.config);
       return result;
     }
@@ -864,7 +864,7 @@ rcl_interfaces::msg::SetParametersResult onParametersSet(const std::vector<rclcp
     why << (first ? "" : "; ") << r;
     first = false;
   }
-  RCLCPP_ERROR(lg(), "[mower_logic] refusing %zu parameter change(s) this node cannot parse — %s. The previous "
+  RCLCPP_ERROR(lg(), "refusing %zu parameter change(s) this node cannot parse — %s. The previous "
                      "values stay in force.",
                relevant.size(), why.str().c_str());
   result.successful = false;
@@ -879,34 +879,34 @@ void highLevelCommand(const std::shared_ptr<rmw_request_id_t> /*request_header*/
                       std::shared_ptr<mower_msgs::srv::HighLevelControlSrv_Response> res) {
   switch (req->command) {
     case mower_msgs::srv::HighLevelControlSrv_Request::COMMAND_HOME:
-      RCLCPP_INFO_STREAM(lg(), "[mower_logic] COMMAND_HOME");
+      RCLCPP_INFO_STREAM(lg(), "COMMAND_HOME");
       if (currentBehavior) {
         currentBehavior->command_home();
       }
       break;
     case mower_msgs::srv::HighLevelControlSrv_Request::COMMAND_START:
-      RCLCPP_INFO_STREAM(lg(), "[mower_logic] COMMAND_START");
+      RCLCPP_INFO_STREAM(lg(), "COMMAND_START");
       if (currentBehavior) {
         currentBehavior->command_start();
       }
       break;
     case mower_msgs::srv::HighLevelControlSrv_Request::COMMAND_S1:
-      RCLCPP_INFO_STREAM(lg(), "[mower_logic] COMMAND_S1");
+      RCLCPP_INFO_STREAM(lg(), "COMMAND_S1");
       if (currentBehavior) {
         currentBehavior->command_s1();
       }
       break;
     case mower_msgs::srv::HighLevelControlSrv_Request::COMMAND_S2:
-      RCLCPP_INFO_STREAM(lg(), "[mower_logic] COMMAND_S2");
+      RCLCPP_INFO_STREAM(lg(), "COMMAND_S2");
       if (currentBehavior) {
         currentBehavior->command_s2();
       }
       break;
     case mower_msgs::srv::HighLevelControlSrv_Request::COMMAND_DELETE_MAPS: {
-      RCLCPP_WARN_STREAM(lg(), "[mower_logic] COMMAND_DELETE_MAPS");
+      RCLCPP_WARN_STREAM(lg(), "COMMAND_DELETE_MAPS");
       if (currentBehavior != &AreaRecordingBehavior::INSTANCE && currentBehavior != &IdleBehavior::INSTANCE &&
           currentBehavior != &IdleBehavior::DOCKED_INSTANCE && currentBehavior != nullptr) {
-        RCLCPP_ERROR_STREAM(lg(), "[mower_logic] Deleting maps is only allowed during IDLE or AreaRecording!");
+        RCLCPP_ERROR_STREAM(lg(), "Deleting maps is only allowed during IDLE or AreaRecording!");
         return;
       }
       mower_logic::ServiceCall<mower_map::srv::ClearMapSrv> clear_map_srv;
@@ -918,12 +918,12 @@ void highLevelCommand(const std::shared_ptr<rmw_request_id_t> /*request_header*/
       currentBehavior->abort();
     } break;
     case mower_msgs::srv::HighLevelControlSrv_Request::COMMAND_NEW_MAP:
-      RCLCPP_WARN_STREAM(lg(), "[mower_logic] COMMAND_NEW_MAP");
+      RCLCPP_WARN_STREAM(lg(), "COMMAND_NEW_MAP");
       handleNewMapAction("new_map");
       break;
     case mower_msgs::srv::HighLevelControlSrv_Request::COMMAND_RESET_EMERGENCY:
-      RCLCPP_WARN_STREAM(lg(), "[mower_logic] COMMAND_RESET_EMERGENCY");
-      setEmergencyMode(false, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_ALL, "[mower_logic] COMMAND_RESET_EMERGENCY",
+      RCLCPP_WARN_STREAM(lg(), "COMMAND_RESET_EMERGENCY");
+      setEmergencyMode(false, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_ALL, "COMMAND_RESET_EMERGENCY",
                        0.0);
       break;
   }
@@ -932,16 +932,16 @@ void highLevelCommand(const std::shared_ptr<rmw_request_id_t> /*request_header*/
 bool handleNewMapAction(const std::string& map_name) {
   if (currentBehavior != &AreaRecordingBehavior::INSTANCE && currentBehavior != &IdleBehavior::INSTANCE &&
       currentBehavior != &IdleBehavior::DOCKED_INSTANCE && currentBehavior != nullptr) {
-    RCLCPP_ERROR_STREAM(lg(), "[mower_logic] Creating new map is only allowed during IDLE or AreaRecording!");
+    RCLCPP_ERROR_STREAM(lg(), "Creating new map is only allowed during IDLE or AreaRecording!");
     return false;
   }
   if (!has_gnss_info || last_gnss_info.rtcm1005_age_sec <= 0 || last_gnss_info.rtcm1005_age_sec >= 60.0) {
-    RCLCPP_ERROR_STREAM(lg(), "[mower_logic] Cannot create new map - RTCM 1005 base station data unavailable or stale "
+    RCLCPP_ERROR_STREAM(lg(), "Cannot create new map - RTCM 1005 base station data unavailable or stale "
                               "(age=" << (has_gnss_info ? last_gnss_info.rtcm1005_age_sec : -1) << "s)");
     return false;
   }
-  RCLCPP_WARN_STREAM(lg(), "[mower_logic] Creating new map: " << map_name);
-  RCLCPP_INFO_STREAM(lg(), "[mower_logic] Using base station LL(" << last_gnss_info.base_lon_deg << ", "
+  RCLCPP_WARN_STREAM(lg(), "Creating new map: " << map_name);
+  RCLCPP_INFO_STREAM(lg(), "Using base station LL(" << last_gnss_info.base_lon_deg << ", "
                                                                  << last_gnss_info.base_lat_deg << ", "
                                                                  << last_gnss_info.base_height_m << ")");
   mower_logic::ServiceCall<mower_map::srv::NewMapSrv> new_map_srv;
@@ -952,7 +952,7 @@ bool handleNewMapAction(const std::string& map_name) {
   auto response =
       mower_logic::callService<mower_map::srv::NewMapSrv>(*newMapClient, nodeContext, new_map_srv.request);
   if (!response || !response->success) {
-    RCLCPP_ERROR_STREAM(lg(), "[mower_logic] Failed to create new map");
+    RCLCPP_ERROR_STREAM(lg(), "Failed to create new map");
     return false;
   }
   currentBehavior->abort();
@@ -962,7 +962,7 @@ bool handleNewMapAction(const std::string& map_name) {
 void actionReceived(const std_msgs::msg::String::SharedPtr action) {
   if (action->data == "mower_logic/reset_emergency") {
     RCLCPP_WARN_STREAM(lg(), "Got reset emergency action.");
-    setEmergencyMode(false, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_ALL, "[mower_logic] reset action", 0.0);
+    setEmergencyMode(false, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_ALL, "reset action", 0.0);
     return;
   }
 
@@ -979,7 +979,7 @@ void actionReceived(const std_msgs::msg::String::SharedPtr action) {
 void actionExtReceived(const xbot_msgs::msg::ActionData::SharedPtr action) {
   if (action->action_id == "mower_logic/reset_emergency") {
     RCLCPP_WARN_STREAM(lg(), "Got reset emergency action.");
-    setEmergencyMode(false, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_ALL, "[mower_logic] reset action", 0.0);
+    setEmergencyMode(false, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_ALL, "reset action", 0.0);
     return;
   }
 
@@ -1001,7 +1001,7 @@ void gnssInfoReceived(const xbot_msgs::msg::GNSSInfo::SharedPtr msg) {
 void joyVelReceived(const geometry_msgs::msg::Twist::SharedPtr joy_vel) {
   joy_vel_time = nowT();
   if (currentBehavior && currentBehavior->redirect_joystick()) {
-    RCLCPP_INFO_STREAM_THROTTLE(lg(), clk(), 2000, "[mower_logic] redirect joystick cmd " << joy_vel->linear.x << ", "
+    RCLCPP_INFO_STREAM_THROTTLE(lg(), clk(), 2000, "redirect joystick cmd " << joy_vel->linear.x << ", "
                                                                                           << joy_vel->angular.z);
     if (joy_vel->linear.x < 0) {
       // reverse angular speed for more intuitive reverse control
@@ -1017,7 +1017,7 @@ void joyVelReceived(const geometry_msgs::msg::Twist::SharedPtr joy_vel) {
 
 void joyMowerReceived(const std_msgs::msg::Float32::SharedPtr joy_mower) {
   if (currentBehavior && currentBehavior->redirect_joystick() && currentBehavior->mower_enabled()) {
-    RCLCPP_INFO_STREAM_THROTTLE(lg(), clk(), 2000, "[mower_logic] joy mower cmd " << joy_mower->data);
+    RCLCPP_INFO_STREAM_THROTTLE(lg(), clk(), 2000, "joy mower cmd " << joy_mower->data);
     float power = (joy_mower->data + 1.0) / 2.0;
     joy_mower_power = power;
     joy_mower_power_time = nowT();
@@ -1190,10 +1190,10 @@ static int run(int argc, char** argv) {
   // release). The caller's group and the reply's group are then separate, as they were in ROS 1.
   serviceClientGroup = n->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
 
-  RCLCPP_INFO(lg(), "[mower_logic] Main");
+  RCLCPP_INFO(lg(), "Main");
   buildRootActions();
 
-  RCLCPP_INFO(lg(), "[mower_logic] Start initialization");
+  RCLCPP_INFO(lg(), "Start initialization");
 
   // The 61 parameters of cfg/MowerLogic.cfg, declared with their recorded defaults.
   mower_logic::declareParameters(n);
@@ -1203,18 +1203,18 @@ static int run(int argc, char** argv) {
     // this node may answer with a default. Name every one, with the value as it arrived, and stop:
     // `battery_empty_voltage` decides when the mower docks to charge, and 0.0 is not a milder answer,
     // it is a different machine. Exit 6 is this path and nothing else.
-    RCLCPP_ERROR(lg(), "[mower_logic] %zu of the %zu parameters were supplied in a form this node cannot parse:",
+    RCLCPP_ERROR(lg(), "%zu of the %zu parameters were supplied in a form this node cannot parse:",
                  config_read.rejected.size(), mower_logic::parameterCount());
     for (const auto& r : config_read.rejected) {
-      RCLCPP_ERROR(lg(), "[mower_logic]   %s", r.c_str());
+      RCLCPP_ERROR(lg(), "  %s", r.c_str());
     }
-    RCLCPP_ERROR(lg(), "[mower_logic] refusing to start. These are values the deployment set; running on the "
+    RCLCPP_ERROR(lg(), "refusing to start. These are values the deployment set; running on the "
                        "built-in default instead is a mower configured wrong. Correct the value, or remove the "
                        "name to take the default deliberately.");
     return finish(6);
   }
   last_config = std::move(config_read.config);
-  RCLCPP_INFO(lg(), "[mower_logic] Declared and read %zu parameters (the cfg/MowerLogic.cfg set)",
+  RCLCPP_INFO(lg(), "Declared and read %zu parameters (the cfg/MowerLogic.cfg set)",
               mower_logic::parameterCount());
   param_cb_handle = n->add_on_set_parameters_callback(
       [](const std::vector<rclcpp::Parameter>& params) { return onParametersSet(params); });
@@ -1260,7 +1260,7 @@ static int run(int argc, char** argv) {
       endpoints.set_nav_point, rclcpp::ServicesQoS(), serviceClientGroup);
   clearNavPointClient = n->create_client<mower_map::srv::ClearNavPointSrv>(
       endpoints.clear_nav_point, rclcpp::ServicesQoS(), serviceClientGroup);
-  RCLCPP_INFO(lg(), "[mower_logic] Got all services");
+  RCLCPP_INFO(lg(), "Got all services");
 
   followPathOwner = std::make_unique<mower_logic::FollowPathClient>(n, endpoints.follow_path);
   driveToPoseOwner =
@@ -1282,7 +1282,7 @@ static int run(int argc, char** argv) {
   action_ext_sub = n->create_subscription<xbot_msgs::msg::ActionData>("xbot/action_ext", 10, actionExtReceived);
   gnss_info_sub = n->create_subscription<xbot_msgs::msg::GNSSInfo>("xbot_driver_gps/gnss_info", 10, gnssInfoReceived);
 
-  RCLCPP_INFO(lg(), "[mower_logic] Subscribed to all topics");
+  RCLCPP_INFO(lg(), "Subscribed to all topics");
   high_level_control_srv = n->create_service<mower_msgs::srv::HighLevelControlSrv>("mower_service/high_level_control",
                                                                                    highLevelCommand);
 
@@ -1300,14 +1300,14 @@ static int run(int argc, char** argv) {
   // Every startup wait below re-checks the context, and no entity is created after the context
   // went away. That is the mechanism-A fix, and the two-case test (interrupt during the wait,
   // interrupt after startup) is in the task's acceptance page.
-  RCLCPP_INFO(lg(), "[mower_logic] Waiting for a status message");
+  RCLCPP_INFO(lg(), "Waiting for a status message");
   while (status_time.nanoseconds() == 0) {
     if (!nodeContext->is_valid()) {
       return finish(1);
     }
     r.sleep();
   }
-  RCLCPP_INFO(lg(), "[mower_logic] Waiting for a pose message");
+  RCLCPP_INFO(lg(), "Waiting for a pose message");
   while (pose_time.nanoseconds() == 0) {
     if (!nodeContext->is_valid()) {
       return finish(1);
@@ -1315,7 +1315,7 @@ static int run(int argc, char** argv) {
     r.sleep();
   }
 
-  RCLCPP_INFO(lg(), "[mower_logic] Waiting for a odom message");
+  RCLCPP_INFO(lg(), "Waiting for a odom message");
   while (odom_time.nanoseconds() == 0) {
     if (!nodeContext->is_valid()) {
       return finish(1);
@@ -1324,12 +1324,12 @@ static int run(int argc, char** argv) {
   }
 
   auto waitService = [&](auto& client, const char* what) -> bool {
-    RCLCPP_INFO_STREAM(lg(), "[mower_logic] Waiting for " << what);
+    RCLCPP_INFO_STREAM(lg(), "Waiting for " << what);
     if (!nodeContext->is_valid()) {
       return false;
     }
     if (!client.wait_for_service(std::chrono::seconds(60))) {
-      RCLCPP_ERROR_STREAM(lg(), "[mower_logic] " << what << " not found.");
+      RCLCPP_ERROR_STREAM(lg(), what << " not found.");
       return false;
     }
     return true;
@@ -1366,25 +1366,25 @@ static int run(int argc, char** argv) {
     return finish(2);
   }
 
-  RCLCPP_INFO(lg(), "[mower_logic] Waiting for navigation action servers");
+  RCLCPP_INFO(lg(), "Waiting for navigation action servers");
   if (!nodeContext->is_valid()) {
     return finish(3);
   }
   if (!mbfClient->waitServer(std::chrono::seconds(60))) {
-    RCLCPP_ERROR_STREAM(lg(), "[mower_logic] " << endpoints.compute_path_to_pose << " action server not found.");
+    RCLCPP_ERROR_STREAM(lg(), endpoints.compute_path_to_pose << " action server not found.");
     return finish(3);
   }
   if (!mbfClientExePath->waitServer(std::chrono::seconds(60))) {
-    RCLCPP_ERROR_STREAM(lg(), "[mower_logic] " << endpoints.follow_path << " action server not found.");
+    RCLCPP_ERROR_STREAM(lg(), endpoints.follow_path << " action server not found.");
     return finish(3);
   }
 
-  RCLCPP_INFO(lg(), "[mower_logic] Waiting for mowing path progress server");
+  RCLCPP_INFO(lg(), "Waiting for mowing path progress server");
   if (!nodeContext->is_valid()) {
     return finish(3);
   }
   if (!pathProgressClient->wait_for_service(std::chrono::seconds(60))) {
-    RCLCPP_ERROR(lg(), "[mower_logic] FTCLocalPlanner progress server not found.");
+    RCLCPP_ERROR(lg(), "FTCLocalPlanner progress server not found.");
     return finish(3);
   }
 
@@ -1393,12 +1393,12 @@ static int run(int argc, char** argv) {
     if (!nodeContext->is_valid()) {
       return finish(1);
     }
-    RCLCPP_INFO_STREAM(lg(), "[mower_logic] Waiting for an emergency status message");
+    RCLCPP_INFO_STREAM(lg(), "Waiting for an emergency status message");
     r.sleep();
     if (last_status.emergency) {
-      RCLCPP_INFO_STREAM(lg(), "[mower_logic] Got emergency, resetting it");
+      RCLCPP_INFO_STREAM(lg(), "Got emergency, resetting it");
       setEmergencyMode(false, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_ALL,
-                       "[mower_logic] Startup expected emergency reset", 0.0);
+                       "Startup expected emergency reset", 0.0);
       break;
     }
   }
@@ -1407,10 +1407,10 @@ static int run(int argc, char** argv) {
     return finish(1);
   }
 
-  RCLCPP_INFO(lg(), "[mower_logic] registering actions");
+  RCLCPP_INFO(lg(), "registering actions");
   registerActions("mower_logic", rootActions);
 
-  RCLCPP_INFO(lg(), "[mower_logic]  Got all servers, we can mow");
+  RCLCPP_INFO(lg(), " Got all servers, we can mow");
 
   rain_resume = last_rain_check = last_v_battery_check = nowT();
   for (int i = 0; i < 4; i++) {
@@ -1422,7 +1422,7 @@ static int run(int argc, char** argv) {
 
   // release emergency if it was set
   setEmergencyMode(false, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_ALL,
-                   "[mower_logic] Final startup emergency reset", 0.0);
+                   "Final startup emergency reset", 0.0);
 
   // initialise the shared state object to be passed into the behaviors
   auto shared_state = std::make_shared<sSharedState>();
@@ -1446,8 +1446,8 @@ static int run(int argc, char** argv) {
       high_level_status.state = mower_msgs::msg::HighLevelStatus::HIGH_LEVEL_STATE_NULL;
       high_level_state_publisher->publish(high_level_status);
       // we have no defined behavior, set emergency
-      RCLCPP_ERROR_STREAM(lg(), "[mower_logic] null behavior - emergency mode");
-      setEmergencyMode(true, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_BEHAVIOR, "[mower_logic] null behavior",
+      RCLCPP_ERROR_STREAM(lg(), "null behavior - emergency mode");
+      setEmergencyMode(true, mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_BEHAVIOR, "null behavior",
                        0.0);
       rclcpp::Rate null_rate(1.0);
       null_rate.sleep();
@@ -1463,11 +1463,11 @@ int main(int argc, char** argv) {
   } catch (const rclcpp::exceptions::RCLError& e) {
     // The context went away under an entity creation — the mechanism-A shape. Report and come out
     // through the same release path as every other exit.
-    RCLCPP_ERROR(rclcpp::get_logger("mower_logic"), "[mower_logic] startup interrupted by an rcl error: %s",
+    RCLCPP_ERROR(rclcpp::get_logger("mower_logic"), "startup interrupted by an rcl error: %s",
                  e.message.c_str());
     return finish(4);
   } catch (const std::exception& e) {
-    RCLCPP_ERROR(rclcpp::get_logger("mower_logic"), "[mower_logic] startup failed: %s", e.what());
+    RCLCPP_ERROR(rclcpp::get_logger("mower_logic"), "startup failed: %s", e.what());
     return finish(5);
   }
 }
