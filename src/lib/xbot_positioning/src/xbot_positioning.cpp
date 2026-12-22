@@ -134,13 +134,13 @@ void onImu(const sensor_msgs::msg::Imu::SharedPtr msg) {
     if (!has_gyro) {
         if (!skip_gyro_calibration) {
             if (bias_samples_count == 0) {
-                RCLCPP_WARN_STREAM(gnode->get_logger(), "[xbot_positioning] Started IMU calibration. Robot must be in horizontal position.");
+                RCLCPP_WARN_STREAM(gnode->get_logger(), "Started IMU calibration. Robot must be in horizontal position.");
                 gyro_calibration_start_ns = stamp_ns(msg->header.stamp);
                 gyro_bias.setValue(0.0,0.0,0.0);
                 if(!skip_accelermoter_calibration) {
                     accel_bias.setValue(0.0,0.0,0.0);
                 } else {
-                    RCLCPP_WARN_STREAM(gnode->get_logger(), "[xbot_positioning] Skipping acelermoter calibration.");
+                    RCLCPP_WARN_STREAM(gnode->get_logger(), "Skipping acelermoter calibration.");
                 }
             }
             gyro_bias += imu_gyro;
@@ -166,9 +166,9 @@ void onImu(const sensor_msgs::msg::Imu::SharedPtr msg) {
                 }
             }
             bias_samples_count = 0;
-            RCLCPP_INFO_STREAM(gnode->get_logger(), "[xbot_positioning] Calibrated IMU bias gyro " << gyro_bias.x() << ", " << gyro_bias.y() << ", " << gyro_bias.z() << " accel " << accel_bias.x() << ", " << accel_bias.y() << ", " << accel_bias.z());
+            RCLCPP_INFO_STREAM(gnode->get_logger(), "Calibrated IMU bias gyro " << gyro_bias.x() << ", " << gyro_bias.y() << ", " << gyro_bias.z() << " accel " << accel_bias.x() << ", " << accel_bias.y() << ", " << accel_bias.z());
         } else {
-            RCLCPP_WARN_STREAM(gnode->get_logger(), "[xbot_positioning] Skipped IMU calibration");
+            RCLCPP_WARN_STREAM(gnode->get_logger(), "Skipped IMU calibration");
             has_gyro = true;
             return;
         }
@@ -325,7 +325,7 @@ void onTwistIn(const geometry_msgs::msg::TwistStamped::SharedPtr msg) {
 
 void setGpsState(const std::shared_ptr<xbot_positioning::srv::GPSControlSrv::Request> req,
                  std::shared_ptr<xbot_positioning::srv::GPSControlSrv::Response>) {
-    RCLCPP_INFO_STREAM(gnode->get_logger(), "[xbot_positioning] set gps_enabled = " << (int)req->gps_enabled << " with reason [" << req->reason <<"]");
+    RCLCPP_INFO_STREAM(gnode->get_logger(), "set gps_enabled = " << (int)req->gps_enabled << " with reason [" << req->reason <<"]");
     gps_enabled = req->gps_enabled;
     // The response is empty in the message definition. In ROS 1 the handler returned true;
     // here, sending the response is the success signal.
@@ -345,20 +345,20 @@ bool setPose(const geometry_msgs::msg::Pose &pose) {
 
 void setPoseSrv(const std::shared_ptr<xbot_positioning::srv::SetPoseSrv::Request> req,
                 std::shared_ptr<xbot_positioning::srv::SetPoseSrv::Response>) {
-    RCLCPP_INFO_STREAM(gnode->get_logger(), "[xbot_positioning] set pose with reason [" << req->reason << "]");
+    RCLCPP_INFO_STREAM(gnode->get_logger(), "set pose with reason [" << req->reason << "]");
     setPose(req->robot_pose);
 }
 
 void onInitialPose(const geometry_msgs::msg::PoseStamped::SharedPtr msg) {
     RCLCPP_INFO_STREAM_THROTTLE(gnode->get_logger(), *gnode->get_clock(), 1000,
-                                "[xbot_positioning] set initial pose from topic");
+                                "set initial pose from topic");
     setPose(msg->pose);
 }
 
 void onGpsPose(const xbot_msgs::msg::AbsolutePose::SharedPtr msg) {
     if (!gps_enabled) {
         RCLCPP_INFO_STREAM_THROTTLE(gnode->get_logger(), *gnode->get_clock(), 1000,
-                                    "[xbot_positioning] dropping GPS update, since gps_enabled = false.");
+                                    "dropping GPS update, since gps_enabled = false.");
         return;
     }
     // TODO fuse with high covariance?
@@ -366,26 +366,26 @@ void onGpsPose(const xbot_msgs::msg::AbsolutePose::SharedPtr msg) {
     if ((msg->flags & xbot_msgs::msg::AbsolutePose::FLAG_GPS_RTK_FIXED) == 0 && 
 	(msg->flags & xbot_msgs::msg::AbsolutePose::FLAG_GPS_RTK_FLOAT) == 0 ) {
         RCLCPP_INFO_STREAM_THROTTLE(gnode->get_logger(), *gnode->get_clock(), 1000,
-                                    "[xbot_positioning] Dropped GPS update, since it's not RTK Fixed nor Float");
+                                    "Dropped GPS update, since it's not RTK Fixed nor Float");
         return;
     }
 
     if (msg->position_accuracy > max_gps_accuracy) {
         RCLCPP_INFO_STREAM_THROTTLE(gnode->get_logger(), *gnode->get_clock(), 1000,
-                                    "[xbot_positioning] Dropped GPS update, since it's not accurate enough. Accuracy was: " << msg->position_accuracy << ", limit is:" << max_gps_accuracy);
+                                    "Dropped GPS update, since it's not accurate enough. Accuracy was: " << msg->position_accuracy << ", limit is:" << max_gps_accuracy);
         return;
     }
 
     if (msg->pose_valid || msg->motion_vector_valid || msg->position_accuracy_valid) {
         // accepted
     } else {
-        RCLCPP_INFO_STREAM(gnode->get_logger(), "[xbot_positioning] Dropped GPS update without valid data : " << msg->epoch_ms);
+        RCLCPP_INFO_STREAM(gnode->get_logger(), "Dropped GPS update without valid data : " << msg->epoch_ms);
         return;
     }
 
     double time_since_last_gps = ns_to_sec(now_ns() - last_gps_time_ns);
     if (time_since_last_gps > 5.0) {
-        RCLCPP_WARN_STREAM(gnode->get_logger(), "[xbot_positioning] Last GPS was " << time_since_last_gps << " seconds ago.");
+        RCLCPP_WARN_STREAM(gnode->get_logger(), "Last GPS was " << time_since_last_gps << " seconds ago.");
         has_gps = false;
         valid_gps_samples = 0;
         gps_outlier_count = 0;
@@ -410,7 +410,7 @@ void onGpsPose(const xbot_msgs::msg::AbsolutePose::SharedPtr msg) {
         valid_gps_samples++;
 
         if (!has_gps && valid_gps_samples > 10) {
-            RCLCPP_INFO_STREAM(gnode->get_logger(), "[xbot_positioning] First GPS data, moving kalman filter to " << msg->pose.pose.position.x << ", " << msg->pose.pose.position.y);
+            RCLCPP_INFO_STREAM(gnode->get_logger(), "First GPS data, moving kalman filter to " << msg->pose.pose.position.x << ", " << msg->pose.pose.position.y);
             // we don't even have gps yet, set odometry to first estimate
             if(msg->pose_valid && msg->epoch_ms != last_pose_update_epoch) {
                 core.updatePosition(msg->pose.pose.position.x, msg->pose.pose.position.y, msg->pose.pose.position.z, 0.001);
@@ -464,11 +464,11 @@ void onGpsPose(const xbot_msgs::msg::AbsolutePose::SharedPtr msg) {
             } 
         }
     } else {
-        RCLCPP_WARN_STREAM(gnode->get_logger(), "[xbot_positioning] GPS outlier found. Distance was: " << distance_to_last_gps);
+        RCLCPP_WARN_STREAM(gnode->get_logger(), "GPS outlier found. Distance was: " << distance_to_last_gps);
         gps_outlier_count++;
         // ~5 sec
         if (gps_outlier_count > 25) {
-            RCLCPP_ERROR_STREAM(gnode->get_logger(), "[xbot_positioning] too many outliers, assuming that the current gps value is valid.");
+            RCLCPP_ERROR_STREAM(gnode->get_logger(), "too many outliers, assuming that the current gps value is valid.");
             // store the gps as last
             last_gps = *msg;
             last_gps_time_ns = now_ns();
@@ -486,10 +486,10 @@ bool findStaticTransform(const std::string& targetFrame, const std::string& sour
     try{
         geometry_msgs::msg::TransformStamped transform = tfBuffer.lookupTransform(targetFrame, sourceFrame, gnode->get_clock()->now(), tf2::durationFromSec(20.0));
         tf2::fromMsg(transform.transform.translation,vec);
-        RCLCPP_INFO_STREAM(gnode->get_logger(), "[xbot_positioning] Found transform from "<<sourceFrame<<" to "<<targetFrame);
+        RCLCPP_INFO_STREAM(gnode->get_logger(), "Found transform from "<<sourceFrame<<" to "<<targetFrame);
         return true;
     } catch (tf2::TransformException &ex) {
-        RCLCPP_ERROR_STREAM(gnode->get_logger(), "[xbot_positioning] Unable to get transfrom from "<<sourceFrame<<" to "<<targetFrame<<": "<<ex.what());
+        RCLCPP_ERROR_STREAM(gnode->get_logger(), "Unable to get transfrom from "<<sourceFrame<<" to "<<targetFrame<<": "<<ex.what());
         return false;
     }
 }
@@ -525,7 +525,7 @@ int main(int argc, char **argv) {
     double accel_bias_y = gnode->declare_parameter("accel_bias_y", 0.0);
     double accel_bias_z = gnode->declare_parameter("accel_bias_z", 0.0);
     if(accel_bias_x!=0.0 || accel_bias_y!=0.0 || accel_bias_z!=0.0){
-        RCLCPP_INFO_STREAM(gnode->get_logger(), "[xbot_positioning] Will use configured accelerometer bias: " << accel_bias_x << ", " << accel_bias_y << ", " << accel_bias_z);
+        RCLCPP_INFO_STREAM(gnode->get_logger(), "Will use configured accelerometer bias: " << accel_bias_x << ", " << accel_bias_y << ", " << accel_bias_z);
         accel_bias.setValue(accel_bias_x,accel_bias_y,accel_bias_z);
         skip_accelermoter_calibration = true;
     }
@@ -538,11 +538,11 @@ int main(int argc, char **argv) {
     
     core.setAntennaOffset(antenna_offset);
 
-    RCLCPP_INFO_STREAM(gnode->get_logger(), "[xbot_positioning] Antenna offset: " << antenna_offset.x() << ", " << antenna_offset.y() << ", " << antenna_offset.z());
+    RCLCPP_INFO_STREAM(gnode->get_logger(), "Antenna offset: " << antenna_offset.x() << ", " << antenna_offset.y() << ", " << antenna_offset.z());
 
     if (gyro_bias_z != 0.0 && skip_gyro_calibration) {
         gyro_bias.setZ(gyro_bias_z);
-        RCLCPP_WARN_STREAM(gnode->get_logger(), "[xbot_positioning] Using gyro z offset of: " << gyro_bias.z());
+        RCLCPP_WARN_STREAM(gnode->get_logger(), "Using gyro z offset of: " << gyro_bias.z());
     }
 
     odometry_3d_pub = gnode->create_publisher<nav_msgs::msg::Odometry>("odom_3d_out", 50);

@@ -62,7 +62,7 @@ void RTCMParser::init(std::initializer_list<uint8_t> preambles, PacketCallback c
     }
     else
     {
-      RCLCPP_WARN(PARSER_LOG, "[RTCMParser] too many preambles, ignoring 0x%02X (max %zu)", p, MAX_PREAMBLES);
+      RCLCPP_WARN(PARSER_LOG, "too many preambles, ignoring 0x%02X (max %zu)", p, MAX_PREAMBLES);
     }
   }
 }
@@ -136,7 +136,7 @@ void RTCMParser::process_byte(uint8_t byte)
       set_parser_state( State::E22_RSSI2);
       break;
     case State::E22_RSSI2:
-      RCLCPP_WARN(PARSER_LOG, "[RTCMParser] got RSSI request magic, skip it");
+      RCLCPP_WARN(PARSER_LOG, "got RSSI request magic, skip it");
       set_parser_state( State::WAIT_PREAMBLE);
       break;
     // ── High byte of 10-bit length ─────────────────────────────────────────
@@ -209,7 +209,7 @@ void RTCMParser::process_byte(uint8_t byte)
         }
       } else {
         ++invalid_count_;
-        RCLCPP_WARN(PARSER_LOG, "[RTCMParser] CRC mismatch: preamble=0x%02X calc=0x%06X recv=0x%06X type=%u payload_len=%u",
+        RCLCPP_WARN(PARSER_LOG, "CRC mismatch: preamble=0x%02X calc=0x%06X recv=0x%06X type=%u payload_len=%u",
                  active_preamble_, calc_crc_, recv_crc_, msg_type_, msg_length_);
       }
 

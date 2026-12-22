@@ -164,12 +164,12 @@ public:
   ) {
     // ESC is disconnected, the bad status that never should happen
     ROS_ERROR_STREAM_THROTTLE(
-        1, "[mower_comms] Hoverborad connection status: " << (int)state_msg.state.connection_state
+        1, "Hoverborad connection status: " << (int)state_msg.state.connection_state
                                                           << " status code: " << state_msg.state.status);
     ros_esc_left_status.status = mower_msgs::ESCStatus::ESC_STATUS_DISCONNECTED;
     ros_esc_right_status.status = mower_msgs::ESCStatus::ESC_STATUS_DISCONNECTED;
   } else if (statusNoTemperaturesNoBattery) {
-    ROS_ERROR_STREAM_THROTTLE(1, "[mower_comms] Hoverborad controller status code: " << state_msg.state.status);
+    ROS_ERROR_STREAM_THROTTLE(1, "Hoverborad controller status code: " << state_msg.state.status);
     // ESC has a fault
     ros_esc_left_status.status = mower_msgs::ESCStatus::ESC_STATUS_ERROR;
     ros_esc_right_status.status = mower_msgs::ESCStatus::ESC_STATUS_ERROR;
@@ -183,25 +183,25 @@ public:
 
     // If evrything looks ok at the moment, check temperatures
     if (state_msg.state.status & hoverboard_driver::HoverboardState::STATUS_PCB_TEMP_WARN) {
-      ROS_WARN_STREAM_THROTTLE(10, "[mower_comms] Motor controller PCB temerature warning");
+      ROS_WARN_STREAM_THROTTLE(10, "Motor controller PCB temerature warning");
     }
     if (state_msg.state.status & hoverboard_driver::HoverboardState::STATUS_PCB_TEMP_ERR) {
       ros_esc_left_status.status = mower_msgs::ESCStatus::ESC_STATUS_OVERHEATED;
       ros_esc_right_status.status = mower_msgs::ESCStatus::ESC_STATUS_OVERHEATED;
     }
     if (state_msg.state.status & hoverboard_driver::HoverboardState::STATUS_LEFT_MOTOR_TEMP_ERR) {
-      ROS_WARN_STREAM_THROTTLE(10, "[mower_comms] Left Motor temerature error: " << state_msg.state.motorL_temp);
+      ROS_WARN_STREAM_THROTTLE(10, "Left Motor temerature error: " << state_msg.state.motorL_temp);
       // ros_esc_left_status.status = mower_msgs::ESCStatus::ESC_STATUS_OVERHEATED;
     }
     if (state_msg.state.status & hoverboard_driver::HoverboardState::STATUS_RIGHT_MOTOR_TEMP_ERR) {
-      ROS_WARN_STREAM_THROTTLE(10, "[mower_comms] Right Motor temerature error: " << state_msg.state.motorR_temp);
+      ROS_WARN_STREAM_THROTTLE(10, "Right Motor temerature error: " << state_msg.state.motorR_temp);
       // ros_esc_right_status.status = mower_msgs::ESCStatus::ESC_STATUS_OVERHEATED;
     }
 
     // and log battery warings
     if (state_msg.state.status & hoverboard_driver::HoverboardState::STATUS_BATTERY_L1 ||
         state_msg.state.status & hoverboard_driver::HoverboardState::STATUS_BATTERY_L2) {
-      ROS_WARN_STREAM("[mower_comms] Motor controller reports battery warning");
+      ROS_WARN_STREAM("Motor controller reports battery warning");
     }
   }
 

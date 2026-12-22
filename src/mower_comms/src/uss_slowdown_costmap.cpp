@@ -304,10 +304,10 @@ static void computeAndMaybeOverride()
   if ((!src_logged || from_topic != last_from_topic) &&
       now - last_src_log > rclcpp::Duration::from_seconds(1.0)) {
     if (from_topic)
-      RCLCPP_INFO(node->get_logger(), "[uss_slowdown_costmap] footprint source: costmap topic (%zu points)",
+      RCLCPP_INFO(node->get_logger(), "footprint source: costmap topic (%zu points)",
                   footprint_msg.polygon.points.size());
     else
-      RCLCPP_INFO(node->get_logger(), "[uss_slowdown_costmap] footprint source: local params (topic %s)",
+      RCLCPP_INFO(node->get_logger(), "footprint source: local params (topic %s)",
                   have_footprint ? "stale/degenerate" : "not received");
     src_logged = true;
     last_from_topic = from_topic;
@@ -346,7 +346,7 @@ static void computeAndMaybeOverride()
       geometry_msgs::msg::Twist stop;
       uss_vel_pub->publish(stop);
     }
-    RCLCPP_INFO_THROTTLE(node->get_logger(), *node->get_clock(), 500, "[uss_slowdown_costmap] %sSTOP: in-front dist %.2f m < %.2f m",
+    RCLCPP_INFO_THROTTLE(node->get_logger(), *node->get_clock(), 500, "%sSTOP: in-front dist %.2f m < %.2f m",
                          run_comand ? "" : "SIM ", dist, stop_distance);
     return;
   }
@@ -363,7 +363,7 @@ static void computeAndMaybeOverride()
     if(run_comand) {
       uss_vel_pub->publish(out);
     }
-    RCLCPP_INFO_THROTTLE(node->get_logger(), *node->get_clock(), 500, "[uss_slowdown_costmap] %staper: dist %.2f m ttc %.2f s -> scale %.2f",
+    RCLCPP_INFO_THROTTLE(node->get_logger(), *node->get_clock(), 500, "%staper: dist %.2f m ttc %.2f s -> scale %.2f",
                          run_comand ? "" : "SIM ", dist, ttc, s);
   }
   // else clear: publish nothing -> twist_mux timeout releases /uss_vel
@@ -424,7 +424,7 @@ static void requestLogicConfig() {
     const std::vector<rclcpp::Parameter> params = fut.get();
     if (params.empty()) {
       RCLCPP_WARN_STREAM_THROTTLE(node->get_logger(), *node->get_clock(), 10000,
-          "[uss_slowdown_costmap] /mower_logic parameter service answered empty — config not fetched yet");
+          "/mower_logic parameter service answered empty — config not fetched yet");
       return;
     }
     mower_logic::MowerLogicConfig next;  // in-class defaults
@@ -448,58 +448,58 @@ int main(int argc, char **argv)
 
   node->declare_parameter("ttc_threshold", 1.0);
   ttc_threshold = node->get_parameter("ttc_threshold").as_double();
-  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] ttc_threshold sec = " << ttc_threshold);
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "ttc_threshold sec = " << ttc_threshold);
   node->declare_parameter("stop_distance", 0.30);
   stop_distance = node->get_parameter("stop_distance").as_double();
-  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] stop_distance = " << stop_distance);
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "stop_distance = " << stop_distance);
   node->declare_parameter("min_speed", 0.05);
   min_speed = node->get_parameter("min_speed").as_double();
-  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] min_speed = " << min_speed);
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "min_speed = " << min_speed);
   node->declare_parameter("occupied_threshold", 90);
   occupied_threshold = static_cast<int>(node->get_parameter("occupied_threshold").as_int());
-  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] occupied_threshold = " << occupied_threshold);
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "occupied_threshold = " << occupied_threshold);
   node->declare_parameter("corridor_margin", 0.05);
   corridor_margin = node->get_parameter("corridor_margin").as_double();
-  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] corridor_margin = " << corridor_margin);
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "corridor_margin = " << corridor_margin);
   node->declare_parameter("grid_timeout", 0.5);
   grid_timeout = node->get_parameter("grid_timeout").as_double();
-  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] grid_timeout = " << grid_timeout);
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "grid_timeout = " << grid_timeout);
   node->declare_parameter("local_footprint_rate", 20.0);
   local_footprint_rate = node->get_parameter("local_footprint_rate").as_double();
-  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] local_footprint_rate = " << local_footprint_rate);
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "local_footprint_rate = " << local_footprint_rate);
   node->declare_parameter("footprint_timeout", 0.5);
   footprint_timeout = node->get_parameter("footprint_timeout").as_double();
-  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] footprint_timeout = " << footprint_timeout);
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "footprint_timeout = " << footprint_timeout);
   node->declare_parameter("measured_vel_timeout", 0.3);
   measured_vel_timeout = node->get_parameter("measured_vel_timeout").as_double();
-  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] measured_vel_timeout = " << measured_vel_timeout);
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "measured_vel_timeout = " << measured_vel_timeout);
   node->declare_parameter("robot_front", 0.39);
   robot_front = node->get_parameter("robot_front").as_double();
-  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] robot_front = " << robot_front);
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "robot_front = " << robot_front);
   node->declare_parameter("robot_rear", 0.33);
   robot_rear = node->get_parameter("robot_rear").as_double();
-  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] robot_rear = " << robot_rear);
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "robot_rear = " << robot_rear);
   node->declare_parameter("robot_width", 0.66);
   robot_width = node->get_parameter("robot_width").as_double();
-  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] robot_width = " << robot_width);
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "robot_width = " << robot_width);
   node->declare_parameter("grid_topic", std::string("/uss_costmap/costmap/costmap"));
   grid_topic = node->get_parameter("grid_topic").as_string();
-  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] grid_topic = " << grid_topic);
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "grid_topic = " << grid_topic);
   node->declare_parameter("footprint_topic", std::string("/uss_costmap/costmap/footprint"));
   footprint_topic = node->get_parameter("footprint_topic").as_string();
-  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] footprint_topic = " << footprint_topic);
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "footprint_topic = " << footprint_topic);
   node->declare_parameter("measured_vel_topic", std::string("/mower/measured_vel"));
   measured_vel_topic = node->get_parameter("measured_vel_topic").as_string();
-  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] measured_vel_topic = " << measured_vel_topic);
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "measured_vel_topic = " << measured_vel_topic);
   node->declare_parameter("nav_vel_topic", std::string("/nav_vel"));
   nav_vel_topic = node->get_parameter("nav_vel_topic").as_string();
-  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] nav_vel_topic = " << nav_vel_topic);
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "nav_vel_topic = " << nav_vel_topic);
   node->declare_parameter("global_frame", std::string("map"));
   global_frame = node->get_parameter("global_frame").as_string();
-  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] global_frame = " << global_frame);
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "global_frame = " << global_frame);
   node->declare_parameter("base_frame", std::string("base_link"));
   base_frame = node->get_parameter("base_frame").as_string();
-  RCLCPP_INFO_STREAM(paramNh.get_logger(), "[uss_slowdown_costmap] base_frame = " << base_frame);
+  RCLCPP_INFO_STREAM(paramNh.get_logger(), "base_frame = " << base_frame);
 
   uss_vel_pub       = node->create_publisher<geometry_msgs::msg::Twist>("/uss_vel", 1);
   ttc_pub           = node->create_publisher<std_msgs::msg::Float32>("/uss_costmap_ttc", 10);
@@ -532,7 +532,7 @@ int main(int argc, char **argv)
   tf_buffer  = std::make_shared<tf2_ros::Buffer>(node->get_clock(), tf2::durationFromSec(10.0));
   tf_listener = std::make_shared<tf2_ros::TransformListener>(*tf_buffer);
 
-  RCLCPP_INFO(node->get_logger(), "[uss_slowdown_costmap] started (waiting for grid + measured vel + TF)");
+  RCLCPP_INFO(node->get_logger(), "started (waiting for grid + measured vel + TF)");
 
   // republish the local footprint at the current TF pose at ~20 Hz so it
   // tracks the robot in RViz between the 5 Hz grid updates; the decision

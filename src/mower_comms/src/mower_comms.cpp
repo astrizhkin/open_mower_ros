@@ -273,7 +273,7 @@ void sendLLMessage(uint8_t *msg, size_t size) {
       // write record; the frame, not the byte, is the write-side unit at this site.
       serial_port->write(std::vector<uint8_t>(out_buf, out_buf + encoded_size));
     } catch (std::exception &e) {
-      RCLCPP_ERROR_STREAM(node->get_logger(), "[mower_comms] Error writing to serial port");
+      RCLCPP_ERROR_STREAM(node->get_logger(), "Error writing to serial port");
     }
   }
 }
@@ -295,7 +295,7 @@ void updateEmergencyBits() {
   for (uint8_t bit = 0; bit < 8; bit++) {
     if (emergency_high_level_bits & (1 << bit) && emergency_high_level_end[bit].nanoseconds() != 0 &&
         emergency_high_level_end[bit] < nowTime()) {
-      RCLCPP_WARN_STREAM(node->get_logger(), "[mower_comms] Autoreset emergency bit " << bit << " having reason "
+      RCLCPP_WARN_STREAM(node->get_logger(), "Autoreset emergency bit " << bit << " having reason "
                                                                << emergency_high_level_reasons[bit]);
       emergency_high_level_bits &= ~(1 << bit);
       emergency_high_level_end[bit] = zeroRosTime();
@@ -317,7 +317,7 @@ void updateEmergencyBits() {
   static uint8_t prev_kill_switch_em_bits = 0;
   if ((~curr_kill_switch_em_bits & prev_kill_switch_em_bits) 
   && emergency_high_level_bits) {
-    RCLCPP_WARN_STREAM(node->get_logger(), "[mower_comms] Kill switch pressed, resetting all HL emergency bits");
+    RCLCPP_WARN_STREAM(node->get_logger(), "Kill switch pressed, resetting all HL emergency bits");
     for (uint8_t bit = 0; bit < 8; bit++) {
       emergency_high_level_reasons[bit] = "";
       emergency_high_level_end[bit] = zeroRosTime();
@@ -373,7 +373,7 @@ void publishActuators() {
             : (now - last_integrator_reset).seconds();
         
         if (idle_elapsed >= INTEGRATOR_RESET_INTERVAL_SEC && since_reset >= INTEGRATOR_RESET_INTERVAL_SEC) {
-            RCLCPP_INFO(node->get_logger(), "[mower_comms] Velocity integrator reset on all wheels");
+            RCLCPP_INFO(node->get_logger(), "Velocity integrator reset on all wheels");
             wheel_drive->resetVelocityIntegrators();
             last_integrator_reset = now;
         }
@@ -407,7 +407,7 @@ void convertXescStatus(bool esc_power, xesc_msgs::msg::XescStateStamped &vesc_st
     // ESC is disconnected
     ros_esc_status.status = mower_msgs::msg::ESCStatus::ESC_STATUS_DISCONNECTED;
   } else if (statusNoTemperatures) {
-    RCLCPP_ERROR_STREAM_THROTTLE(node->get_logger(), *node->get_clock(), 1000, "[mower_comms] xESC controller fault code: " << vesc_status.state.fault_code);
+    RCLCPP_ERROR_STREAM_THROTTLE(node->get_logger(), *node->get_clock(), 1000, "xESC controller fault code: " << vesc_status.state.fault_code);
     // ESC has a fault
     ros_esc_status.status = mower_msgs::msg::ESCStatus::ESC_STATUS_ERROR;
   } else {
@@ -512,7 +512,7 @@ void publishStatus() {
   status_msg.ll_timeout = llAge > 1.0;
   status_msg.mow_enabled = mower_enabled;
   if(status_msg.imu_timeout || status_msg.ll_timeout) {
-    RCLCPP_ERROR_STREAM_THROTTLE(node->get_logger(), *node->get_clock(), 1000, "[mower_comms] IMU ("<< ((int)status_msg.imu_timeout) <<") or LL ("<<((int)status_msg.ll_timeout)<<") timeout");
+    RCLCPP_ERROR_STREAM_THROTTLE(node->get_logger(), *node->get_clock(), 1000, "IMU ("<< ((int)status_msg.imu_timeout) <<") or LL ("<<((int)status_msg.ll_timeout)<<") timeout");
   }
 
   //update to uss and contact comes only from last_ll_status. no need to update if no new last_ll_status
@@ -530,11 +530,11 @@ void publishStatus() {
   // overwrite emergency with the LL value.
   emergency_low_level_bits = last_ll_status.emergency_bitmask;
   if (emergency_low_level_bits > 0) {
-    RCLCPP_ERROR_STREAM_THROTTLE(node->get_logger(), *node->get_clock(), 1000, "[mower_comms] Low Level Emergency. Bitmask: " << (int)last_ll_status.emergency_bitmask
+    RCLCPP_ERROR_STREAM_THROTTLE(node->get_logger(), *node->get_clock(), 1000, "Low Level Emergency. Bitmask: " << (int)last_ll_status.emergency_bitmask
                                                                             << " Age " << llAge << "s");
   }
   if (emergency_high_level_bits > 0) {
-    RCLCPP_ERROR_STREAM_THROTTLE(node->get_logger(), *node->get_clock(), 1000, "[mower_comms] High Level Emergency. Bitmask: " << (int)emergency_high_level_bits);
+    RCLCPP_ERROR_STREAM_THROTTLE(node->get_logger(), *node->get_clock(), 1000, "High Level Emergency. Bitmask: " << (int)emergency_high_level_bits);
   }
 
   // True, if high or low level emergency condition is present
@@ -677,7 +677,7 @@ void  publishLowLevelConfig(const uint8_t address,const uint8_t address2,const C
       .address = address,
       .address2 = address2,
       .value = value};
-  RCLCPP_INFO(node->get_logger(), "[mower_comms] Sending LL config %d,%d=%d type=%s",
+  RCLCPP_INFO(node->get_logger(), "Sending LL config %d,%d=%d type=%s",
     (int)ll_config.address,(int)ll_config.address2,(int)ll_config.value.int32Value,
     type == PACKET_ID_LL_HIGH_LEVEL_CONFIG_GET ? "GET" : "SET");
   sendLLMessage((uint8_t *)&ll_config, sizeof(struct ll_high_level_config));
@@ -734,7 +734,7 @@ void writeConfigToLogic() {
     for (size_t i = 0; i < results.size(); ++i) {
       if (!results[i].successful) {
         RCLCPP_ERROR_STREAM(node->get_logger(),
-            "[mower_comms] write-back refused by /mower_logic: '"
+            "write-back refused by /mower_logic: '"
             << (i < names.size() ? names[i] : std::string("<unnamed>"))
             << "': " << results[i].reason);
       }
@@ -758,7 +758,7 @@ struct {
   }
 
   void scheduleUpdate(ConfigAddress address, uint8_t address2,ConfigValue value){
-    RCLCPP_INFO_STREAM(node->get_logger(), "[mower_comms] Schedule config packet "<<(int)address <<","<<(int)address2<<"="<<(int)value.int32Value);
+    RCLCPP_INFO_STREAM(node->get_logger(), "Schedule config packet "<<(int)address <<","<<(int)address2<<"="<<(int)value.int32Value);
     struct AddressAndValue request = {
       .address = address,
       .address2 = address2,
@@ -791,21 +791,21 @@ struct {
     if(expected.address==response.address && expected.address2==response.address2) {
       if(type==PACKET_ID_LL_HIGH_LEVEL_CONFIG_ERR) {
         if(response.address==ConfigAddress::COMMAND) {
-          RCLCPP_ERROR_STREAM(node->get_logger(), "[mower_comms] Command "<<(int)response.value.int8Value<<" execution failed");
+          RCLCPP_ERROR_STREAM(node->get_logger(), "Command "<<(int)response.value.int8Value<<" execution failed");
         }else{
-          RCLCPP_ERROR_STREAM(node->get_logger(), "[mower_comms] Get error config response "<<(int)response.address <<","<<(int)response.address2<<"="<<(int)response.value.int32Value);
+          RCLCPP_ERROR_STREAM(node->get_logger(), "Get error config response "<<(int)response.address <<","<<(int)response.address2<<"="<<(int)response.value.int32Value);
         }
         return;
       } else if(type==PACKET_ID_LL_HIGH_LEVEL_CONFIG_SET) {
         if(response.address==ConfigAddress::COMMAND) {
-          RCLCPP_INFO_STREAM(node->get_logger(), "[mower_comms] Command "<<(int)response.value.int8Value<<" executed successfully");
+          RCLCPP_INFO_STREAM(node->get_logger(), "Command "<<(int)response.value.int8Value<<" executed successfully");
         } else {
-          RCLCPP_WARN_STREAM(node->get_logger(), "[mower_comms] New config value accepted "<<(int)response.address <<","<<(int)response.address2<<"="<<(int)response.value.int32Value);
+          RCLCPP_WARN_STREAM(node->get_logger(), "New config value accepted "<<(int)response.address <<","<<(int)response.address2<<"="<<(int)response.value.int32Value);
           executedUpdates.push_back(response);
         }
       } else if(type==PACKET_ID_LL_HIGH_LEVEL_CONFIG_GET) {
         if(response.address == ConfigAddress::MEAS_RESTART_REASON) {
-          RCLCPP_INFO_STREAM(node->get_logger(), "[mower_comms] Sensorboard restart reason: "
+          RCLCPP_INFO_STREAM(node->get_logger(), "Sensorboard restart reason: "
             << restartReasonToString(response.value.uint8Value)
             << " (" << (int)response.value.uint8Value << ")");
         } else if(response.address == ConfigAddress::MEAS_UPTIME) {
@@ -813,22 +813,22 @@ struct {
           if (!sensorboard_uptime_initialized) {
             sensorboard_uptime_initialized = true;
           } else if (current_uptime < last_sensorboard_uptime) {
-            RCLCPP_WARN_STREAM(node->get_logger(), "[mower_comms] Sensorboard restart detected! Uptime dropped from "
+            RCLCPP_WARN_STREAM(node->get_logger(), "Sensorboard restart detected! Uptime dropped from "
               << last_sensorboard_uptime << " ms to " << current_uptime << " ms");
             ConfigValue diag_val{};
             scheduleUpdate(ConfigAddress::MEAS_RESTART_REASON, 0, diag_val);
           }
           last_sensorboard_uptime = current_uptime;
-          RCLCPP_INFO_STREAM(node->get_logger(), "[mower_comms] Sensorboard uptime: "
+          RCLCPP_INFO_STREAM(node->get_logger(), "Sensorboard uptime: "
             << current_uptime << " ms");
         } else if(response.address == ConfigAddress::MEAS_FW_BUILD_NUMBER) {
-          RCLCPP_INFO_STREAM(node->get_logger(), "[mower_comms] Sensorboard fw build: "
+          RCLCPP_INFO_STREAM(node->get_logger(), "Sensorboard fw build: "
             << response.value.uint32Value);
         } else if(response.address == ConfigAddress::MEAS_FW_VERSION) {
-          RCLCPP_INFO_STREAM(node->get_logger(), "[mower_comms] Sensorboard fw version: 0x"
+          RCLCPP_INFO_STREAM(node->get_logger(), "Sensorboard fw version: 0x"
             << std::hex << response.value.uint32Value << std::dec);
         } else {
-          RCLCPP_INFO_STREAM(node->get_logger(), "[mower_comms] Config value unchanged "
+          RCLCPP_INFO_STREAM(node->get_logger(), "Config value unchanged "
             <<(int)response.address <<","<<(int)response.address2
             <<"="<<(int)response.value.int32Value);
         }
@@ -836,7 +836,7 @@ struct {
       scheduledUpdates.erase(scheduledUpdates.begin());
       tries_left = 5;
     }else{
-      RCLCPP_ERROR_STREAM(node->get_logger(), "[mower_comms] Got unexpected config packet. Expected " << (int)expected.address <<","<<(int)expected.address2 << " received "<<(int)response.address <<","<<(int)response.address2);
+      RCLCPP_ERROR_STREAM(node->get_logger(), "Got unexpected config packet. Expected " << (int)expected.address <<","<<(int)expected.address2 << " received "<<(int)response.address <<","<<(int)response.address2);
     }
   };
 
@@ -857,7 +857,7 @@ struct {
       last_config_req = nowTime();
       tries_left--;
       if (!tries_left) {
-        RCLCPP_WARN_STREAM(node->get_logger(), "[mower_comms] Didn't received a config packet from LowLevel in time. Is your LowLevel firmware up-to-date?");
+        RCLCPP_WARN_STREAM(node->get_logger(), "Didn't received a config packet from LowLevel in time. Is your LowLevel firmware up-to-date?");
       }
     }
   };
@@ -879,7 +879,7 @@ void setMowEnabled(const std::shared_ptr<rmw_request_id_t>,
                    const std::shared_ptr<mower_msgs::srv::MowerControlSrv_Request> req,
                    std::shared_ptr<mower_msgs::srv::MowerControlSrv_Response> res) {
   if (req->mow_enabled != mower_enabled) {
-    RCLCPP_INFO_STREAM(node->get_logger(), "[mower_comms] setMowEnabled(en=" << static_cast<unsigned>(req->mow_enabled)
+    RCLCPP_INFO_STREAM(node->get_logger(), "setMowEnabled(en=" << static_cast<unsigned>(req->mow_enabled)
                                                       << ", dir=" << static_cast<unsigned>(req->mow_direction) << ")");
   }
   mower_enabled = req->mow_enabled;
@@ -901,7 +901,7 @@ void setEmergencyMode(std::shared_ptr<rmw_request_id_t>,
   uint8_t emergency_code = 1 << emergency_bit;
   const rclcpp::Duration duration(req->duration);
   if (emergency_bit == mower_msgs::srv::EmergencyModeSrv_Request::EMERGENCY_ALL) {
-    RCLCPP_WARN_STREAM(node->get_logger(), "[mower_comms] Emergency ALL action");
+    RCLCPP_WARN_STREAM(node->get_logger(), "Emergency ALL action");
     for (uint8_t bit = 0; bit < 8; bit++) {
       req->emergency_bit = bit;
       setEmergencyMode(std::shared_ptr<rmw_request_id_t>(), req, res);
@@ -913,10 +913,10 @@ void setEmergencyMode(std::shared_ptr<rmw_request_id_t>,
     if (emergency_high_level_bits & emergency_code && emergency_high_level_end[emergency_bit].nanoseconds() == 0 &&
         duration.nanoseconds() != 0) {
       // active high level emergency has infinite duration, do not override it
-      RCLCPP_WARN_STREAM(node->get_logger(), "[mower_comms] Do not overide previous inifinite duration emergency with reason [" << req->reason
+      RCLCPP_WARN_STREAM(node->get_logger(), "Do not overide previous inifinite duration emergency with reason [" << req->reason
                                                                                                          << "]");
     } else {
-      RCLCPP_ERROR_STREAM(node->get_logger(), "[mower_comms] Setting emergency bit " << (int)emergency_bit << " with reason [" << req->reason
+      RCLCPP_ERROR_STREAM(node->get_logger(), "Setting emergency bit " << (int)emergency_bit << " with reason [" << req->reason
                                                               << "] duration " << duration.seconds());
       emergency_high_level_reasons[emergency_bit] = req->reason;
       emergency_high_level_end[emergency_bit] =
@@ -925,7 +925,7 @@ void setEmergencyMode(std::shared_ptr<rmw_request_id_t>,
     emergency_high_level_bits |= emergency_code;
   } else {
     if (emergency_high_level_bits & emergency_code) {
-      RCLCPP_WARN_STREAM(node->get_logger(), "[mower_comms] Clear emergency bit " << (int)emergency_bit << " with reason [" << req->reason
+      RCLCPP_WARN_STREAM(node->get_logger(), "Clear emergency bit " << (int)emergency_bit << " with reason [" << req->reason
                                                            << "]");
       emergency_high_level_reasons[emergency_bit] = req->reason;
       emergency_high_level_end[emergency_bit] = zeroRosTime();
@@ -1114,7 +1114,7 @@ void handleLowLevelConfig(struct ll_high_level_config *ll_config) {
         //uss group (4x8)
         //USS_ACTIVE = 40+32,//bool, address2 is requred
         default:
-          RCLCPP_WARN_STREAM(node->get_logger(), "[mower_comms] Unknown config response address "<<(int)responseItem.address <<","<<(int)responseItem.address2<<"="<<(int)responseItem.value.int32Value);
+          RCLCPP_WARN_STREAM(node->get_logger(), "Unknown config response address "<<(int)responseItem.address <<","<<(int)responseItem.address2<<"="<<(int)responseItem.value.int32Value);
       }
       // clang-format on
     }
@@ -1169,7 +1169,7 @@ int parseAxes(rclcpp::Node &paramNode, double *axes_multiplier, int *axes_idx, c
   const rclcpp::Parameter axes_param_value = paramNode.get_parameter(axes_param);
   if (axes_param_value.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET ||
       axes_param_value.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET /* never declared */) {
-    RCLCPP_ERROR_STREAM(paramNode.get_logger(), "[mower_comms] IMU axes ("
+    RCLCPP_ERROR_STREAM(paramNode.get_logger(), "IMU axes ("
                      << axes_param
                      << " param) orientation is not specified. Example \"+x-y-z\" for upside-down configuration");
     return 0;
@@ -1179,13 +1179,13 @@ int parseAxes(rclcpp::Node &paramNode, double *axes_multiplier, int *axes_idx, c
     axes = axes_param_value.as_string();
   } catch (const rclcpp::exceptions::InvalidParameterTypeException &) {
     // ROS 1's typed getParam would not answer for a differently-typed name either.
-    RCLCPP_ERROR_STREAM(paramNode.get_logger(), "[mower_comms] IMU axes ("
+    RCLCPP_ERROR_STREAM(paramNode.get_logger(), "IMU axes ("
                      << axes_param
                      << " param) orientation is not specified. Example \"+x-y-z\" for upside-down configuration");
     return 0;
   }
   if (axes.length() != 6) {
-    RCLCPP_ERROR_STREAM(paramNode.get_logger(), "[mower_comms] IMU axes ("
+    RCLCPP_ERROR_STREAM(paramNode.get_logger(), "IMU axes ("
                      << axes_param
                      << " param) orientation foramt is incorrect. Example \"+x-y-z\" for upside-down configuration");
     return 0;
@@ -1198,7 +1198,7 @@ int parseAxes(rclcpp::Node &paramNode, double *axes_multiplier, int *axes_idx, c
   axes_idx[2] = axes.at(5) == 'x' ? 0 : axes.at(5) == 'y' ? 1 : axes.at(5) == 'z' ? 2 : -1;
   if (axes_idx[0] == -1 || axes_idx[1] == -1 || axes_idx[2] == -1 || axes_multiplier[0] == 0 ||
       axes_multiplier[1] == 0 || axes_multiplier[2] == 0) {
-    RCLCPP_ERROR_STREAM(paramNode.get_logger(), "[mower_comms] IMU axes ("
+    RCLCPP_ERROR_STREAM(paramNode.get_logger(), "IMU axes ("
                      << axes_param
                      << " param) orientation foramt is incorrect. Example \"+x-y-z\" for upside-down configuration");
     return 0;
@@ -1207,7 +1207,7 @@ int parseAxes(rclcpp::Node &paramNode, double *axes_multiplier, int *axes_idx, c
 }
 
 void reconfigCB(const mower_logic::MowerLogicConfig &config) {
-  RCLCPP_INFO_STREAM(node->get_logger(), "[mower_comms] received new mower_logic config");
+  RCLCPP_INFO_STREAM(node->get_logger(), "received new mower_logic config");
 
   mower_logic_config = config;
 
@@ -1306,7 +1306,7 @@ void reconfigCB(const mower_logic::MowerLogicConfig &config) {
   configTracker.scheduleUpdate(ConfigAddress::COMMAND,0,ConfigCommand::CONFIGURATION_SAVE);
 
   if(kill_switch_emergeny_mask == 0) {
-    RCLCPP_WARN(node->get_logger(), "[mower_comms] Kill switch emergency bit's are not defined. Use contact mode 'S' prefix in 'emergency_input_config' config");
+    RCLCPP_WARN(node->get_logger(), "Kill switch emergency bit's are not defined. Use contact mode 'S' prefix in 'emergency_input_config' config");
   }
 }
 
@@ -1328,7 +1328,7 @@ void applyLogicParams(const std::vector<rclcpp::Parameter> &params) {
     const rclcpp::Parameter *v = find(p.name);
     if (v && v->get_type() == rclcpp::ParameterType::PARAMETER_INTEGER) cfg.*(p.field) = static_cast<int>(v->as_int());
     else if (v && v->get_type() == rclcpp::ParameterType::PARAMETER_STRING && mower_logic::coerceInt(*v, cfg.*(p.field)))
-      RCLCPP_WARN(node->get_logger(), "[mower_comms] /mower_logic parameter '%s' arrived as string; read as int", p.name);
+      RCLCPP_WARN(node->get_logger(), "/mower_logic parameter '%s' arrived as string; read as int", p.name);
     else if (!v || v->get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET || mower_logic::isUnsetSpelling(*v))
       cfg.*(p.field) = p.def;
     else { rejected.push_back(mower_logic::rejectedText(p.name, *v, "integer")); cfg.*(p.field) = p.def; }
@@ -1338,7 +1338,7 @@ void applyLogicParams(const std::vector<rclcpp::Parameter> &params) {
     if (v && v->get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE) cfg.*(p.field) = v->as_double();
     else if (v && v->get_type() == rclcpp::ParameterType::PARAMETER_INTEGER) cfg.*(p.field) = static_cast<double>(v->as_int());
     else if (v && v->get_type() == rclcpp::ParameterType::PARAMETER_STRING && mower_logic::coerceDouble(*v, cfg.*(p.field)))
-      RCLCPP_WARN(node->get_logger(), "[mower_comms] /mower_logic parameter '%s' arrived as string; read as double", p.name);
+      RCLCPP_WARN(node->get_logger(), "/mower_logic parameter '%s' arrived as string; read as double", p.name);
     else if (!v || v->get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET || mower_logic::isUnsetSpelling(*v))
       cfg.*(p.field) = p.def;
     else { rejected.push_back(mower_logic::rejectedText(p.name, *v, "double")); cfg.*(p.field) = p.def; }
@@ -1347,7 +1347,7 @@ void applyLogicParams(const std::vector<rclcpp::Parameter> &params) {
     const rclcpp::Parameter *v = find(p.name);
     if (v && v->get_type() == rclcpp::ParameterType::PARAMETER_BOOL) cfg.*(p.field) = v->as_bool();
     else if (v && v->get_type() == rclcpp::ParameterType::PARAMETER_STRING && mower_logic::coerceBool(*v, cfg.*(p.field)))
-      RCLCPP_WARN(node->get_logger(), "[mower_comms] /mower_logic parameter '%s' arrived as string; read as bool", p.name);
+      RCLCPP_WARN(node->get_logger(), "/mower_logic parameter '%s' arrived as string; read as bool", p.name);
     else if (!v || v->get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET || mower_logic::isUnsetSpelling(*v))
       cfg.*(p.field) = p.def;
     else { rejected.push_back(mower_logic::rejectedText(p.name, *v, "boolean")); cfg.*(p.field) = p.def; }
@@ -1360,7 +1360,7 @@ void applyLogicParams(const std::vector<rclcpp::Parameter> &params) {
     else { rejected.push_back(mower_logic::rejectedText(p.name, *v, "string")); cfg.*(p.field) = p.def; }
   }
   for (const auto &r : rejected) {
-    RCLCPP_ERROR(node->get_logger(), "[mower_comms] /mower_logic answered %s — defaulting it, the store owns this node's parse", r.c_str());
+    RCLCPP_ERROR(node->get_logger(), "/mower_logic answered %s — defaulting it, the store owns this node's parse", r.c_str());
   }
   reconfigCB(cfg);
 }
@@ -1384,12 +1384,12 @@ void requestLogicConfig() {
       // /mower_logic not answering (service unavailable or empty answer): the ROS 1 DR client
       // simply had not connected yet either. A wall timer retries; nothing here blocks.
       RCLCPP_WARN_STREAM_THROTTLE(node->get_logger(), *node->get_clock(), 10000,
-          "[mower_comms] /mower_logic parameter service answered empty — config not fetched yet");
+          "/mower_logic parameter service answered empty — config not fetched yet");
       return;
     }
     const bool first = !logic_config_fetched.exchange(true);
     applyLogicParams(params);
-    if (first) RCLCPP_INFO(node->get_logger(), "[mower_comms] mower_logic config fetched (initial)");
+    if (first) RCLCPP_INFO(node->get_logger(), "mower_logic config fetched (initial)");
   });
 }
 
@@ -1430,7 +1430,7 @@ int main(int argc, char **argv) {
   {
     const auto p = node->get_parameter("ll_serial_port");
     if (p.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET) {
-      RCLCPP_ERROR_STREAM(node->get_logger(), "[mower_comms] Error getting low level serial port parameter. Quitting.");
+      RCLCPP_ERROR_STREAM(node->get_logger(), "Error getting low level serial port parameter. Quitting.");
       releaseAll();
       rclcpp::shutdown();
       return 1;
@@ -1457,7 +1457,7 @@ int main(int argc, char **argv) {
   {
     const auto p = node->get_parameter("wheel_radius_m");
     if (p.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET) {
-      RCLCPP_ERROR_STREAM(node->get_logger(), "[mower_comms] Wheel radius must be specified for odometry. Quitting.");
+      RCLCPP_ERROR_STREAM(node->get_logger(), "Wheel radius must be specified for odometry. Quitting.");
       releaseAll();
       rclcpp::shutdown();
       return 1;
@@ -1468,7 +1468,7 @@ int main(int argc, char **argv) {
   {
     const auto p = node->get_parameter("wheel_separation_m");
     if (p.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET) {
-      RCLCPP_ERROR_STREAM(node->get_logger(), "[mower_comms] Wheel separation must be specified for odometry. Quitting.");
+      RCLCPP_ERROR_STREAM(node->get_logger(), "Wheel separation must be specified for odometry. Quitting.");
       releaseAll();
       rclcpp::shutdown();
       return 1;
@@ -1479,7 +1479,7 @@ int main(int argc, char **argv) {
   {
     const auto p = node->get_parameter("mower_esc_enabled");
     if (p.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET) {
-      RCLCPP_ERROR_STREAM(node->get_logger(), "[mower_comms] Mower ESC enabled parameter is not specified. Quitting.");
+      RCLCPP_ERROR_STREAM(node->get_logger(), "Mower ESC enabled parameter is not specified. Quitting.");
       releaseAll();
       rclcpp::shutdown();
       return 1;
@@ -1488,10 +1488,10 @@ int main(int argc, char **argv) {
   }
 
   cmd_vel_timout = node->get_parameter("cmd_vel_timout").as_double();
-  RCLCPP_INFO_STREAM(node->get_logger(), "[mower_comms] Configured cmd_vel_timout: " << cmd_vel_timout);
+  RCLCPP_INFO_STREAM(node->get_logger(), "Configured cmd_vel_timout: " << cmd_vel_timout);
 
   publish_mag = node->get_parameter("publish_mag").as_bool();
-  RCLCPP_INFO_STREAM(node->get_logger(), "[mower_comms] Configured publish_mag: " << publish_mag);
+  RCLCPP_INFO_STREAM(node->get_logger(), "Configured publish_mag: " << publish_mag);
 
   std::string drive_type = node->get_parameter("drive_type").as_string();
 
@@ -1507,7 +1507,7 @@ int main(int argc, char **argv) {
     return 1;
   }
 
-  RCLCPP_INFO_STREAM(node->get_logger(), "[mower_comms] Wheel radius [m]: " << wheel_radius_m << " , separation [m]: " << wheel_separation_m);
+  RCLCPP_INFO_STREAM(node->get_logger(), "Wheel radius [m]: " << wheel_radius_m << " , separation [m]: " << wheel_separation_m);
 
   last_cmd_twist.linear.x = 0;
   last_cmd_twist.angular.z = 0;
@@ -1604,7 +1604,7 @@ int main(int argc, char **argv) {
   } if(drive_type == "odrive") {
       wheel_drive = std::make_unique<ODriveDrive>();
   } else {
-      RCLCPP_FATAL_STREAM(node->get_logger(), "[mower_comms] Unknown drive_type: " << drive_type);
+      RCLCPP_FATAL_STREAM(node->get_logger(), "Unknown drive_type: " << drive_type);
       if (mow_xesc_interface) delete mow_xesc_interface;
       mow_xesc_interface = nullptr;
       releaseAll();
@@ -1612,7 +1612,7 @@ int main(int argc, char **argv) {
       return 1;
   }
   if (!wheel_drive->init(node)) {
-      RCLCPP_FATAL(node->get_logger(), "[mower_comms] Failed to initialize wheel drive interface");
+      RCLCPP_FATAL(node->get_logger(), "Failed to initialize wheel drive interface");
       if (mow_xesc_interface) delete mow_xesc_interface;
       mow_xesc_interface = nullptr;
       releaseAll();
@@ -1640,7 +1640,7 @@ int main(int argc, char **argv) {
   std::thread spin_thread([&exec]() { exec.spin(); });  // the AsyncSpinner(1) equivalent
   while (rclcpp::ok()) {
     if (!serial_port->isOpen()) {
-      RCLCPP_INFO_STREAM(node->get_logger(), "[mower_comms] connecting serial interface: " << ll_serial_port_name);
+      RCLCPP_INFO_STREAM(node->get_logger(), "connecting serial interface: " << ll_serial_port_name);
       allow_send = false;
       try {
         serial_port->setPort(ll_serial_port_name);
@@ -1663,7 +1663,7 @@ int main(int argc, char **argv) {
         configTracker.scheduleUpdate(ConfigAddress::MEAS_FW_VERSION, 0, diag_val);
       } catch (std::exception &e) {
         rclcpp::sleep_for(retryDelay);
-        RCLCPP_ERROR_STREAM(node->get_logger(), "[mower_comms] Error during reconnect.");
+        RCLCPP_ERROR_STREAM(node->get_logger(), "Error during reconnect.");
       }
     }
     size_t bytes_read = 0;
@@ -1675,14 +1675,14 @@ int main(int argc, char **argv) {
       bytes_read = chunk.size();
       if (bytes_read) buffer[read] = chunk[0];
     } catch (std::exception &e) {
-      RCLCPP_ERROR_STREAM(node->get_logger(), "[mower_comms] Error reading serial_port. Closing Connection.");
+      RCLCPP_ERROR_STREAM(node->get_logger(), "Error reading serial_port. Closing Connection.");
       serial_port->close();
       rclcpp::sleep_for(retryDelay);
     }
     if (read + bytes_read >= buflen) {
       read = 0;
       bytes_read = 0;
-      RCLCPP_ERROR_STREAM(node->get_logger(), "[mower_comms] Prevented buffer overflow. There is a problem with the serial comms.");
+      RCLCPP_ERROR_STREAM(node->get_logger(), "Prevented buffer overflow. There is a problem with the serial comms.");
     }
     if (bytes_read) {
       if (buffer[read] == 0) {
@@ -1693,7 +1693,7 @@ int main(int argc, char **argv) {
         if (data_size < 3) {
           // We don't even have one byte of data
           // (type + crc = 3 bytes already)
-          RCLCPP_INFO_STREAM(node->get_logger(), "[mower_comms] Got empty packet from Low Level Board");
+          RCLCPP_INFO_STREAM(node->get_logger(), "Got empty packet from Low Level Board");
         } else {
           // We have at least 1 byte of data, check the CRC
           crc.reset();
@@ -1720,7 +1720,7 @@ int main(int argc, char **argv) {
                   handleLowLevelStatus((struct ll_status *)buffer_decoded.data());
                 } else {
                   RCLCPP_WARN_STREAM(
-                      node->get_logger(), "[mower_comms] Low Level Board sent a valid packet with the wrong size. Type was STATUS");
+                      node->get_logger(), "Low Level Board sent a valid packet with the wrong size. Type was STATUS");
                 }
                 break;
               case PACKET_ID_LL_IMU:
@@ -1728,7 +1728,7 @@ int main(int argc, char **argv) {
                   handleLowLevelIMU((struct ll_imu *)buffer_decoded.data());
                 } else {
                   RCLCPP_WARN_STREAM(
-                      node->get_logger(), "[mower_comms] Low Level Board sent a valid packet with the wrong size. Type was IMU");
+                      node->get_logger(), "Low Level Board sent a valid packet with the wrong size. Type was IMU");
                 }
                 break;
               // case PACKET_ID_LL_UI_EVENT:
@@ -1746,13 +1746,13 @@ int main(int argc, char **argv) {
                   handleLowLevelConfig((struct ll_high_level_config *)buffer_decoded.data());
                 } else {
                   RCLCPP_WARN_STREAM(
-                      node->get_logger(), "[mower_comms] Low Level Board sent a valid packet with the wrong size. Type was HIGH_LEVEL_CONFIG");
+                      node->get_logger(), "Low Level Board sent a valid packet with the wrong size. Type was HIGH_LEVEL_CONFIG");
                 }
                 break;
-              default: RCLCPP_WARN_STREAM(node->get_logger(), "[mower_comms] Got unknown packet from Low Level Board"); break;
+              default: RCLCPP_WARN_STREAM(node->get_logger(), "Got unknown packet from Low Level Board"); break;
             }
           } else {
-            RCLCPP_WARN_STREAM(node->get_logger(), "[mower_comms] Got invalid checksum from Low Level Board");
+            RCLCPP_WARN_STREAM(node->get_logger(), "Got invalid checksum from Low Level Board");
           }
         }
 

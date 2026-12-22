@@ -81,7 +81,7 @@ bool has_map = false;
 const rclcpp::Time kZeroSaveTime(0, 0, RCL_ROS_TIME);
 
 bool save(const std::string &mapName, const std::string &sensor_id, grid_map::GridMap &gridMap) {
-    RCLCPP_INFO_STREAM(n->get_logger(), "[heatmap_generator] Save heatmap "<<mapName<<" for sensor "<<sensor_id);
+    RCLCPP_INFO_STREAM(n->get_logger(), "Save heatmap "<<mapName<<" for sensor "<<sensor_id);
     // NAMES. The era wrote the archive with rosbag1's bagmode::Write — opening for Write truncates,
     // so every save replaced the previous archive at the same fixed name. The call site is unchanged
     // from the era file (HW_0.1.X_FLAT:src/lib/xbot_monitoring/src/heatmap_generator.cpp:32) and its
@@ -113,10 +113,10 @@ bool save(const std::string &mapName, const std::string &sensor_id, grid_map::Gr
     // fall outside the `map_om_*.bag` shape an operator prunes by (xbot_monitoring README,
     // ros_home row), which is exactly why the sweep belongs here and not in a runbook.
     if (std::filesystem::exists(tmpName, ec)) {
-        RCLCPP_WARN_STREAM(n->get_logger(), "[heatmap_generator] Removing leftover temporary heatmap archive "<<tmpName);
+        RCLCPP_WARN_STREAM(n->get_logger(), "Removing leftover temporary heatmap archive "<<tmpName);
         std::filesystem::remove_all(tmpName, ec);
         if (ec) {
-            RCLCPP_ERROR_STREAM(n->get_logger(), "[heatmap_generator] Grid heatmap save error, cannot remove "<<tmpName<<": "<<ec.message());
+            RCLCPP_ERROR_STREAM(n->get_logger(), "Grid heatmap save error, cannot remove "<<tmpName<<": "<<ec.message());
             return false;
         }
     }
@@ -124,24 +124,24 @@ bool save(const std::string &mapName, const std::string &sensor_id, grid_map::Gr
         // The crash shape named above: nothing at the fixed name and a complete archive at .old.
         // Put it back where load() reads it before sweeping, so this file's self-repair covers its
         // own leftovers, not only the two upgraded-machine shapes handled below.
-        RCLCPP_WARN_STREAM(n->get_logger(), "[heatmap_generator] Restoring heatmap archive "<<oldName<<" to "<<bagName<<" — a previous save was interrupted between the swaps");
+        RCLCPP_WARN_STREAM(n->get_logger(), "Restoring heatmap archive "<<oldName<<" to "<<bagName<<" — a previous save was interrupted between the swaps");
         std::filesystem::rename(oldName, bagName, ec);
         if (ec) {
-            RCLCPP_ERROR_STREAM(n->get_logger(), "[heatmap_generator] Grid heatmap save error, cannot restore "<<oldName<<" to "<<bagName<<": "<<ec.message());
+            RCLCPP_ERROR_STREAM(n->get_logger(), "Grid heatmap save error, cannot restore "<<oldName<<" to "<<bagName<<": "<<ec.message());
             return false;
         }
     }
     if (std::filesystem::exists(oldName, ec)) {
-        RCLCPP_WARN_STREAM(n->get_logger(), "[heatmap_generator] Removing leftover superseded heatmap archive "<<oldName);
+        RCLCPP_WARN_STREAM(n->get_logger(), "Removing leftover superseded heatmap archive "<<oldName);
         std::filesystem::remove_all(oldName, ec);
         if (ec) {
-            RCLCPP_ERROR_STREAM(n->get_logger(), "[heatmap_generator] Grid heatmap save error, cannot remove "<<oldName<<": "<<ec.message());
+            RCLCPP_ERROR_STREAM(n->get_logger(), "Grid heatmap save error, cannot remove "<<oldName<<": "<<ec.message());
             return false;
         }
     }
     try {
         if (!grid_map::GridMapRosConverter::saveToBag(gridMap, tmpName, "gridmap")) {
-            RCLCPP_ERROR(n->get_logger(), "[heatmap_generator] Grid heatmap save error");
+            RCLCPP_ERROR(n->get_logger(), "Grid heatmap save error");
             std::filesystem::remove_all(tmpName, ec);
             return false;
         }
@@ -155,31 +155,31 @@ bool save(const std::string &mapName, const std::string &sensor_id, grid_map::Gr
         // against, so saving recovers on its own from both.
         if (std::filesystem::exists(bagName, ec)) {
             if (!std::filesystem::is_directory(bagName, ec)) {
-                RCLCPP_WARN_STREAM(n->get_logger(), "[heatmap_generator] Replacing non-directory heatmap archive "<<bagName<<" (rosbag1-era single-file shape; not readable by rosbag2)");
+                RCLCPP_WARN_STREAM(n->get_logger(), "Replacing non-directory heatmap archive "<<bagName<<" (rosbag1-era single-file shape; not readable by rosbag2)");
             } else if (!std::filesystem::exists(bagName + "/metadata.yaml", ec)) {
                 // A complete rosbag2 directory always carries metadata.yaml (the writer puts it in
                 // last), so this names the half-written shape only — a normal replacement stays
                 // silent. The load() side already refused it ("disk I/O error"); without this line
                 // the repair itself passed without a word.
-                RCLCPP_WARN_STREAM(n->get_logger(), "[heatmap_generator] Replacing heatmap archive directory "<<bagName<<" without rosbag2 metadata (half-written shape; not readable by rosbag2)");
+                RCLCPP_WARN_STREAM(n->get_logger(), "Replacing heatmap archive directory "<<bagName<<" without rosbag2 metadata (half-written shape; not readable by rosbag2)");
             }
             std::filesystem::rename(bagName, oldName, ec);
             if (ec) {
-                RCLCPP_ERROR_STREAM(n->get_logger(), "[heatmap_generator] Grid heatmap save error, cannot move "<<bagName<<" aside: "<<ec.message());
+                RCLCPP_ERROR_STREAM(n->get_logger(), "Grid heatmap save error, cannot move "<<bagName<<" aside: "<<ec.message());
                 std::filesystem::remove_all(tmpName, ec);
                 return false;
             }
         }
         std::filesystem::rename(tmpName, bagName, ec);
         if (ec) {
-            RCLCPP_ERROR_STREAM(n->get_logger(), "[heatmap_generator] Grid heatmap save error, cannot move the new archive into place at "<<bagName<<": "<<ec.message());
+            RCLCPP_ERROR_STREAM(n->get_logger(), "Grid heatmap save error, cannot move the new archive into place at "<<bagName<<": "<<ec.message());
             if (std::filesystem::exists(oldName, ec)) std::filesystem::rename(oldName, bagName, ec);   // put back what was there
             std::filesystem::remove_all(tmpName, ec);
             return false;
         }
         if (std::filesystem::exists(oldName, ec)) {
             std::filesystem::remove_all(oldName, ec);
-            if (ec) RCLCPP_WARN_STREAM(n->get_logger(), "[heatmap_generator] Heatmap saved, but the superseded archive "<<oldName<<" could not be removed: "<<ec.message());
+            if (ec) RCLCPP_WARN_STREAM(n->get_logger(), "Heatmap saved, but the superseded archive "<<oldName<<" could not be removed: "<<ec.message());
         }
         return true;
     } catch (const std::exception &e) {
@@ -190,7 +190,7 @@ bool save(const std::string &mapName, const std::string &sensor_id, grid_map::Gr
         // log with what() and report failure to the caller — the caller does not treat it as fatal.
         // What changes is how often it is reached: writing to a name that must not already exist is
         // what made this clause fire on every save after the first, and that is now gone.
-        RCLCPP_ERROR_STREAM(n->get_logger(), "[heatmap_generator] Grid heatmap save exception for "<<mapName<<" sensor "<<sensor_id<<": "<<e.what());
+        RCLCPP_ERROR_STREAM(n->get_logger(), "Grid heatmap save exception for "<<mapName<<" sensor "<<sensor_id<<": "<<e.what());
         std::filesystem::remove_all(tmpName, ec);   // never leave a half-written archive at the temp name
         return false;
     }
@@ -202,16 +202,16 @@ bool save(const std::string &mapName, const std::string &sensor_id, grid_map::Gr
 }
 
 bool load(const std::string &mapName, const std::string &sensor_id,grid_map::GridMap &gridMap) {
-    RCLCPP_INFO_STREAM(n->get_logger(), "[heatmap_generator] Load heatmap "<<mapName<<" for sensor "<<sensor_id);
+    RCLCPP_INFO_STREAM(n->get_logger(), "Load heatmap "<<mapName<<" for sensor "<<sensor_id);
     try {
         bool res = grid_map::GridMapRosConverter::loadFromBag(mapName + "_" + sensor_id + ".bag","gridmap",gridMap);
         if(!res) {
-            RCLCPP_ERROR(n->get_logger(), "[heatmap_generator] Grid heatmap load error");
+            RCLCPP_ERROR(n->get_logger(), "Grid heatmap load error");
             return false;
         }
         if(gridMap.getLayers().empty()){
             // loadFromBag also returns true (with an empty map) if the bag exists but has no "gridmap" topic
-            RCLCPP_ERROR_STREAM(n->get_logger(), "[heatmap_generator] Grid heatmap load error: no gridmap data in bag for "<<mapName<<" sensor "<<sensor_id);
+            RCLCPP_ERROR_STREAM(n->get_logger(), "Grid heatmap load error: no gridmap data in bag for "<<mapName<<" sensor "<<sensor_id);
             return false;
         }
         return true;
@@ -220,7 +220,7 @@ bool load(const std::string &mapName, const std::string &sensor_id,grid_map::Gri
         // own clause. rosbag2's errors land here instead, and the behaviour an operator sees is the same
         // one the comment described — including for a rosbag1 archive written before this port, which
         // rosbag2 refuses to open. That is the declared format change in the header of this file.
-        RCLCPP_ERROR_STREAM(n->get_logger(), "[heatmap_generator] Grid heatmap load exception for "<<mapName<<" sensor "<<sensor_id<<": "<<e.what());
+        RCLCPP_ERROR_STREAM(n->get_logger(), "Grid heatmap load exception for "<<mapName<<" sensor "<<sensor_id<<": "<<e.what());
         return false;
     }
 
@@ -243,7 +243,7 @@ void onMap(const xbot_msgs::msg::Map &mapInfo) {
     if(!has_map || lastMap.map_center_y != mapInfo.map_center_y || lastMap.map_center_x != mapInfo.map_center_x ||
                    lastMap.map_width != mapInfo.map_width || lastMap.map_height != mapInfo.map_height ||
                    lastMap.name != mapInfo.name) {
-        RCLCPP_INFO(n->get_logger(), "[heatmap_generator] Updated heatmap geometry.");
+        RCLCPP_INFO(n->get_logger(), "Updated heatmap geometry.");
         for(auto & [key,value] : pubsub_map) {
             try {
                 grid_map::GridMap &sensorMap = std::get<0>(value);
@@ -252,7 +252,7 @@ void onMap(const xbot_msgs::msg::Map &mapInfo) {
                                             grid_map::Position(mapInfo.map_center_x, mapInfo.map_center_y));
                 grid_map::GridMap loadMap;
                 if(load(mapInfo.name, key, loadMap)){
-                    RCLCPP_INFO_STREAM(n->get_logger(), "[heatmap_generator] Copying "<<(int)loadMap.getLayers().size()<<" layers from loaded heatmap "<<mapInfo.name<<" sensor "<<key);
+                    RCLCPP_INFO_STREAM(n->get_logger(), "Copying "<<(int)loadMap.getLayers().size()<<" layers from loaded heatmap "<<mapInfo.name<<" sensor "<<key);
                     for (grid_map::GridMapIterator iterator(loadMap); !iterator.isPastEnd(); ++iterator) {
                         const grid_map::Index index(*iterator);
                         grid_map::Position indexPos;
@@ -266,12 +266,12 @@ void onMap(const xbot_msgs::msg::Map &mapInfo) {
                         }
                     }
                 } else {
-                    RCLCPP_WARN_STREAM(n->get_logger(), "[heatmap_generator] Unable to load heatmap "<<mapInfo.name<<" sensor "<<key);
+                    RCLCPP_WARN_STREAM(n->get_logger(), "Unable to load heatmap "<<mapInfo.name<<" sensor "<<key);
                 }
             } catch(const std::exception &e) {
                 // atPosition/getPosition throw on out-of-range positions (shrunk/moved map) or missing layers;
                 // an exception escaping a ROS callback calls std::terminate, so catch and skip this sensor here
-                RCLCPP_ERROR_STREAM(n->get_logger(), "[heatmap_generator] Could not update heatmap geometry for "<<mapInfo.name<<" sensor "<<key<<": "<<e.what());
+                RCLCPP_ERROR_STREAM(n->get_logger(), "Could not update heatmap geometry for "<<mapInfo.name<<" sensor "<<key<<": "<<e.what());
             }
         }
         has_map = true;
@@ -298,7 +298,7 @@ void onSensorData(const std::string& sensor_id, const xbot_msgs::msg::SensorData
         //ROS_INFO_STREAM("[heatmap_generator] "<<sensor_id << " count=" << map.atPosition("count", pos) << " intensity=" << map.atPosition("intensity", pos) << " elevation="<<map.atPosition("elevation", pos));
     } catch (std::exception &e) {
         // error inserting into map, skip it
-        RCLCPP_WARN_STREAM(n->get_logger(), "[heatmap_generator] Could not add point to heatmap: " << e.what());
+        RCLCPP_WARN_STREAM(n->get_logger(), "Could not add point to heatmap: " << e.what());
         return;
     }
 
@@ -328,7 +328,7 @@ int main(int argc, char **argv) {
     n->declare_parameter("sensor_ids", rclcpp::ParameterValue(std::string("")));
     sensor_ids_string = n->get_parameter("sensor_ids").as_string();
     if(sensor_ids_string.empty()) {
-        RCLCPP_ERROR(n->get_logger(), "[heatmap_generator] Please specify sensor_ids for heatmap generation as comma separated list.");
+        RCLCPP_ERROR(n->get_logger(), "Please specify sensor_ids for heatmap generation as comma separated list.");
         rclcpp::shutdown();
         return 1;
     }
@@ -359,12 +359,12 @@ int main(int argc, char **argv) {
             try {
                 resolution = std::stod(entry.substr(eq_pos + 1));
             } catch(const std::exception &e) {
-                RCLCPP_ERROR_STREAM(n->get_logger(), "[heatmap_generator] Invalid resolution in sensor_ids entry '"<<entry<<"', skipping: "<<e.what());
+                RCLCPP_ERROR_STREAM(n->get_logger(), "Invalid resolution in sensor_ids entry '"<<entry<<"', skipping: "<<e.what());
                 continue;
             }
         }
 
-        RCLCPP_INFO_STREAM(n->get_logger(), "[heatmap_generator] Generating heatmap for sensor " << sensor_id
+        RCLCPP_INFO_STREAM(n->get_logger(), "Generating heatmap for sensor " << sensor_id
                             << " resolution=" << resolution << "m");
 
         // Add layer to map

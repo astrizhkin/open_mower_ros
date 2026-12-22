@@ -91,21 +91,21 @@ class MowerCommsSim : public rclcpp::Node {
     this->declare_parameter("initial_pose_yaw", 0.0);
 
     if (!this->get_parameter("wheel_radius_m", wheel_radius_m)) {
-      RCLCPP_ERROR(this->get_logger(), "[mower_comms_sim] Wheel radius must be specified for odometry. Quitting.");
+      RCLCPP_ERROR(this->get_logger(), "Wheel radius must be specified for odometry. Quitting.");
       throw std::runtime_error("wheel_radius_m not set");
     }
     if (!this->get_parameter("wheel_separation_m", wheel_separation_m)) {
-      RCLCPP_ERROR(this->get_logger(), "[mower_comms_sim] Wheel separation must be specified for odometry. Quitting.");
+      RCLCPP_ERROR(this->get_logger(), "Wheel separation must be specified for odometry. Quitting.");
       throw std::runtime_error("wheel_separation_m not set");
     }
     if (!this->get_parameter("mower_esc_enabled", mower_esc_enabled)) {
-      RCLCPP_ERROR(this->get_logger(), "[mower_comms_sim] Mower ESC enabled parameter is not specified. Quitting.");
+      RCLCPP_ERROR(this->get_logger(), "Mower ESC enabled parameter is not specified. Quitting.");
       throw std::runtime_error("mower_esc_enabled not set");
     }
     this->get_parameter("cmd_vel_timout", cmd_vel_timout);
     this->get_parameter("publish_mag", publish_mag);
 
-    RCLCPP_INFO(this->get_logger(), "[mower_comms_sim] Wheel radius [m]: %f , separation [m]: %f", wheel_radius_m,
+    RCLCPP_INFO(this->get_logger(), "Wheel radius [m]: %f , separation [m]: %f", wheel_radius_m,
                 wheel_separation_m);
 
     last_cmd_twist.linear.x = 0;
@@ -175,7 +175,7 @@ class MowerCommsSim : public rclcpp::Node {
     for (uint8_t bit = 0; bit < 8; bit++) {
       if (emergency_high_level_bits & (1 << bit) && emergency_high_level_end[bit] != kNoExpiry &&
           emergency_high_level_end[bit] < now_ns) {
-        RCLCPP_WARN(this->get_logger(), "[mower_comms_sim] Autoreset emergency bit %d having reason %s", bit,
+        RCLCPP_WARN(this->get_logger(), "Autoreset emergency bit %d having reason %s", bit,
                     emergency_high_level_reasons[bit].c_str());
         emergency_high_level_bits &= ~(1 << bit);
         emergency_high_level_end[bit] = kNoExpiry;
@@ -284,7 +284,7 @@ class MowerCommsSim : public rclcpp::Node {
     emergency_low_level_bits = 0;
     if (emergency_high_level_bits > 0) {
       RCLCPP_ERROR_THROTTLE(this->get_logger(), *this->get_clock(), 1000,
-                            "[mower_comms_sim] High Level Emergency. Bitmask: %d",
+                            "High Level Emergency. Bitmask: %d",
                             static_cast<int>(emergency_high_level_bits));
     }
 
@@ -334,7 +334,7 @@ class MowerCommsSim : public rclcpp::Node {
   void setMowEnabled(const std::shared_ptr<mower_msgs::srv::MowerControlSrv::Request> req,
                      std::shared_ptr<mower_msgs::srv::MowerControlSrv::Response> res) {
     if (req->mow_enabled != mower_enabled) {
-      RCLCPP_INFO(this->get_logger(), "[mower_comms_sim] setMowEnabled(en=%u, dir=%u)",
+      RCLCPP_INFO(this->get_logger(), "setMowEnabled(en=%u, dir=%u)",
                   static_cast<unsigned>(req->mow_enabled), static_cast<unsigned>(req->mow_direction));
     }
     mower_enabled = req->mow_enabled;
@@ -354,7 +354,7 @@ class MowerCommsSim : public rclcpp::Node {
     uint8_t emergency_bit = req->emergency_bit;
     uint8_t emergency_code = 1 << emergency_bit;
     if (emergency_bit == mower_msgs::srv::EmergencyModeSrv::Request::EMERGENCY_ALL) {
-      RCLCPP_WARN(this->get_logger(), "[mower_comms_sim] Emergency ALL action");
+      RCLCPP_WARN(this->get_logger(), "Emergency ALL action");
       for (uint8_t bit = 0; bit < 8; bit++) {
         req->emergency_bit = bit;
         setEmergencyMode(req, res);
@@ -368,10 +368,10 @@ class MowerCommsSim : public rclcpp::Node {
           dur_ns != 0) {
         // active high level emergency has infinite duration, do not override it
         RCLCPP_WARN(this->get_logger(),
-                    "[mower_comms_sim] Do not overide previous inifinite duration emergency with reason [%s]",
+                    "Do not overide previous inifinite duration emergency with reason [%s]",
                     req->reason.c_str());
       } else {
-        RCLCPP_ERROR(this->get_logger(), "[mower_comms_sim] Setting emergency bit %d with reason [%s] duration %.3f",
+        RCLCPP_ERROR(this->get_logger(), "Setting emergency bit %d with reason [%s] duration %.3f",
                      static_cast<int>(emergency_bit), req->reason.c_str(), dur_ns / 1e9);
         emergency_high_level_reasons[emergency_bit] = req->reason;
         emergency_high_level_end[emergency_bit] =
@@ -380,7 +380,7 @@ class MowerCommsSim : public rclcpp::Node {
       emergency_high_level_bits |= emergency_code;
     } else {
       if (emergency_high_level_bits & emergency_code) {
-        RCLCPP_WARN(this->get_logger(), "[mower_comms_sim] Clear emergency bit %d with reason [%s]",
+        RCLCPP_WARN(this->get_logger(), "Clear emergency bit %d with reason [%s]",
                     static_cast<int>(emergency_bit), req->reason.c_str());
         emergency_high_level_reasons[emergency_bit] = req->reason;
         emergency_high_level_end[emergency_bit] = kNoExpiry;
@@ -439,9 +439,9 @@ class MowerCommsSim : public rclcpp::Node {
             rclcpp::FutureReturnCode::SUCCESS) {
           return;
         }
-        RCLCPP_ERROR(this->get_logger(), "[mower_comms_sim] Error setting robot pose. Retrying.");
+        RCLCPP_ERROR(this->get_logger(), "Error setting robot pose. Retrying.");
       } else {
-        RCLCPP_INFO(this->get_logger(), "[mower_comms_sim] Waiting for robot pose service");
+        RCLCPP_INFO(this->get_logger(), "Waiting for robot pose service");
       }
     }
   }
@@ -502,7 +502,7 @@ int main(int argc, char **argv) {
   } catch (const std::exception &exc) {
     // The ROS 1 main returned 1 for a missing mandatory parameter; a thrown exception here
     // is caught and turned into the same non-zero exit rather than a stack trace.
-    RCLCPP_ERROR(rclcpp::get_logger("mower_comms_sim"), "[mower_comms_sim] Refusing to start: %s", exc.what());
+    RCLCPP_ERROR(rclcpp::get_logger("mower_comms_sim"), "Refusing to start: %s", exc.what());
     rclcpp::shutdown();
     return 1;
   }

@@ -217,7 +217,7 @@ void try_publish(std::string topic, std::string data, bool retain = false) {
                 client_->publish(external_mqtt_topic_prefix + topic, data);
             }
         } catch (const mqtt::exception &e) {
-            RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] Error publish json: " << e.what());
+            RCLCPP_ERROR_STREAM(lg(), "Error publish json: " << e.what());
         }
     }
 }
@@ -234,7 +234,7 @@ void try_publish_binary(std::string topic, const void *data, size_t size, bool r
             client_->publish(external_mqtt_topic_prefix + topic, data, size);
         }
     } catch (const mqtt::exception &e) {
-        RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] Error publish bson: " << e.what());
+        RCLCPP_ERROR_STREAM(lg(), "Error publish bson: " << e.what());
     }
 }
 
@@ -253,7 +253,7 @@ void try_publish_all(std::string topic, json& object, bool retain = false) {
         auto bson = json::to_bson(data);
         try_publish_binary(topic + "/bson", bson.data(), bson.size(), retain);
     } catch (const json::exception &e) {
-        RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] Error encoding " << topic << " for publish: " << e.what());
+        RCLCPP_WARN_STREAM(lg(), "Error encoding " << topic << " for publish: " << e.what());
     }
 }
 
@@ -324,7 +324,7 @@ static E3KvCall call_schedule_e3kv(const e3_lib::srv::ScheduleE3KV::Request::Sha
         }
         return E3KvCall::SCHEDULED;
     } catch (const std::exception &e) {
-        RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] E3KV call failed: " << e.what());
+        RCLCPP_WARN_STREAM(lg(), "E3KV call failed: " << e.what());
         return E3KvCall::FAILED;
     }
 }
@@ -335,11 +335,11 @@ static void send_e3kv(const e3_lib::msg::E3KVInput &kv_msg) {
     std::string message;
     switch (call_schedule_e3kv(request, &message)) {
         case E3KvCall::SCHEDULED:
-            RCLCPP_DEBUG_STREAM(lg(), "[xbot_monitoring] E3KV scheduled: key=0x" << std::hex << kv_msg.key
+            RCLCPP_DEBUG_STREAM(lg(), "E3KV scheduled: key=0x" << std::hex << kv_msg.key
                                                                                 << " -> " << message);
             break;
         case E3KvCall::FAILED:
-            RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] Failed to schedule E3KV: key=0x" << std::hex << kv_msg.key);
+            RCLCPP_WARN_STREAM(lg(), "Failed to schedule E3KV: key=0x" << std::hex << kv_msg.key);
             break;
         case E3KvCall::DISABLED:
             break;  // silent by the task-93 owner rule — see the guard in call_schedule_e3kv
@@ -457,7 +457,7 @@ static void send_robot_state_telemetry(const xbot_msgs::msg::RobotState::ConstSh
     }
 
     if (call_schedule_e3kv(request) == E3KvCall::FAILED) {
-        RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] Failed to schedule robot_state E3KV telemetry ("
+        RCLCPP_WARN_STREAM(lg(), "Failed to schedule robot_state E3KV telemetry ("
                                  << request->kvs.size() << " keys)");
     }
 }
@@ -465,7 +465,7 @@ static void send_robot_state_telemetry(const xbot_msgs::msg::RobotState::ConstSh
 class MqttCallback : public mqtt::callback {
 
     void connected(const mqtt::string &string) override {
-        RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] MQTT Connected");
+        RCLCPP_INFO_STREAM(lg(), "MQTT Connected");
         publish_sensor_metadata();
         publish_map();
         publish_map_overlay();
@@ -492,7 +492,7 @@ class MqttCallback : public mqtt::callback {
         // retries on its own (set_automatic_reconnect(true) at :771; the pinned library's retry
         // pacing defaults of 1 s -> 60 s were checked against the image), so the presence of this
         // line says the machinery is alive, and its absence across a stall says it is parked.
-        RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] MQTT connection lost: "
+        RCLCPP_WARN_STREAM(lg(), "MQTT connection lost: "
                               << (cause.empty() ? "no cause reported by the client" : cause));
     }
 
@@ -513,20 +513,20 @@ public:
                     cmd_vel_pub->publish(t);
                 }
             } catch (const json::exception &e) {
-                RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] Error decoding /teleop bson: " << e.what());
+                RCLCPP_ERROR_STREAM(lg(), "Error decoding /teleop bson: " << e.what());
             }
         } else if(ptr->get_topic() == this->mqtt_topic_prefix + "actionJson") {
-            RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] Got json action: " + ptr->get_payload());
+            RCLCPP_INFO_STREAM(lg(), "Got json action: " + ptr->get_payload());
             json actionJson = json::parse(ptr->get_payload_str());
             if (!actionJson.contains("action")) {
-                RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] No required 'action' json property " << actionJson);
+                RCLCPP_INFO_STREAM(lg(), "No required 'action' json property " << actionJson);
                 return;
             }
             std::string action_id = actionJson["action"];
 
             if(action_id == "setParameter") {
                 if(!actionJson.contains("config") || !mower_logic_params) {
-                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] setParameter missing 'config' or client not initialized");
+                    RCLCPP_ERROR_STREAM(lg(), "setParameter missing 'config' or client not initialized");
                     return;
                 }
                 const auto &params = actionJson["config"];
@@ -535,37 +535,37 @@ public:
                 auto listed_future = mower_logic_params->list_parameters({}, 0);
                 std::vector<std::string> names;
                 if (!waitFuture(listed_future)) {
-                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] setParameter: no answer from /mower_logic "
+                    RCLCPP_ERROR_STREAM(lg(), "setParameter: no answer from /mower_logic "
                                               "(shut down or timed out) — not writing anything");
                     return;
                 }
                 try {
                     names = listed_future.get().names;
                 } catch (const std::exception &e) {
-                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] setParameter: could not read the parameter names "
+                    RCLCPP_ERROR_STREAM(lg(), "setParameter: could not read the parameter names "
                                               "of /mower_logic: " << e.what() << " — not writing anything");
                     return;
                 }
                 if (names.empty()) {
-                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] setParameter: could not read the parameter "
+                    RCLCPP_ERROR_STREAM(lg(), "setParameter: could not read the parameter "
                                               "names of /mower_logic (no answer within the timeout) — not writing anything");
                     return;
                 }
                 auto values_future = mower_logic_params->get_parameters(names);
                 std::vector<rclcpp::Parameter> values;
                 if (!waitFuture(values_future)) {
-                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] setParameter: /mower_logic did not answer the "
+                    RCLCPP_ERROR_STREAM(lg(), "setParameter: /mower_logic did not answer the "
                                               "read of " << names.size() << " parameters — not writing anything");
                     return;
                 }
                 try {
                     values = values_future.get();
                 } catch (const std::exception &e) {
-                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] setParameter: parameter read failed: " << e.what());
+                    RCLCPP_ERROR_STREAM(lg(), "setParameter: parameter read failed: " << e.what());
                     return;
                 }
                 if (values.empty()) {
-                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] setParameter: could not read the parameters of "
+                    RCLCPP_ERROR_STREAM(lg(), "setParameter: could not read the parameters of "
                                               "/mower_logic — not writing anything");
                     return;
                 }
@@ -592,7 +592,7 @@ public:
                         // Do not invent a parameter the server never declared: on ROS 1 the generated
                         // config struct made that impossible, so a missing name here is a real
                         // disagreement and has to be visible.
-                        RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] setParameter: /mower_logic does not have "
+                        RCLCPP_WARN_STREAM(lg(), "setParameter: /mower_logic does not have "
                                                  "parameter '" << name << "' — skipped");
                     }
                 };
@@ -623,18 +623,18 @@ public:
                 auto results_future = mower_logic_params->set_parameters(to_write);
                 std::vector<rcl_interfaces::msg::SetParametersResult> results;
                 if (!waitFuture(results_future)) {
-                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] setParameter: /mower_logic did not answer the "
+                    RCLCPP_ERROR_STREAM(lg(), "setParameter: /mower_logic did not answer the "
                                               "write of " << to_write.size() << " parameters");
                     return;
                 }
                 try {
                     results = results_future.get();
                 } catch (const std::exception &e) {
-                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] setParameter: parameter write failed: " << e.what());
+                    RCLCPP_ERROR_STREAM(lg(), "setParameter: parameter write failed: " << e.what());
                     return;
                 }
                 if (results.empty()) {
-                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] setParameter: /mower_logic did not answer the "
+                    RCLCPP_ERROR_STREAM(lg(), "setParameter: /mower_logic did not answer the "
                                               "write of " << to_write.size() << " parameters");
                     return;
                 }
@@ -642,17 +642,17 @@ public:
                 for (size_t i = 0; i < results.size(); i++) {
                     if (!results[i].successful) {
                         refused++;
-                        RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] setParameter: /mower_logic refused '"
+                        RCLCPP_WARN_STREAM(lg(), "setParameter: /mower_logic refused '"
                                                  << (i < to_write.size() ? to_write[i].get_name() : std::string("?"))
                                                  << "': " << results[i].reason);
                     }
                 }
-                RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] Parameter update sent to mower_logic ("
+                RCLCPP_INFO_STREAM(lg(), "Parameter update sent to mower_logic ("
                                          << applied << " field(s) changed, " << to_write.size()
                                          << " written whole, " << refused << " refused)");
             } else if(action_id == "getParameter") {
                 if(!mower_logic_params) {
-                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] getParameter client not initialized");
+                    RCLCPP_ERROR_STREAM(lg(), "getParameter client not initialized");
                     return;
                 }
                 // The ROS 1 answer came from a mirror the reconfigure server had pushed. There is no
@@ -667,17 +667,17 @@ public:
                 auto values_future = mower_logic_params->get_parameters(wanted);
                 std::vector<rclcpp::Parameter> values;
                 if (!waitFuture(values_future)) {
-                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] getParameter: /mower_logic did not answer");
+                    RCLCPP_ERROR_STREAM(lg(), "getParameter: /mower_logic did not answer");
                     return;
                 }
                 try {
                     values = values_future.get();
                 } catch (const std::exception &e) {
-                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] getParameter: read failed: " << e.what());
+                    RCLCPP_ERROR_STREAM(lg(), "getParameter: read failed: " << e.what());
                     return;
                 }
                 if (values.size() != wanted.size()) {
-                    RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] getParameter: got " << values.size() << " of "
+                    RCLCPP_ERROR_STREAM(lg(), "getParameter: got " << values.size() << " of "
                                               << wanted.size() << " parameters from /mower_logic");
                     return;
                 }
@@ -687,7 +687,7 @@ public:
                     if (name == "mower_power") {
                         double as_double = 0.0;
                         if (!coerceDouble(p, as_double)) {
-                            RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] getParameter: mower_power is not a number "
+                            RCLCPP_WARN_STREAM(lg(), "getParameter: mower_power is not a number "
                                                      "(`/mower_logic` says " << p.get_type_name() << ")");
                             continue;
                         }
@@ -695,7 +695,7 @@ public:
                     } else if (name == "sensor_behavior") {
                         int64_t as_int = 0;
                         if (!coerceInt(p, as_int)) {
-                            RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] getParameter: sensor_behavior is not an "
+                            RCLCPP_WARN_STREAM(lg(), "getParameter: sensor_behavior is not an "
                                                      "integer (`/mower_logic` says " << p.get_type_name() << ")");
                             continue;
                         }
@@ -703,7 +703,7 @@ public:
                     } else if (name == "perimeter_dry_run") {
                         bool as_bool = false;
                         if (!coerceBool(p, as_bool)) {
-                            RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] getParameter: perimeter_dry_run is not a "
+                            RCLCPP_WARN_STREAM(lg(), "getParameter: perimeter_dry_run is not a "
                                                      "bool (`/mower_logic` says " << p.get_type_name() << ")");
                             continue;
                         }
@@ -711,7 +711,7 @@ public:
                     } else if (name == "dock_station_at_home") {
                         bool as_bool = false;
                         if (!coerceBool(p, as_bool)) {
-                            RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] getParameter: dock_station_at_home is not a "
+                            RCLCPP_WARN_STREAM(lg(), "getParameter: dock_station_at_home is not a "
                                                      "bool (`/mower_logic` says " << p.get_type_name() << ")");
                             continue;
                         }
@@ -732,7 +732,7 @@ public:
                 }
             }
         } else if(ptr->get_topic() == this->mqtt_topic_prefix + "action") {
-            RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] Got action: " + ptr->get_payload());
+            RCLCPP_INFO_STREAM(lg(), "Got action: " + ptr->get_payload());
             std_msgs::msg::String action_msg;
             action_msg.data = ptr->get_payload_str();
             if (action_pub) {
@@ -740,7 +740,7 @@ public:
             }
         } else if(ptr->get_topic() == this->mqtt_topic_prefix + "/action") {
             // BEGIN: Deprecated code (2/2)
-            RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] Got action on deprecated topic! Change your topic names!: " + ptr->get_payload());
+            RCLCPP_WARN_STREAM(lg(), "Got action on deprecated topic! Change your topic names!: " + ptr->get_payload());
             std_msgs::msg::String action_msg;
             action_msg.data = ptr->get_payload_str();
             if (action_pub) {
@@ -800,7 +800,7 @@ bool setupMqttClient() {
             // ROS 1 called exit(EXIT_FAILURE) from here. Same outcome — the node exits non-zero —
             // but unwound, so the executor thread and the ROS entities are not left running under
             // a process that is leaving.
-            RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] Client could not be initialized: " << e.what());
+            RCLCPP_ERROR_STREAM(lg(), "Client could not be initialized: " << e.what());
             return false;
         }
     }
@@ -918,7 +918,7 @@ void subscribe_to_sensor(std::string topic) {
     // info callback, which is the same discipline the ROS 1 file used.
     auto &sensor = found_sensors[topic];
 
-    RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] Subscribing to sensor data for sensor with name: " << sensor.sensor_name);
+    RCLCPP_INFO_STREAM(lg(), "Subscribing to sensor data for sensor with name: " << sensor.sensor_name);
 
     std::string data_topic = "xbot_monitoring/sensors/" + sensor.sensor_id + "/data";
 
@@ -968,7 +968,7 @@ void subscribe_to_sensor(std::string topic) {
             break;
         }
         default: {
-            RCLCPP_ERROR_STREAM(lg(), "[xbot_monitoring] Inavlid Sensor Data Type: " << (int) sensor.value_type);
+            RCLCPP_ERROR_STREAM(lg(), "Inavlid Sensor Data Type: " << (int) sensor.value_type);
         }
     }
 }
@@ -1161,7 +1161,7 @@ void plan_callback(const nav_msgs::msg::Path::ConstSharedPtr &msg) {
 }
 
 void goal_callback(const geometry_msgs::msg::PoseStamped::ConstSharedPtr &msg) {
-    RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] goal received, implement display "
+    RCLCPP_WARN_STREAM(lg(), "goal received, implement display "
                              << msg->pose.position.x << "," << msg->pose.position.y);
 }
 
@@ -1186,7 +1186,7 @@ static void send_e3_actions_list() {
     kv_msg.data_unit = static_cast<uint8_t>(e3::BYTE);
     kv_msg.payload = payload;
     send_e3kv(kv_msg);
-    RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] Actions list sent: " << keys.size() << " keys to ESPHome");
+    RCLCPP_INFO_STREAM(lg(), "Actions list sent: " << keys.size() << " keys to ESPHome");
 }
 
 static void on_rx_e3kv(const e3_lib::msg::E3KVInput::ConstSharedPtr &msg) {
@@ -1199,10 +1199,10 @@ static void on_rx_e3kv(const e3_lib::msg::E3KVInput::ConstSharedPtr &msg) {
             if (action_pub) {
                 action_pub->publish(action_msg);
             }
-            RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] E3 command: key=0x" << std::hex << msg->key
+            RCLCPP_INFO_STREAM(lg(), "E3 command: key=0x" << std::hex << msg->key
                                       << " -> action_id=" << it->second);
         } else {
-            RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] E3 command: key=0x" << std::hex << msg->key
+            RCLCPP_WARN_STREAM(lg(), "E3 command: key=0x" << std::hex << msg->key
                                       << " (no action mapping)");
         }
     }
@@ -1213,7 +1213,7 @@ void registerActions(const std::shared_ptr<rmw_request_id_t> request_header,
                      std::shared_ptr<xbot_msgs::srv::RegisterActionsSrv::Response> res) {
     (void)request_header;
 
-    RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] new actions registered: " << req->node_prefix << " registered "
+    RCLCPP_INFO_STREAM(lg(), "new actions registered: " << req->node_prefix << " registered "
                              << req->actions.size() << " actions.");
 
     registered_actions[req->node_prefix] = req->actions;
@@ -1318,7 +1318,7 @@ std::string readStringParameter(const std::string &name, const std::string &def)
         return def;
     }
     if (value.get_type() != rclcpp::ParameterType::PARAMETER_STRING) {
-        RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] parameter '" << name << "' is " << value.get_type_name()
+        RCLCPP_WARN_STREAM(lg(), "parameter '" << name << "' is " << value.get_type_name()
                                   << ", not a string — using " << def);
         return def;
     }
@@ -1332,12 +1332,12 @@ bool readBoolParameter(const std::string &name, bool def) {
     }
     bool out = def;
     if (!coerceBool(value, out)) {
-        RCLCPP_WARN_STREAM(lg(), "[xbot_monitoring] parameter '" << name << "' is not a bool ("
+        RCLCPP_WARN_STREAM(lg(), "parameter '" << name << "' is not a bool ("
                                   << value.get_type_name() << ") — using " << (def ? "true" : "false"));
         return def;
     }
     if (value.get_type() == rclcpp::ParameterType::PARAMETER_STRING) {
-        RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] parameter '" << name << "' arrived as the string \""
+        RCLCPP_INFO_STREAM(lg(), "parameter '" << name << "' arrived as the string \""
                                  << value.as_string() << "\" — read as " << (out ? "true" : "false"));
     }
     return out;
@@ -1361,7 +1361,7 @@ void discovery_tick() {
     } catch (const std::exception &e) {
         // The graph cache can throw while the context is going away. That is a shutdown, not a
         // fault: say nothing louder than debug and let the next check end the timer.
-        RCLCPP_DEBUG_STREAM(lg(), "[xbot_monitoring] topic list unavailable: " << e.what());
+        RCLCPP_DEBUG_STREAM(lg(), "topic list unavailable: " << e.what());
         return;
     }
 
@@ -1373,11 +1373,11 @@ void discovery_tick() {
             return;
         }
 
-        RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] Found new sensor topic " << item.first);
+        RCLCPP_INFO_STREAM(lg(), "Found new sensor topic " << item.first);
         active_subscribers[item.first] = n->create_subscription<xbot_msgs::msg::SensorInfo>(
             item.first, rclcpp::QoS(1).transient_local(),
             [topic = item.first](const xbot_msgs::msg::SensorInfo::ConstSharedPtr &msg) {
-                RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] Got sensor info for sensor on topic " << msg->sensor_name
+                RCLCPP_INFO_STREAM(lg(), "Got sensor info for sensor on topic " << msg->sensor_name
                                           << " on topic " << topic);
                 auto exist = found_sensors.count(topic);
 
@@ -1423,7 +1423,7 @@ void shutdownCleanly() {
             client_->disconnect(std::chrono::milliseconds(1000));
         }
     } catch (const mqtt::exception &e) {
-        RCLCPP_DEBUG_STREAM(lg(), "[xbot_monitoring] MQTT disconnect: " << e.what());
+        RCLCPP_DEBUG_STREAM(lg(), "MQTT disconnect: " << e.what());
     }
     if (discovery_timer) {
         discovery_timer->cancel();
@@ -1500,7 +1500,7 @@ int main(int argc, char **argv) {
     external_mqtt_password = readStringParameter("external_mqtt_password", "");
 
     if(external_mqtt_enable) {
-        RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] Using extnernal MQTT broker: " << external_mqtt_hostname
+        RCLCPP_INFO_STREAM(lg(), "Using extnernal MQTT broker: " << external_mqtt_hostname
                                  << ":" << external_mqtt_port << " with topic prefix: " + external_mqtt_topic_prefix);
     }
 
@@ -1586,7 +1586,7 @@ int main(int argc, char **argv) {
     }
     if (!rclcpp::ok()) {
         // Interrupted inside that wait. This is one of the two measured shutdown timings.
-        RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] interrupted while waiting for /mower_logic — exiting");
+        RCLCPP_INFO_STREAM(lg(), "interrupted while waiting for /mower_logic — exiting");
         shutdownCleanly();
         return 0;
     }
@@ -1601,7 +1601,7 @@ int main(int argc, char **argv) {
     if (!rclcpp::ok()) {
         // A signal landed inside the MQTT connect (Paho blocks there until it connects or times
         // out). Do not publish through the callbacks that connect() may already have armed.
-        RCLCPP_INFO_STREAM(lg(), "[xbot_monitoring] interrupted during the MQTT connect — exiting");
+        RCLCPP_INFO_STREAM(lg(), "interrupted during the MQTT connect — exiting");
         shutdownCleanly();
         return 0;
     }

@@ -249,7 +249,7 @@ bool readParamNumber(const std::string &name, double &out) {
       out = static_cast<double>(p.as_int());
       return true;
     default:
-      RCLCPP_WARN_STREAM(mm_logger(), "[mower_map_service] parameter '" << name << "' is set but is not a number ("
+      RCLCPP_WARN_STREAM(mm_logger(), "parameter '" << name << "' is set but is not a number ("
                                                 << p.get_name() << "). Using the default.");
       return false;
   }
@@ -259,7 +259,7 @@ bool readParamBool(const std::string &name, bool &out) {
   rclcpp::Parameter p = ros_node->get_parameter(name);
   if (p.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET) return false;
   if (p.get_type() != rclcpp::ParameterType::PARAMETER_BOOL) {
-    RCLCPP_WARN_STREAM(mm_logger(), "[mower_map_service] parameter '" << name << "' is set but is not a boolean. "
+    RCLCPP_WARN_STREAM(mm_logger(), "parameter '" << name << "' is set but is not a boolean. "
                                               "Using the default.");
     return false;
   }
@@ -271,7 +271,7 @@ bool readParamString(const std::string &name, std::string &out) {
   rclcpp::Parameter p = ros_node->get_parameter(name);
   if (p.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET) return false;
   if (p.get_type() != rclcpp::ParameterType::PARAMETER_STRING) {
-    RCLCPP_WARN_STREAM(mm_logger(), "[mower_map_service] parameter '" << name << "' is set but is not a string. "
+    RCLCPP_WARN_STREAM(mm_logger(), "parameter '" << name << "' is set but is not a string. "
                                               "Using the default.");
     return false;
   }
@@ -339,7 +339,7 @@ void publishMapMonitoring() {
 
   xbot_monitoring_map_pub->publish(xb_map);
   double t2 = now_seconds();
-  RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Publish map in " << (t2 - t1) << " s");
+  RCLCPP_INFO_STREAM(mm_logger(), "Publish map in " << (t2 - t1) << " s");
 }
 
 /**
@@ -397,7 +397,7 @@ void visualizeAreas() {
     marker.pose = docking_point;
     // PORT: ROS 1 generated operator<< for message types; rclcpp does not. Same fields,
     // printed in the same order.
-    RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] docking pose: " << docking_point.position.x << ", "
+    RCLCPP_INFO_STREAM(mm_logger(), "docking pose: " << docking_point.position.x << ", "
                                               << docking_point.position.y << ", " << docking_point.position.z << " q("
                                               << docking_point.orientation.w << ", " << docking_point.orientation.x
                                               << ", " << docking_point.orientation.y << ", "
@@ -411,7 +411,7 @@ void visualizeAreas() {
 
   map_server_viz_array_pub->publish(markerArray);
   double t2 = now_seconds();
-  RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Visualize map areas in " << (t2 - t1) << " s");
+  RCLCPP_INFO_STREAM(mm_logger(), "Visualize map areas in " << (t2 - t1) << " s");
 }
 
 double area(mower_map::msg::MapArea &inArea) {
@@ -423,13 +423,13 @@ double area(mower_map::msg::MapArea &inArea) {
 }
 
 void analyzeMap() {
-  RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Map areas");
+  RCLCPP_INFO_STREAM(mm_logger(), "Map areas");
   double mowArea = 0;
   double porhibitiedArea = 0;
   double navArea = 0;
   for (auto &a : areas) {
     double area_m2 = area(a);
-    RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Name " << a.name << ", Type " << (int)a.area_type
+    RCLCPP_INFO_STREAM(mm_logger(), "Name " << a.name << ", Type " << (int)a.area_type
                                       << ", Area " << area_m2);
     if (a.area_type == mower_map::msg::MapArea::AREA_MOWING) {
       mowArea += area_m2;
@@ -440,7 +440,7 @@ void analyzeMap() {
     } else {
     }
   }
-  RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Total Area Mowing " << mowArea << ", Phohibited "
+  RCLCPP_INFO_STREAM(mm_logger(), "Total Area Mowing " << mowArea << ", Phohibited "
                                       << porhibitiedArea << ", Navigation " << navArea);
 }
 
@@ -459,7 +459,7 @@ bool simplifyArea(double areaPerimeterTolerance, mower_map::msg::MapArea &inArea
   // select single max area polygon
   Polygon *singleSimplePolygon = nullptr;
   if (simplifiedPolygons.size() != 1) {
-    RCLCPP_WARN_STREAM(mm_logger(), "[mower_map_service] Self intersecting area found " << inArea.name);
+    RCLCPP_WARN_STREAM(mm_logger(), "Self intersecting area found " << inArea.name);
     double maxArea = 0;
     for (auto &p : simplifiedPolygons) {
       double area = p.area();
@@ -470,20 +470,20 @@ bool simplifyArea(double areaPerimeterTolerance, mower_map::msg::MapArea &inArea
     }
     if (singleSimplePolygon == nullptr) {
       RCLCPP_WARN_STREAM(mm_logger(),
-                         "[mower_map_service] No simple polygon with positive area was selected after simplification. "
+                         "No simple polygon with positive area was selected after simplification. "
                          "Original "
                              << inArea.name << " area was " << unscale(unscale(poly.area())) << " m2");
       return false;
     } else {
       RCLCPP_INFO_STREAM(mm_logger(),
-                         "[mower_map_service] Selected polygon with max positive area after simplification. Original "
+                         "Selected polygon with max positive area after simplification. Original "
                              << inArea.name << " area was " << unscale(unscale(poly.area())) << " m2 selected "
                              << unscale(unscale(singleSimplePolygon->area())) << " m2");
     }
   } else {
     singleSimplePolygon = &simplifiedPolygons.at(0);
   }
-  RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Reduced resolution of area " << inArea.name << " from "
+  RCLCPP_INFO_STREAM(mm_logger(), "Reduced resolution of area " << inArea.name << " from "
                                         << pointsCountBefore << " to " << singleSimplePolygon->points.size());
   // convert back to geometry_msg
   inArea.area.points.clear();
@@ -545,8 +545,8 @@ void buildMap() {
   origin.x() = (maxX + minX) / 2.0;
   origin.y() = (maxY + minY) / 2.0;
 
-  RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Map Position: x=" << origin.x() << ", y=" << origin.y());
-  RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Map Size: x=" << (maxX - minX) << ", y=" << (maxY - minY));
+  RCLCPP_INFO_STREAM(mm_logger(), "Map Position: x=" << origin.x() << ", y=" << origin.y());
+  RCLCPP_INFO_STREAM(mm_logger(), "Map Size: x=" << (maxX - minX) << ", y=" << (maxY - minY));
 
   map.setGeometry(grid_map::Length(maxX - minX, maxY - minY), mapResolution, origin);
   map.setTimestamp(ros_node->get_clock()->now().nanoseconds());
@@ -654,7 +654,7 @@ void buildMap() {
   grid_map::GridMapRosConverter::toOccupancyGrid(map, "navigation_area", 0.0, 1.0, msg);
   map_pub->publish(msg);
   double t2 = now_seconds();
-  RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Build map in " << (t2 - t1) << " s");
+  RCLCPP_INFO_STREAM(mm_logger(), "Build map in " << (t2 - t1) << " s");
 
   publishMapMonitoring();
   visualizeAreas();
@@ -705,7 +705,7 @@ void saveMapToGeoJsonFile(const std::string &filename) {
     try {
       robot_localization::navsat_conversions::UTMtoLL(n, e, base_point_zone_, lat, lon);
     } catch (GeographicLib::GeographicErr &ex) {
-      RCLCPP_ERROR_STREAM(mm_logger(), "[mower_map_service] Convert docking point UTM to LL coordinates fail "
+      RCLCPP_ERROR_STREAM(mm_logger(), "Convert docking point UTM to LL coordinates fail "
                                             << ex.what() << " " << e << "E, " << n << "N, " << base_point_zone_);
       throw;
     }
@@ -795,7 +795,7 @@ void saveMapToGeoJsonFile(const std::string &filename) {
       try {
         robot_localization::navsat_conversions::UTMtoLL(n, e, base_point_zone_, lat, lon);
       } catch (GeographicLib::GeographicErr &ex) {
-        RCLCPP_ERROR_STREAM(mm_logger(), "[mower_map_service] Convert area point UTM to LL coordinates fail "
+        RCLCPP_ERROR_STREAM(mm_logger(), "Convert area point UTM to LL coordinates fail "
                                               << ex.what() << " " << e << "E, " << n << "N, " << base_point_zone_);
         throw;
       }
@@ -823,21 +823,21 @@ void saveMapToGeoJsonFile(const std::string &filename) {
 }
 
 void saveMapToFile(const std::string &filename) {
-  RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Saving map to " << filename);
+  RCLCPP_INFO_STREAM(mm_logger(), "Saving map to " << filename);
   double t1 = now_seconds();
   if (ends_with(filename, ".bag")) {
     // PORT-E: the ROS 1 code wrote a bag here. There is no bag writer on this line, so the
     // request is refused by name instead of silently saving nothing.
-    RCLCPP_ERROR_STREAM(mm_logger(), "[mower_map_service] Save to unsupported file format " << filename
+    RCLCPP_ERROR_STREAM(mm_logger(), "Save to unsupported file format " << filename
                                                 << " (bag maps are not supported on the ROS 2 line; expected *.geojson)");
   } else if (ends_with(filename, ".geojson")) {
     saveMapToGeoJsonFile(filename);
   } else {
-    RCLCPP_ERROR_STREAM(mm_logger(), "[mower_map_service] Save to unsupported file format " << filename
+    RCLCPP_ERROR_STREAM(mm_logger(), "Save to unsupported file format " << filename
                                                 << " (expected *.geojson)");
   }
   double t2 = now_seconds();
-  RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Saved " << areas.size() << " areas to file in " << (t2 - t1)
+  RCLCPP_INFO_STREAM(mm_logger(), "Saved " << areas.size() << " areas to file in " << (t2 - t1)
                                       << " s");
 }
 
@@ -858,7 +858,7 @@ void setBasePoint(bool has_bp, double lon, double lat, double height) {
     try {
       robot_localization::navsat_conversions::LLtoUTM(lat, lon, n, e, zone);
     } catch (GeographicLib::GeographicErr &ex) {
-      RCLCPP_ERROR_STREAM(mm_logger(), "[mower_map_service] Convert base point LL to UTM coordinates fail "
+      RCLCPP_ERROR_STREAM(mm_logger(), "Convert base point LL to UTM coordinates fail "
                                             << ex.what() << " LL(" << lon << "E, " << lat << "N, " << height << ")");
       throw;
     }
@@ -872,7 +872,7 @@ void setBasePoint(bool has_bp, double lon, double lat, double height) {
     base_point_u_ = NAN;
     base_point_zone_ = "";
   }
-  RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Stored a new base point LL(" << lon << "E, " << lat << "N, "
+  RCLCPP_INFO_STREAM(mm_logger(), "Stored a new base point LL(" << lon << "E, " << lat << "N, "
                                         << height << ") AbsUTM(" << base_point_e_ << "x, " << base_point_n_ << "y, "
                                         << base_point_u_ << "z, " << base_point_zone_ << ")");
 
@@ -886,7 +886,7 @@ void setBasePoint(bool has_bp, double lon, double lat, double height) {
   // signal ROS 1 had.
   if (!setDatumClient->service_is_ready()) {
     RCLCPP_WARN_STREAM(mm_logger(),
-                       "[mower_map_service] Skip publishing base_point because setDatum service is not available");
+                       "Skip publishing base_point because setDatum service is not available");
     return;
   }
 
@@ -899,10 +899,10 @@ void setBasePoint(bool has_bp, double lon, double lat, double height) {
     req->longitute = base_point.x;
     req->latitude = base_point.y;
     req->height = base_point.z;
-    RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Publishing base_point");
+    RCLCPP_INFO_STREAM(mm_logger(), "Publishing base_point");
   } else {
     req->revert_default = true;
-    RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Reverting base_point to defaults");
+    RCLCPP_INFO_STREAM(mm_logger(), "Reverting base_point to defaults");
   }
 
   auto future = setDatumClient->async_send_request(req);
@@ -915,9 +915,9 @@ void setBasePoint(bool has_bp, double lon, double lat, double height) {
   }
   if (!completed) {
     if (has_base_point) {
-      RCLCPP_WARN_STREAM(mm_logger(), "[mower_map_service] base_point was not published!");
+      RCLCPP_WARN_STREAM(mm_logger(), "base_point was not published!");
     } else {
-      RCLCPP_WARN_STREAM(mm_logger(), "[mower_map_service] base_point revert fail");
+      RCLCPP_WARN_STREAM(mm_logger(), "base_point revert fail");
     }
   }
 }
@@ -955,27 +955,27 @@ void readMapFromGeoJsonFile(const std::string &filename) {
   for (auto &feature_json : features_json) {
     if (feature_json["type"] != "Feature") {
       RCLCPP_WARN_STREAM(mm_logger(),
-                         "[mower_map_service] Load GeoJSON skipping " << feature_json["type"] << " element");
+                         "Load GeoJSON skipping " << feature_json["type"] << " element");
       continue;
     }
     if (!feature_json.contains("geometry")) {
-      RCLCPP_WARN_STREAM(mm_logger(), "[mower_map_service] Load GeoJSON skipping Feature element without 'geometry'");
+      RCLCPP_WARN_STREAM(mm_logger(), "Load GeoJSON skipping Feature element without 'geometry'");
       continue;
     }
     json geometry_json = feature_json["geometry"];
     if (!geometry_json.contains("coordinates")) {
       RCLCPP_WARN_STREAM(mm_logger(),
-                         "[mower_map_service] Load GeoJSON skipping Feature element without 'geometry' 'coordinates'");
+                         "Load GeoJSON skipping Feature element without 'geometry' 'coordinates'");
       continue;
     }
     json coordinates_json = geometry_json["coordinates"];
     if (!geometry_json.contains("type")) {
       RCLCPP_WARN_STREAM(mm_logger(),
-                         "[mower_map_service] Load GeoJSON skipping Feature element without 'geometry' 'type'");
+                         "Load GeoJSON skipping Feature element without 'geometry' 'type'");
       continue;
     }
     if (!feature_json.contains("properties")) {
-      RCLCPP_WARN_STREAM(mm_logger(), "[mower_map_service] Load GeoJSON skipping Feature element without 'properties'");
+      RCLCPP_WARN_STREAM(mm_logger(), "Load GeoJSON skipping Feature element without 'properties'");
       continue;
     }
     json properties_json = feature_json["properties"];
@@ -991,7 +991,7 @@ void readMapFromGeoJsonFile(const std::string &filename) {
       double lon = coordinates_json[0];
       double lat = coordinates_json[1];
       double height = coordinates_json[2];
-      RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Load GeoJSON found a base point LL(" << lon << "E, " << lat
+      RCLCPP_INFO_STREAM(mm_logger(), "Load GeoJSON found a base point LL(" << lon << "E, " << lat
                                                   << "N, " << height << ")");
       setBasePoint(true, lon, lat, height);
       break;
@@ -1010,27 +1010,27 @@ void readMapFromGeoJsonFile(const std::string &filename) {
   for (auto &feature_json : features_json) {
     if (feature_json["type"] != "Feature") {
       RCLCPP_WARN_STREAM(mm_logger(),
-                         "[mower_map_service] Load GeoJSON skipping " << feature_json["type"] << " element");
+                         "Load GeoJSON skipping " << feature_json["type"] << " element");
       continue;
     }
     if (!feature_json.contains("geometry")) {
-      RCLCPP_WARN_STREAM(mm_logger(), "[mower_map_service] Load GeoJSON skipping Feature element without 'geometry'");
+      RCLCPP_WARN_STREAM(mm_logger(), "Load GeoJSON skipping Feature element without 'geometry'");
       continue;
     }
     json geometry_json = feature_json["geometry"];
     if (!geometry_json.contains("coordinates")) {
       RCLCPP_WARN_STREAM(mm_logger(),
-                         "[mower_map_service] Load GeoJSON skipping Feature element without 'geometry' 'coordinates'");
+                         "Load GeoJSON skipping Feature element without 'geometry' 'coordinates'");
       continue;
     }
     json coordinates_json = geometry_json["coordinates"];
     if (!geometry_json.contains("type")) {
       RCLCPP_WARN_STREAM(mm_logger(),
-                         "[mower_map_service] Load GeoJSON skipping Feature element without 'geometry' 'type'");
+                         "Load GeoJSON skipping Feature element without 'geometry' 'type'");
       continue;
     }
     if (!feature_json.contains("properties")) {
-      RCLCPP_WARN_STREAM(mm_logger(), "[mower_map_service] Load GeoJSON skipping Feature element without 'properties'");
+      RCLCPP_WARN_STREAM(mm_logger(), "Load GeoJSON skipping Feature element without 'properties'");
       continue;
     }
     json properties_json = feature_json["properties"];
@@ -1061,7 +1061,7 @@ void readMapFromGeoJsonFile(const std::string &filename) {
       try {
         robot_localization::navsat_conversions::LLtoUTM(lat, lon, n, e, zone);
       } catch (GeographicLib::GeographicErr &ex) {
-        RCLCPP_ERROR_STREAM(mm_logger(), "[mower_map_service] Convert docking point LL to UTM coordinates fail "
+        RCLCPP_ERROR_STREAM(mm_logger(), "Convert docking point LL to UTM coordinates fail "
                                               << ex.what() << " " << lon << "E, " << lat << "N, " << height);
         throw;
       }
@@ -1085,28 +1085,28 @@ void readMapFromGeoJsonFile(const std::string &filename) {
       docking_point.orientation.y = orientation_json[2];
       docking_point.orientation.z = orientation_json[3];
 
-      RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Load GeoJSON found a docking point LL(" << lon << "E, "
+      RCLCPP_INFO_STREAM(mm_logger(), "Load GeoJSON found a docking point LL(" << lon << "E, "
                                                   << lat << "N, " << height << ") RelUTM(" << e << "x, " << n << "y, "
                                                   << u << "z, " << zone << ")");
       has_docking_point = true;
     } else if (properties_json.contains("area_type")) {
       //we found area
       if (!properties_json["area_type"].is_number_integer()) {
-        RCLCPP_WARN_STREAM(mm_logger(), "[mower_map_service] Load GeoJSON skipping area with non-integer area_type property");
+        RCLCPP_WARN_STREAM(mm_logger(), "Load GeoJSON skipping area with non-integer area_type property");
         continue;
       }
       if (geometry_json["type"] != "Polygon") {
         RCLCPP_WARN_STREAM(mm_logger(),
-                           "[mower_map_service] Load GeoJSON skipping area on unknown geometry type " << geometry_json["type"]);
+                           "Load GeoJSON skipping area on unknown geometry type " << geometry_json["type"]);
         continue;
       }
       if (!properties_json.contains("name") || !properties_json["name"].is_string()) {
-        RCLCPP_WARN_STREAM(mm_logger(), "[mower_map_service] Load GeoJSON skipping area without name");
+        RCLCPP_WARN_STREAM(mm_logger(), "Load GeoJSON skipping area without name");
         continue;
       }
       if (!coordinates_json.is_array() || coordinates_json.size() != 1) {
         RCLCPP_WARN_STREAM(mm_logger(),
-                           "[mower_map_service] Load GeoJSON skipping area Polygon with non-array 'coordinates' or "
+                           "Load GeoJSON skipping area Polygon with non-array 'coordinates' or "
                            "array size > 1");
         continue;
       }
@@ -1122,14 +1122,14 @@ void readMapFromGeoJsonFile(const std::string &filename) {
       for (auto &coordinates_array_json : coordinates_json) {
         if (!coordinates_array_json.is_array()) {
           RCLCPP_WARN_STREAM(mm_logger(),
-                             "[mower_map_service] Load GeoJSON skipping area Polygon with non-array of array "
+                             "Load GeoJSON skipping area Polygon with non-array of array "
                              "'coordinates'");
           continue;
         }
         for (auto &coordinates_array_array_json : coordinates_array_json) {
           if (!coordinates_array_array_json.is_array() || coordinates_array_array_json.size() != 2) {
             RCLCPP_WARN_STREAM(mm_logger(),
-                               "[mower_map_service] Load GeoJSON skipping area Polygon with non-array of array of "
+                               "Load GeoJSON skipping area Polygon with non-array of array of "
                                "array of size 2 'coordinates'");
             continue;
           }
@@ -1141,7 +1141,7 @@ void readMapFromGeoJsonFile(const std::string &filename) {
           try {
             robot_localization::navsat_conversions::LLtoUTM(lat, lon, n, e, zone);
           } catch (GeographicLib::GeographicErr &ex) {
-            RCLCPP_ERROR_STREAM(mm_logger(), "[mower_map_service] Convert area point LL to UTM coordinates fail "
+            RCLCPP_ERROR_STREAM(mm_logger(), "Convert area point LL to UTM coordinates fail "
                                                   << ex.what() << " " << lon << "E, " << lat << "N");
             throw;
           }
@@ -1167,7 +1167,7 @@ void readMapFromGeoJsonFile(const std::string &filename) {
       }
     } else {
       RCLCPP_WARN_STREAM(mm_logger(),
-                         "[mower_map_service] Load GeoJSON skipping Feature element without 'area_type' property or "
+                         "Load GeoJSON skipping Feature element without 'area_type' property or "
                          "'name' is unknown");
       continue;
     }
@@ -1179,22 +1179,22 @@ void readMapFromFile(const std::string &filename, bool append = false) {
     areas.clear();
   }
   double t1 = now_seconds();
-  RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Start load map from file " << filename);
+  RCLCPP_INFO_STREAM(mm_logger(), "Start load map from file " << filename);
   if (ends_with(filename, ".bag")) {
     // PORT-E: the ROS 1 code loaded the map from a bag here. There is no bag reader on this
     // line, so the load fails loudly rather than producing an empty map, which is what the
     // ROS 1 code would have done with an unreadable file.
-    RCLCPP_ERROR_STREAM(mm_logger(), "[mower_map_service] Map file " << filename
+    RCLCPP_ERROR_STREAM(mm_logger(), "Map file " << filename
                                           << " is a bag. Bag maps are not supported on the ROS 2 line; convert the map "
                                           << "to .geojson (see this package's README.md, Storage).");
   } else if (ends_with(filename, ".geojson")) {
     try {
       readMapFromGeoJsonFile(filename);
     } catch (std::exception &ex) {
-      RCLCPP_ERROR_STREAM(mm_logger(), "[mower_map_service] Load GeoJSON failed: " << ex.what());
+      RCLCPP_ERROR_STREAM(mm_logger(), "Load GeoJSON failed: " << ex.what());
     }
   } else {
-    RCLCPP_ERROR_STREAM(mm_logger(), "[mower_map_service] Unsupported map file " << filename
+    RCLCPP_ERROR_STREAM(mm_logger(), "Unsupported map file " << filename
                                           << " (expected *.geojson)");
   }
 
@@ -1202,7 +1202,7 @@ void readMapFromFile(const std::string &filename, bool append = false) {
   if (!has_base_point) {
     if (!has_datum) {
       if (map_mode == Mode::ABSOLUTE) {
-        RCLCPP_WARN_STREAM(mm_logger(), "[mower_map_service] datum_lat, datum_long, datum_height parameeters are "
+        RCLCPP_WARN_STREAM(mm_logger(), "datum_lat, datum_long, datum_height parameeters are "
                                              "required for save in geojson format in absolute mode");
       }
       setBasePoint(false, NAN, NAN, NAN);
@@ -1212,10 +1212,10 @@ void readMapFromFile(const std::string &filename, bool append = false) {
   }
 
   if (!has_docking_point) {
-    RCLCPP_WARN_STREAM(mm_logger(), "[mower_map_service] Loaded map missing docking_point");
+    RCLCPP_WARN_STREAM(mm_logger(), "Loaded map missing docking_point");
   }
   double t2 = now_seconds();
-  RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Loaded " << areas.size() << " areas from file in " << (t2 - t1)
+  RCLCPP_INFO_STREAM(mm_logger(), "Loaded " << areas.size() << " areas from file in " << (t2 - t1)
                                       << " s");
   analyzeMap();
 
@@ -1305,7 +1305,7 @@ void generateTestMap() {
     areas.push_back(prohibited2_area);
   }
 
-  RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Generated test map");
+  RCLCPP_INFO_STREAM(mm_logger(), "Generated test map");
 }
 
 // PORT-C: every handler below used to `return false` to fail the service call. A rosidl
@@ -1315,7 +1315,7 @@ void generateTestMap() {
 
 void addMowingArea(const std::shared_ptr<mower_map::srv::AddMowingAreaSrv::Request> req,
                    std::shared_ptr<mower_map::srv::AddMowingAreaSrv::Response> res) {
-  RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Got addMowingArea call");
+  RCLCPP_INFO_STREAM(mm_logger(), "Got addMowingArea call");
 
   // The ROS 1 handler mutated its own `req`. rclcpp hands the request in as const, so the
   // same mutation happens on a local copy and the stored area is identical.
@@ -1350,11 +1350,11 @@ void addMowingArea(const std::shared_ptr<mower_map::srv::AddMowingAreaSrv::Reque
     } while (nameIsBusy);
 
     area.name = newNameStr;
-    RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] New area name " << area.name);
+    RCLCPP_INFO_STREAM(mm_logger(), "New area name " << area.name);
   }
 
   if (areaPerimeterTolerance > 0 && !simplifyArea(areaPerimeterTolerance, area)) {
-    RCLCPP_ERROR_STREAM(mm_logger(), "[mower_map_service] add_mowing_area refused: simplification produced no usable "
+    RCLCPP_ERROR_STREAM(mm_logger(), "add_mowing_area refused: simplification produced no usable "
                                           "polygon for " << area.name);
     return;
   }
@@ -1367,7 +1367,7 @@ void addMowingArea(const std::shared_ptr<mower_map::srv::AddMowingAreaSrv::Reque
 
 void getMowingAreas(const std::shared_ptr<mower_map::srv::GetMowingAreasSrv::Request> req,
                     std::shared_ptr<mower_map::srv::GetMowingAreasSrv::Response> res) {
-  RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Got getMowingsArea call");
+  RCLCPP_INFO_STREAM(mm_logger(), "Got getMowingsArea call");
 
   for (auto &area : areas) {
     if (area.area_type == mower_map::msg::MapArea::AREA_MOWING) {
@@ -1376,20 +1376,20 @@ void getMowingAreas(const std::shared_ptr<mower_map::srv::GetMowingAreasSrv::Req
   }
 
   if (res->areas.empty()) {
-    RCLCPP_WARN_STREAM(mm_logger(), "[mower_map_service] get_mowing_areas returned no areas (ROS 1 failed the call here)");
+    RCLCPP_WARN_STREAM(mm_logger(), "get_mowing_areas returned no areas (ROS 1 failed the call here)");
   }
 }
 
 void getMowingArea(const std::shared_ptr<mower_map::srv::GetMowingAreaSrv::Request> req,
                    std::shared_ptr<mower_map::srv::GetMowingAreaSrv::Response> res) {
-  RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Got getMowingArea call: " << req->name);
+  RCLCPP_INFO_STREAM(mm_logger(), "Got getMowingArea call: " << req->name);
 
   bool found = false;
   for (auto &area : areas) {
     if (area.area_type == mower_map::msg::MapArea::AREA_MOWING) {
       if (area.name == req->name) {
         if (found) {
-          RCLCPP_WARN_STREAM(mm_logger(), "[mower_map_service] Area with duplicate name found: " << req->name);
+          RCLCPP_WARN_STREAM(mm_logger(), "Area with duplicate name found: " << req->name);
         }
         res->area = area;
         found = true;
@@ -1400,16 +1400,16 @@ void getMowingArea(const std::shared_ptr<mower_map::srv::GetMowingAreaSrv::Reque
   }
 
   if (!found) {
-    RCLCPP_ERROR_STREAM(mm_logger(), "[mower_map_service] No mowing area with name: " << req->name);
+    RCLCPP_ERROR_STREAM(mm_logger(), "No mowing area with name: " << req->name);
   }
 }
 
 void deleteMowingArea(const std::shared_ptr<mower_map::srv::DeleteMowingAreaSrv::Request> req,
                       std::shared_ptr<mower_map::srv::DeleteMowingAreaSrv::Response> res) {
-  RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Got delete area call with index: " << req->index);
+  RCLCPP_INFO_STREAM(mm_logger(), "Got delete area call with index: " << req->index);
 
   if (req->index >= areas.size()) {
-    RCLCPP_ERROR_STREAM(mm_logger(), "[mower_map_service] No area with index: " << req->index);
+    RCLCPP_ERROR_STREAM(mm_logger(), "No area with index: " << req->index);
     return;
   }
 
@@ -1421,10 +1421,10 @@ void deleteMowingArea(const std::shared_ptr<mower_map::srv::DeleteMowingAreaSrv:
 
 void convertToNavigationArea(const std::shared_ptr<mower_map::srv::ConvertToNavigationAreaSrv::Request> req,
                              std::shared_ptr<mower_map::srv::ConvertToNavigationAreaSrv::Response> res) {
-  RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Got convert to nav area call with index: " << req->index);
+  RCLCPP_INFO_STREAM(mm_logger(), "Got convert to nav area call with index: " << req->index);
 
   if (req->index >= areas.size()) {
-    RCLCPP_ERROR_STREAM(mm_logger(), "[mower_map_service] No mowing area with index: " << req->index);
+    RCLCPP_ERROR_STREAM(mm_logger(), "No mowing area with index: " << req->index);
     return;
   }
 
@@ -1440,14 +1440,14 @@ void appendMapFromFile(const std::shared_ptr<mower_map::srv::AppendMapSrv::Reque
   // named reason. A service that silently disappears from `ros2 service list` is worse than
   // one that says no, because a caller cannot tell a removed feature from a broken one. The
   // request field keeps its ROS 1 name `bagfile` for the same reason.
-  RCLCPP_ERROR_STREAM(mm_logger(), "[mower_map_service] append_maps is not available on the ROS 2 line: the map store "
+  RCLCPP_ERROR_STREAM(mm_logger(), "append_maps is not available on the ROS 2 line: the map store "
                                         "was a rosbag1 container and rosbag1 has no ROS 2 release. Requested file: "
                                         << req->bagfile << ". Convert the map to .geojson and load it as map_filename.");
 }
 
 void setDockingPoint(const std::shared_ptr<mower_map::srv::SetDockingPointSrv::Request> req,
                      std::shared_ptr<mower_map::srv::SetDockingPointSrv::Response> res) {
-  RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Setting Docking Point");
+  RCLCPP_INFO_STREAM(mm_logger(), "Setting Docking Point");
 
   docking_point = req->docking_pose;
   has_docking_point = true;
@@ -1458,19 +1458,19 @@ void setDockingPoint(const std::shared_ptr<mower_map::srv::SetDockingPointSrv::R
 
 void getDockingPoint(const std::shared_ptr<mower_map::srv::GetDockingPointSrv::Request> req,
                      std::shared_ptr<mower_map::srv::GetDockingPointSrv::Response> res) {
-  RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Getting Docking Point");
+  RCLCPP_INFO_STREAM(mm_logger(), "Getting Docking Point");
 
   res->docking_pose = docking_point;
 
   if (!has_docking_point) {
-    RCLCPP_WARN_STREAM(mm_logger(), "[mower_map_service] get_docking_point has no docking point stored (ROS 1 failed "
+    RCLCPP_WARN_STREAM(mm_logger(), "get_docking_point has no docking point stored (ROS 1 failed "
                                          "the call here)");
   }
 }
 
 void setNavPoint(const std::shared_ptr<mower_map::srv::SetNavPointSrv::Request> req,
                  std::shared_ptr<mower_map::srv::SetNavPointSrv::Response> res) {
-  RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Setting Nav Point");
+  RCLCPP_INFO_STREAM(mm_logger(), "Setting Nav Point");
 
   fake_obstacle_pose = req->nav_pose;
   show_fake_obstacle = true;
@@ -1480,7 +1480,7 @@ void setNavPoint(const std::shared_ptr<mower_map::srv::SetNavPointSrv::Request> 
 
 void clearNavPoint(const std::shared_ptr<mower_map::srv::ClearNavPointSrv::Request> req,
                    std::shared_ptr<mower_map::srv::ClearNavPointSrv::Response> res) {
-  RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Clearing Nav Point");
+  RCLCPP_INFO_STREAM(mm_logger(), "Clearing Nav Point");
 
   if (show_fake_obstacle) {
     show_fake_obstacle = false;
@@ -1491,7 +1491,7 @@ void clearNavPoint(const std::shared_ptr<mower_map::srv::ClearNavPointSrv::Reque
 
 void clearMap(const std::shared_ptr<mower_map::srv::ClearMapSrv::Request> req,
               std::shared_ptr<mower_map::srv::ClearMapSrv::Response> res) {
-  RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Clearing Map");
+  RCLCPP_INFO_STREAM(mm_logger(), "Clearing Map");
 
   areas.clear();
   has_docking_point = false;
@@ -1502,7 +1502,7 @@ void clearMap(const std::shared_ptr<mower_map::srv::ClearMapSrv::Request> req,
 
 void newMap(const std::shared_ptr<mower_map::srv::NewMapSrv::Request> req,
             std::shared_ptr<mower_map::srv::NewMapSrv::Response> res) {
-  RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Creating new map: " << req->map_name);
+  RCLCPP_INFO_STREAM(mm_logger(), "Creating new map: " << req->map_name);
 
   areas.clear();
   has_docking_point = false;
@@ -1554,27 +1554,27 @@ int main(int argc, char **argv) {
   ros_node->declare_parameter("map_filename", rclcpp::ParameterValue{}, untyped);
 
   if (!readParamNumber("areaPerimeterTolerance", areaPerimeterTolerance)) {
-    RCLCPP_WARN_STREAM(mm_logger(), "[mower_map_service] No areaPerimeterTolerance parameter specified. Using default "
+    RCLCPP_WARN_STREAM(mm_logger(), "No areaPerimeterTolerance parameter specified. Using default "
                                          << areaPerimeterTolerance);
   }
   if (areaPerimeterTolerance <= 0) {
     areaPerimeterTolerance = 0;
     RCLCPP_INFO_STREAM(mm_logger(),
-                       "[mower_map_service] areaPerimeterTolerance is set to 0. Area perimiter simplification is "
+                       "areaPerimeterTolerance is set to 0. Area perimiter simplification is "
                        "disabled.");
   } else if (areaPerimeterTolerance > 1) {
-    RCLCPP_FATAL_STREAM(mm_logger(), "[mower_map_service] areaPerimeterTolerance parameter is out of range [0-1]m");
+    RCLCPP_FATAL_STREAM(mm_logger(), "areaPerimeterTolerance parameter is out of range [0-1]m");
     teardown_rclcpp_objects();
     rclcpp::shutdown();
     return 1;
   }
 
   if (!readParamNumber("mapResolution", mapResolution)) {
-    RCLCPP_WARN_STREAM(mm_logger(), "[mower_map_service] No mapResolution parameter specified. Using default "
+    RCLCPP_WARN_STREAM(mm_logger(), "No mapResolution parameter specified. Using default "
                                          << mapResolution);
   }
   if (mapResolution <= 0 || mapResolution > 1) {
-    RCLCPP_FATAL_STREAM(mm_logger(), "[mower_map_service] mapResolution parameter is out of range (0-1]m");
+    RCLCPP_FATAL_STREAM(mm_logger(), "mapResolution parameter is out of range (0-1]m");
     teardown_rclcpp_objects();
     rclcpp::shutdown();
     return 1;
@@ -1584,7 +1584,7 @@ int main(int argc, char **argv) {
     // PORT-G: no std::boolalpha here. ROS 1 streamed a bool as 0/1 and this line is one of
     // the strings an operator greps for. "true"/"false" is nicer and is a log-format change
     // nobody asked for.
-    RCLCPP_WARN_STREAM(mm_logger(), "[mower_map_service] No simplifyOnLoad parameter specified. Using default "
+    RCLCPP_WARN_STREAM(mm_logger(), "No simplifyOnLoad parameter specified. Using default "
                                          << simplifyOnLoad);
   }
 
@@ -1608,43 +1608,43 @@ int main(int argc, char **argv) {
 
   std::string mode = "absolute";
   if (!readParamString("mode", mode)) {
-    RCLCPP_WARN_STREAM(mm_logger(), "[mower_map_service] No mode parameter specified. Using default " << mode);
+    RCLCPP_WARN_STREAM(mm_logger(), "No mode parameter specified. Using default " << mode);
   }
   if (mode == "absolute") {
-    RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Using absolute mode for maps");
+    RCLCPP_INFO_STREAM(mm_logger(), "Using absolute mode for maps");
     map_mode = Mode::ABSOLUTE;
     has_datum = true;
     has_datum &= readParamNumber("datum_lat", datum_lat);
     has_datum &= readParamNumber("datum_long", datum_long);
     has_datum &= readParamNumber("datum_height", datum_height);
     if (!has_datum) {
-      RCLCPP_ERROR_STREAM(mm_logger(), "[mower_map_service] You need to provide datum_lat and datum_long and "
+      RCLCPP_ERROR_STREAM(mm_logger(), "You need to provide datum_lat and datum_long and "
                                             "datum_height in order to use the absolute mode");
       teardown_rclcpp_objects();
       rclcpp::shutdown();
       return 2;
     }
   } else if (mode == "relative") {
-    RCLCPP_INFO_STREAM(mm_logger(), "[mower_map_service] Using relative mode for maps");
+    RCLCPP_INFO_STREAM(mm_logger(), "Using relative mode for maps");
     map_mode = Mode::RELATIVE;
     has_datum = false;
   } else {
-    RCLCPP_ERROR_STREAM(mm_logger(), "[mower_map_service] Unsupported map mode " << mode);
+    RCLCPP_ERROR_STREAM(mm_logger(), "Unsupported map mode " << mode);
     teardown_rclcpp_objects();
     rclcpp::shutdown();
     return 2;
   }
 
-  RCLCPP_INFO(mm_logger(), "[mower_map_service] Waiting for setDatum service");
+  RCLCPP_INFO(mm_logger(), "Waiting for setDatum service");
   // PORT-D: waitForExistence(8.0) -> wait_for_service(8s). Same bounded wait, same
   // "warn and carry on" outcome.
   if (!setDatumClient->wait_for_service(std::chrono::seconds(8))) {
-    RCLCPP_WARN(mm_logger(), "[mower_map_service] setDatum service not found");
+    RCLCPP_WARN(mm_logger(), "setDatum service not found");
   }
 
   map_filename = "map.geojson";
   if (!readParamString("map_filename", map_filename)) {
-    RCLCPP_WARN_STREAM(mm_logger(), "[mower_map_service] No map filename. Using default " << map_filename);
+    RCLCPP_WARN_STREAM(mm_logger(), "No map filename. Using default " << map_filename);
   }
 
   // Load the map file
