@@ -795,7 +795,7 @@ A `COLCON_IGNORE` inside a submodule belongs to the fork, so it **cannot be vers
 from this repository**: it is a build-time step. Two consequences this page used to state wrongly,
 both corrected: a tree-clean proof must **expect** the marker once the runner has run — `git status
 --porcelain` prints exactly one dirty line ` M src/lib/Slic3r`, which is the marker, not an edit —
-and the marker **is** created by the runner: its gitlink step (step 8) creates it as part of the
+and the marker **is** created by the runner: its gitlink step (step 6) creates it as part of the
 population precondition (task-273). The standalone ignore generator this page used to point at is
 gone — retired 2026-12-15 by owner ruling (board task-139) — and it never wrote inside a submodule
 anyway; the `docker/Dockerfile*` recipes create their own in the stage that fetches.
@@ -871,7 +871,7 @@ its self-mode fingerprint, and what superseded it.
 **What that check cannot see, stated where the check is quoted:** it asserts **declared ⊆ installed**.
 A package the launch graph needs that no recipe line declares is invisible to it by construction, and
 the reverse direction (the `undeclared:` count printed above — the base image plus apt's closure) is
-reported, never asserted. So a green step 6 is not a statement that the image can
+reported, never asserted. So a green step 4 is not a statement that the image can
 start the graph; the graph-side check is `dep_crosscheck`, which reads manifests and launch trees, not
 the image.
 

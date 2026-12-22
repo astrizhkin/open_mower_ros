@@ -45,7 +45,7 @@ docker run --rm --platform linux/amd64 -v "$WS/wt-<id>":/ws <image-ref> \
 # BRANCH CHECK PASSED: <n> steps, every one exit 0.
 ```
 
-The runner's steps, in order: manifests, the package-state census (pre-build), the config census pair, the
+The runner's steps, in order: manifests, the package-state census (pre-build), the
 **vendored-serial blob-set check** (the six vendored `serial` library files, bytes AND git modes),
 the dev recipe-vs-image check, the **production recipes vs configure-time source paths** check, the
 gitlink preconditions (every submodule the tree declares: populated, and marked if its own manifest
@@ -53,7 +53,10 @@ is catkin), the build, package state. (The eleventh step, the dependency cross-c
 of the repository by the owner ruling of 2026-12-16 — board task-144, "the tools at
 src/open_mower/launch/tools might be useful but they should live not in the repository"; it and the
 pinned node lists now live at `team/epic/epic-1-ros2/tools/`, and the round driver runs it against
-the worktree. The gate did not go away, the step did.) **The first non-zero step ends the
+the worktree. The gate did not go away, the step did. Steps 3 and 4 — the config census pair — left the
+same way on 2026-12-21, board task-150: "ok, relocate tools/config_census to
+team/epic/epic-1-ros2/tools/config_census"; the round driver runs that pair every round against the
+worktree too, and the same sentence applies to it verbatim.) **The first non-zero step ends the
 run**, exiting with that step's own code, so `1` (the answer is no) stays distinguishable from `2`
 (could not ask). **It runs no tests.** Every step reads the tree it is pointed at — the runner has no
 host-data dependency and needs no data mount. If you add a checker, add it to the runner: a check
@@ -181,9 +184,9 @@ not restate them here.
   The product-form start is red on this branch — see
   [src/open_mower/launch/AGENTS.md](src/open_mower/launch/AGENTS.md).
 - **Nothing here checks the image the mower ships.** The runner checks *recipes*: the dev recipe
-  against the image it runs in (step 6), and the production recipes (headless prod, desktop twin,
+  against the image it runs in (step 4), and the production recipes (headless prod, desktop twin,
   proxy) against the tree's
-  configure-time source paths (step 7). It never builds or inspects a production image, and a
+  configure-time source paths (step 5). It never builds or inspects a production image, and a
   structural check on a recipe is not a statement that the image it writes contains the planner
   node — that is proven by building it, which is a devops action behind the coordinator's build lock.
 - **Formatting is not gated.** `.clang-format` and `.pre-commit-config.yaml` exist in this directory,

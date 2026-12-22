@@ -191,7 +191,9 @@ the union review aid. What moved is where they live: they are no longer in this 
 `launch/tools/` is gone; `dep_crosscheck.py`, `gate_manifest.py` and the three pinned lists now sit
 at `team/epic/epic-1-ros2/tools/` (backticked deliberately: `team/` is outside the git worktree, so
 this is a team reference, not a link — the link checker resolves it from the workspace root). The
-cross-check was `docker/branch-check.sh` step 11 until that commit; the runner is ten steps now, and
+cross-check was `docker/branch-check.sh` step 11 until that commit (and the config census pair was
+steps 3 and 4 until 2026-12-21, board task-150, same ruling shape — `team/epic/epic-1-ros2/tools/`
+holds both families now); the runner prints its own step count and this page carries none, and
 the cross-check is a **team-side round gate** instead, run by the round driver against the worktree.
 This page still owns the *command* — the what and the exit-code reading — even though the script it
 names is no longer shipped here. It is not owned by

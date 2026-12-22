@@ -205,7 +205,11 @@ This is plan §12.4 option (a), and §12.4 says the choice is recorded here, at 
 `include/mower_logic/MowerLogicConfig.h`: **61 parameters — 15 int, 33 double, 11 bool, 2 string —
 with the same names, types and defaults as the `.cfg`.** The census instrument agrees:
 `src/mower_logic/cfg/MowerLogic.cfg  migrated  61 pinned / 61 in tree`, and
-`tools/config_census/census.py --expect` and `plain_reads.py --expect` both exit 0.
+`census.py --expect` and `plain_reads.py --expect` both exit 0 — measured at the port, when that pair
+sat at `tools/config_census/` inside this tree; the owner ruling of 2026-12-21 (board task-150) moved
+the instruments, the pin and the artifact to `team/epic/epic-1-ros2/tools/config_census/`, where the
+round driver runs them against the worktree. The exit-0 statement above is the port's measurement; the
+path it named is the instrument's then-home, not its current one.
 
 Deliberate changes, each a product change and each named:
 

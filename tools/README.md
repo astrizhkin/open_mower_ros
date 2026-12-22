@@ -13,14 +13,19 @@ What is here, in one line each:
 | `image_recipe_check.py` | does the dev image recipe declare packages that the image it runs in actually has? |
 | `recipe_source_delete_check.py` | do the **production** recipes delete a source path a package of this repository needs at configure time? |
 | `serial_blob_check.py` | are the six vendored-`serial` library files still byte- and mode-identical to the pinned upstream blob set? |
-| `config_census/` | is the recorded dynamic-reconfigure / plain-parameter surface still true, file by file? |
 | `wire_census.py` (+ `wire_census/EXPECTED_WIRES.<profile>.txt`) | do the topic/service/action **names** the tree declares match the names on a live graph capture, per state? (the capture is an input — see [AGENTS.md](AGENTS.md)) |
 
 They are deliberately **not** the launch-side instruments: `dep_crosscheck.py` and the pinned node
 lists it reads sat in `src/open_mower/launch/tools/` — because it reads the launch tree, and ownership
 follows the directory the file lives in — until the owner ruling of 2026-12-16 (board task-144) moved
 them out of the repository to `team/epic/epic-1-ros2/tools/`. A copy of them back under
-`src/open_mower/launch/tools/` is the defect that ruling removed, not a second home. Instruments that read the **live ROS graph** or
+`src/open_mower/launch/tools/` is the defect that ruling removed, not a second home. The
+**config-surface** instruments moved the same way on 2026-12-21 (owner ruling, board task-150: "ok,
+relocate tools/config_census to team/epic/epic-1-ros2/tools/config_census") — `census.py`,
+`plain_reads.py`, the `fixture.py` pin and the generated `census.json` now sit in
+`team/epic/epic-1-ros2/tools/config_census/`, run every round against the worktree by the round driver
+instead of as runner steps; a copy of them back under `tools/config_census/` is the same defect, not a
+second home, and the repo era is revivable with `git show 5b2a3c9:tools/config_census/<file>`. Instruments that read the **live ROS graph** or
 the agent pages are not in this repository at all (`TEAM.md` §5 rule 19, task-256): `expected_nodes.py`,
 `env_parity.py`, `ready_gate.py`, `config_census/check_drift.py` and the MQTT fixture live in the
 harness area at `team/tools/`, and are passed between roles as artifacts rather than shipped as files
@@ -34,10 +39,12 @@ How to run them, with the exit code and the output line that proves each one wor
 [AGENTS.md](AGENTS.md).
 
 **Which of them run automatically is a specific answer, not "all of them".** `docker/branch-check.sh`
-runs seven instruments from this page: `check_manifests.py` (step 1), `config_census/census.py
---expect` (3), `config_census/plain_reads.py --expect` (4), `serial_blob_check.py` (5),
-`image_recipe_check.py` (6) and `recipe_source_delete_check.py` (7) before the build, and
-`package_state.py check` (10) after it. As of 2026-12-09 exactly one instrument on this page is
+runs five of the instruments on this page — `check_manifests.py` (step 1), `package_state.py check`
+(step 2 before the build and step 8 after it), `serial_blob_check.py` (step 3),
+`image_recipe_check.py` (step 4) and `recipe_source_delete_check.py` (step 5); the gitlink
+precondition (step 6) and the build (step 7) are the runner's own work, not instruments of this page.
+The runner prints its own step count; this page's numbers are the positions at the time of writing and
+the runner is the authority. As of 2026-12-09 exactly one instrument on this page is
 **not** runner-invoked: `wire_census.py` — and it is honest about why: its LIVE side is a capture of
 a running graph, which the build-only runner cannot produce, so whether and where it joins the chain
 (as a capture step + a check step) is a decision for the next graph-level brief, not an accident.

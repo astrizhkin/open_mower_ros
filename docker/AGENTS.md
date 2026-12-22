@@ -27,7 +27,7 @@ it is now derived by **colcon's own discovery** instead of a script that pre-wro
   the rules differ is `02c-fetched-gitlink-boundary.txt` beside them — the recipes' named-touch guard
   is what keeps the two coincident);
 - the runner's pre-build census line (step 2) is `python3 -B tools/package_state.py check`, the
-  same instrument step 10 runs, and its package-state list also **hard-fails an exclusion
+  same instrument step 8 runs, and its package-state list also **hard-fails an exclusion
   conflict** — a package the list calls built while a committed `COLCON_IGNORE` excludes it.
 
 **What was lost with the generator, stated plainly:** its unknown-build-system tripwire (a manifest
@@ -62,10 +62,10 @@ host path, so `git ls-files` dies with `fatal: not a git repository` — they fa
 a count always names the rule behind it. (Colcon itself does NOT know the gitlink rule: it follows
 ignore markers. In a fetched tree an unmarked submodule IS indexed — `02c-fetched-gitlink-boundary.txt`
 in the T139 raw/ directory — which is why runner
-step 8 and the recipes' named guards stay.)
+step 6 and the recipes' named guards stay.)
 
 Markers a populated submodule needs come from the invocation that builds that tree — the runner
-creates them itself (step 8), the recipes create their own in the stage that fetches — and a marker
+creates them itself (step 6), the recipes create their own in the stage that fetches — and a marker
 there **cannot be committed**: it shows up as exactly one dirty ` M src/lib/<submodule>` line that
 belongs to no repository.
 
@@ -152,7 +152,7 @@ Four rules this page owns:
   (task-85 precedent stands).
 - Executed 2026-12-15 (board task-140) — this was the task-109 flag-not-fix proposal: the twin
   `docker/Dockerfile.omdebug` is in `DEFAULT_RECIPES` in `tools/recipe_source_delete_check.py`, so
-  runner step 7 covers it automatically; no explicit `--dockerfile` needed anymore.
+  runner step 5 covers it automatically; no explicit `--dockerfile` needed anymore.
 
 ## What this page does not cover
 
@@ -163,7 +163,11 @@ Four rules this page owns:
 - **The launch-side instruments are not here — and since 2026-12-16 they are not in this repository
   at all.** The dependency cross-check (`dep_crosscheck.py`) and the pinned node lists it reads were
   moved out by owner ruling (board task-144) to `team/epic/epic-1-ros2/tools/`, where the round
-  driver runs them; they were runner step 11 until then, and the runner is ten steps now. The
+  driver runs them; they were runner step 11 until then. The config census pair (`census.py`,
+  `plain_reads.py`, `fixture.py`, `census.json`) left the same way on 2026-12-21 (owner ruling, board
+  task-150) to `team/epic/epic-1-ros2/tools/config_census/`, where the round driver runs it every
+  round; it was runner steps 3 and 4 until then. In both cases the gate did not go away, the step did,
+  and the runner's step count is its own to print (§2.2) — this page carries none. The
   instruments that read the live graph (`expected_nodes.py`, `env_parity.py`, `ready_gate.py`) were
   already outside the repository, in the harness area at `team/tools/launch/` (`TEAM.md` §5 rule 19).
 - **The guard's rules are not here** — what a container may and may not do is `TEAM.md` §1.2. Nothing

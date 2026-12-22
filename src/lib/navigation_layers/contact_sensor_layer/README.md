@@ -125,7 +125,9 @@ plain ROS 2 parameter GUI, and it survives for free precisely because the parame
 that left the surface are named where each one sat: **`ns`** is gone, and **`transform_tolerance_`** became
 **`transform_tolerance`** without the underscore and without the layer prefix.
 
-**This count is measured, not asserted.** `python3 ../../../../tools/config_census/plain_reads.py --expect`
+**This count is measured, not asserted.** `python3 team/epic/epic-1-ros2/tools/config_census/plain_reads.py <worktree> --expect` —
+run from the workspace root; the instrument left this repository on 2026-12-21 (owner ruling, board
+task-150) and its own page is `team/epic/epic-1-ros2/tools/config_census/README.md`.
 prints these names with their line numbers, adds the 3 in the `.cfg`, and asserts
 **17 (.cfg) + 6 (non-.cfg) = 23** across this layer and `range_sensor_layer` — **17 + 10 = 27** on the ROS 1
 line. The tool pinned the ROS 1 spelling `nh.param("x", …)`; task-193 deleted that spelling, so the pattern grew
@@ -135,7 +137,7 @@ rather than certify a zero. It prints `so: 23 per-layer SLOTS, but 20 distinct N
 too (`enabled` is declared by both). On the ROS 1 line the same two lines read 27 slots /
 22 names; the two that left are the two `ns` reads. **The number to copy is the one the tool prints, not the one
 a review or a README quotes** — this page has been wrong about it before.
-**The check for the migration state of this layer's `.cfg` is `python3 ../../../../tools/config_census/census.py --expect`** —
+**The check for the migration state of this layer's `.cfg` is `python3 team/epic/epic-1-ros2/tools/config_census/census.py <worktree> --expect`** —
 it asserts that a file pinned `migrated` really has no `generate_dynamic_reconfigure_options()` block and that a
 file pinned `live-dr` really has one, and exits 1 naming the file and the state. Since task-167
 `plain_reads.py --expect` runs that same assertion, so either command goes red on a port that deleted the block
