@@ -129,9 +129,12 @@
 # A gitlink whose manifest is NOT catkin is printed and, since 2026-12-23 (board task-153), the step
 # names the decision: an ament root manifest at the gitlink makes it a package of this build -
 # DECLARED + BUILT, unmarked - which is today's Slic3r pin. A fetched gitlink colcon indexes whose
-# package nobody wants built is a decision to write down here, not one to leave to colcon. The
-# production recipes carry the same list with a named audit arm and a reason each, and fail the build
-# naming any fetched gitlink neither marked nor built in its own stage.
+# package nobody wants built is a decision to write down here, not one to leave to colcon.
+# (Dated: the production recipes used to carry the same list in their fetch stage - a named audit
+# RUN that failed the IMAGE build naming any fetched gitlink neither marked nor built in its own
+# stage - removed 2026-12-23 by owner ruling, board task-154, "useless check". What still guards
+# the list: THIS step, at the tree the pin actually stands in; step 5's recipe-structure check of
+# the delete-vs-build ordering in each recipe; and recipe review.)
 #
 # Steps 1, 2 and 8 are the ones TEAM.md §2.2 already named, in the same positions: the
 # manifest check and the package-state census BEFORE the build, the package-state check AFTER
