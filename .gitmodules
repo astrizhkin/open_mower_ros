@@ -1,3 +1,4 @@
 [submodule "src/lib/Slic3r"]
 	path = src/lib/Slic3r
 	url = https://github.com/astrizhkin/Slic3r
+	branch = ros2

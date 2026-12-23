@@ -18,20 +18,30 @@ The package is **ported, built, and the node runs and agrees with the ROS 1 base
 | node started **without** its parameters | **exit 2**, with `You need to provide datum_lat and datum_long and datum_height in order to use the absolute mode` |
 | product-form simulation start | **the failure marker moved off this package.** It now dies naming `mower_logic`: `package 'mower_logic' not found, searching: ['/ws/install', '/opt/ros/jazzy']`, launch exit 1, 7 processes started, `mower_map_service-7` among them. With the shipped env (teleop on) it still dies on `joy_teleop.py` — a separate gap, unchanged by this port |
 
-**Two build steps are required and neither is versioned in this repository.** Both bite, and
-`src/lib/slic3r_wrapper/CMakeLists.txt` says the same:
+**One build step is required and it is not versioned in this repository; the second step of the
+wrapper era is gone (2026-12-23, board task-153).** Both used to bite, and the deleted
+`src/lib/slic3r_wrapper/CMakeLists.txt` (revival `git show 7f9de50:src/lib/slic3r_wrapper/CMakeLists.txt`)
+said the same:
 
-1. `git submodule update --init src/lib/Slic3r` — the submodule is empty in a fresh worktree and
-   the wrapper fails with a `FATAL_ERROR` naming the remedy.
-2. `src/lib/Slic3r/COLCON_IGNORE` must exist at build time. The fork's own `package.xml` declares
-   the **same package name** (`slic3r_wrapper`, build type `catkin`), so without the marker colcon
-   dies with `Duplicate package names not supported: slic3r_wrapper`. The marker lives inside a
-   submodule and cannot be committed from here; creating it makes `git status` report
-   `M src/lib/Slic3r`, which is why the clean-tree stamp on this branch shows exactly one line.
+1. `git submodule update --init src/lib/Slic3r` — the submodule is empty in a fresh worktree.
+   Era behaviour: the wrapper failed with a `FATAL_ERROR` naming the remedy. Since task-153 the
+   pin's own manifest is the package this package consumes, so an unfetched pin instead removes
+   it from the build entirely — the package-state census and the `find_package` both go red, and
+   both name the fetch.
+2. Gone 2026-12-23: no marker. The pin sits on the fork's `ros2` branch, whose root manifest is
+   the ament package this build wants. (Era: `src/lib/Slic3r/COLCON_IGNORE` had to exist at build
+   time, because the fork's then-`package.xml` declared the **same package name**
+   (`slic3r_wrapper`, build type `catkin`), and without the marker colcon died with
+   `Duplicate package names not supported: slic3r_wrapper`. The marker lived inside a submodule
+   and could not be committed from here; creating it made `git status` report `M src/lib/Slic3r`,
+   which is why the clean-tree stamp on this branch used to show exactly one line — it shows none
+   since the marker died with the wrapper.)
 
 **Why the node target is behind an option at all, and why it now defaults ON:** it defaulted OFF
 while `slic3r_wrapper` was not resolvable in the tree. That reason expired when task-269 merged the
-wrapper. The option stays for the mirror-image case — a workspace that does **not** carry the wrapper
+wrapper. The option stays for the mirror-image case — a workspace that does **not** carry a
+buildable `slic3r_wrapper` (before 2026-12-23: one without the merged wrapper package; since: one
+where the pin was never fetched or built)
 can still build the rosidl half with `-DMOWER_MAP_BUILD_NODE=OFF`. The statement is tree-relative in
 both directions; "the vendored Slic3r has no ROS 2 build" would be a claim about the project and
 would rot.
@@ -46,10 +56,12 @@ EXCLUSION CONFLICT failure of `tools/package_state.py check`.
 
 **What `tools/package_state.py` says:** `mower_map` is recorded as `ros2-code`, which is now accurate.
 `xbot_driver_gps` is recorded as `interfaces-only (18 unbuilt source files)`, which is exactly what
-that package is. One caveat the regeneration exposed: with the Slic3r submodule populated the list
-also contains `slic3r_wrapper  catkin  ros1-not-built (278 source files)  src/lib/Slic3r` — the fork's
-own manifest — so this generated file is not reproducible between a worktree with the submodule
-populated and one without it.
+that package is. One consequence the flip to built made explicit: the list carries the fork's own
+manifest row — today `slic3r_wrapper  ament_cmake  ros2-code  src/lib/Slic3r` (era row, before the
+pin moved: `slic3r_wrapper  catkin  ros1-not-built (278 source files)  src/lib/Slic3r`) — and a
+worktree that never fetched the submodule **cannot list it**: the census goes red with the row
+absent and names `git submodule update --init src/lib/Slic3r`. Since 2026-12-23 (board task-153)
+that drift is the intended behaviour of the instrument, not a reproducibility accident.
 
 **The rclcpp port of `src/mower_map_service.cpp` has been compiled, linked, started and compared.**
 That sentence used to read "has never been compiled — the first compile is a fresh risk", which

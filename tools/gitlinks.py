@@ -8,10 +8,26 @@ another repository and are present only in a worktree where someone ran
 ``git submodule update --init``. Keying on existence — "does this directory hold a
 ``package.xml``", "is it empty", "does it have a ``.git`` file" — makes the examined count a
 property of the worktree rather than of the branch, and the same commit then reports two
-different package counts. Measured at ``ros2_dev`` with the ``src/lib/Slic3r`` gitlink: 30
-manifests examined with the submodule empty, 31 with it populated, and the fork's manifest
-shares its ``<name>`` with ``src/lib/slic3r_wrapper``, so the populated count also carries a
-duplicate package name that this repository does not build.
+different package counts. Measured at ``ros2_dev`` (dated, 2026-12-05 era) with the
+``src/lib/Slic3r`` gitlink: 30 manifests examined with the submodule empty, 31 with it populated,
+and at that time the fork's manifest shared its ``<name>`` with the workspace-side
+``src/lib/slic3r_wrapper``, so the populated count also carried a duplicate package name that
+this repository did not build.
+
+**Dated flip, 2026-12-23 (board task-153).** The rule above is about resolving the gitlink SET —
+the index, never disk — and it has not changed. What changed is what the instruments do once a
+path is on the list. The ``src/lib/Slic3r`` pin now sits on the fork's ``ros2`` branch, whose root
+``package.xml`` is the ament package ``slic3r_wrapper`` that this branch BUILDS (the duplicate-name
+copy this repository carried at ``src/lib/slic3r_wrapper`` was deleted in the same commit that
+moved the pin, because the two same-named manifests together made colcon die with
+``Duplicate package names not supported``). ``package_state.py`` and ``check_manifests.py``
+therefore no longer prune the listed paths — they descend and list what the pin declares, and say
+so on their gitlink line (``line()`` below). ``recipe_source_delete_check.py`` still prunes, and
+says why: its subject is the recipe's MAIN build, and a built gitlink never reaches that build —
+its own recipe stage builds it and the main stage deletes the path. The cost of the old
+worktree-symmetry, stated where it is paid: an unfetched gitlink now makes the package-state list
+drift — the row is simply absent — the drift names ``git submodule update --init <path>`` as the
+fix, and the runner's submodule step refuses an unpopulated gitlink before any build starts.
 
 The index is the authority. When it cannot be read — a linked worktree bind-mounted into a
 container has a ``.git`` *pointer file* to a host path that does not exist inside the
@@ -76,12 +92,19 @@ def gitlinks(root):
     return [], SOURCE_NONE
 
 
-def line(paths, source):
-    """One printable line naming the rule and what it skipped, for the instrument's own output.
+def line(paths, source, role="skipped"):
+    """One printable line naming the rule and what the instrument did with it, for the instrument's own output.
 
     Every instrument prints it, because an examined count that has been reduced by a rule the
-    reader cannot see is the same class of lie as a check that examined nothing.
+    reader cannot see is the same class of lie as a check that examined nothing. Two roles since
+    task-153 (2026-12-23): ``skipped`` — the instrument prunes gitlink paths, because its subject
+    cannot live under one — and ``descended`` — the instrument lists what the pin declares from
+    the gitlink root down, and an unfetched gitlink then makes the count drift, which is the
+    honest answer about a fetch-incomplete tree.
     """
+    if role == "descended":
+        return "gitlinks descended into (their manifests are packages of this build once the pin carries one; an unfetched gitlink makes the count drift — fix: git submodule update --init <path>; source: %s): %d%s" % (
+            source, len(paths), "".join(" " + p for p in paths))
     return "gitlinks skipped (not packages of this repository; source: %s): %d%s" % (
         source, len(paths), "".join(" " + p for p in paths))
 

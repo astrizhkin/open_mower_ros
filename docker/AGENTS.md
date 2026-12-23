@@ -24,7 +24,7 @@ it is now derived by **colcon's own discovery** instead of a script that pre-wro
   (measured set-equal to the retired `--print-kept` at the same commit, in the dev pin AND the prod
   base image: `team/epic/epic-1-ros2/acceptance/T139/raw/02b-colcon-list-paths-devpin.txt` and its
   `-rosbase` twin in the same directory; the fetched-gitlink boundary where
-  the rules differ is `02c-fetched-gitlink-boundary.txt` beside them — the recipes' named-touch guard
+  the rules differ is `02c-fetched-gitlink-boundary.txt` beside them — the recipes' named audit arm
   is what keeps the two coincident);
 - the runner's pre-build census line (step 2) is `python3 -B tools/package_state.py check`, the
   same instrument step 8 runs, and its package-state list also **hard-fails an exclusion
@@ -40,34 +40,45 @@ forward-looking consequence.
 cd /ws                                     # the image's shell starts at /
 python3 -B tools/package_state.py check
 # exit 0. proving lines (counts are the instrument's, printed in the tree you stand in):
-# gitlinks skipped (not packages of this repository; source: <source>): <n> <paths>
+# gitlinks descended into (…; source: <source>): <n> <paths>
 # CHECK PASS: package-state list matches the tree (<n> packages)
 
 colcon list --base-paths .
 # exit 0. one line per package colcon will build, `<name>  <path>  (<build system>)`;
-# `--paths-only` prints just the paths (the recipe form). If a gitlink line appears in the
-# list of a FETCHED tree, its build-time marker is missing — that is a fault, not a discovery.
+# `--paths-only` prints just the paths (the recipe form). In a FETCHED tree a BUILT pin belongs in
+# this list: since 2026-12-23 (task-153) `src/lib/Slic3r  <name>  (ament_cmake)` is expected there.
+# What stays a fault is the opposite — a declared gitlink indexed whose package nobody chose to
+# build; runner step 6 is where that choice gets printed.
 ```
 
-**A gitlink path is not a package directory.** A path whose entry in the git index is mode `160000` is
-a submodule commit pointer: nothing under one is examined, marked or counted by the Python
-instruments, **whether or not this worktree fetched it** — the contents belong to another repository
-and vary between worktrees, so an
-instrument that counts them reports a different package count for the same commit. The rule lives in
+**A gitlink is a submodule commit pointer — and since 2026-12-23 (board task-153) the instruments
+descend into it.** A path whose entry in the git index is mode `160000` is resolved by that rule,
+**whether or not this worktree fetched it** — the contents belong to another repository and vary
+between worktrees, so an instrument that keyed on their existence would report a different package
+count per worktree. What changed on 2026-12-23 is what the instruments do with the listed paths: the
+Slic3r pin now sits on the fork's `ros2` branch and its ROOT manifest is the ament package
+`slic3r_wrapper` this branch builds, so `package_state.py` and `check_manifests.py` descend and list
+what the pin declares, each printing which role it took (`gitlinks descended into (…)` where the
+manifest counts, `gitlinks skipped (…)` where the instrument's subject cannot live under a gitlink).
+The unfetched-submodule consequence is stated where it is paid: the census drifts with the row
+absent, the drift names `git submodule update --init <path>`, and the runner's gitlink step refuses
+an unpopulated pin before the build starts. The set rule lives in
 `gitlinks()` in [`../tools/gitlinks.py`](../tools/gitlinks.py) for the Python instruments and in the
-step-8 block of [`branch-check.sh`](branch-check.sh) for the runner. Both read the **index**, and where the
-index is unreachable — a linked worktree bind-mounted into a container has a `.git` *pointer file* to a
-host path, so `git ls-files` dies with `fatal: not a git repository` — they fall back to the committed
-`.gitmodules` path list. Never to an existence test. Each instrument prints which source answered, so
-a count always names the rule behind it. (Colcon itself does NOT know the gitlink rule: it follows
-ignore markers. In a fetched tree an unmarked submodule IS indexed — `02c-fetched-gitlink-boundary.txt`
-in the T139 raw/ directory — which is why runner
-step 6 and the recipes' named guards stay.)
+gitlink block of [`branch-check.sh`](branch-check.sh) (step 6) for the runner. Both read the
+**index**, and where the index is unreachable — a linked worktree bind-mounted into a container has
+a `.git` *pointer file* to a host path, so `git ls-files` dies with `fatal: not a git repository` —
+they fall back to the committed `.gitmodules` path list. Never to an existence test. Each instrument
+prints which source answered, so a count always names the rule behind it. (Colcon itself does NOT
+know the gitlink rule: it follows ignore markers. In a fetched tree an unmarked submodule IS
+indexed — `02c-fetched-gitlink-boundary.txt` in the T139 raw/ directory — which since 2026-12-23 is
+exactly what this branch wants for its built pin, and is why runner step 6 distinguishes built pins
+from marked ones rather than marking everything.)
 
-Markers a populated submodule needs come from the invocation that builds that tree — the runner
-creates them itself (step 6), the recipes create their own in the stage that fetches — and a marker
-there **cannot be committed**: it shows up as exactly one dirty ` M src/lib/<submodule>` line that
-belongs to no repository.
+Markers, where a pin needs one, come from the invocation that builds that tree — the runner creates
+them at step 6 for catkin pins only, and the production recipes audit their own list in the stage
+that fetches — and a marker there **cannot be committed**: it shows up as exactly one dirty
+` M src/lib/<submodule>` line that belongs to no repository. The pin this tree declares today is
+built, not marked, so a runner run leaves no such line.
 
 ## The container form
 

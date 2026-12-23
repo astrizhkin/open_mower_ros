@@ -22,8 +22,13 @@ States:
                        -> NOT a ported package. The unbuilt-source count is in the list.
   ros1-not-built       catkin manifest: present in the tree, excluded from the build
 
-A gitlink path is not a package directory of this repository, populated or not, so nothing
-under one is listed — see tools/gitlinks.py for the rule and why it reads the index.
+A gitlink path's ROOT manifest is a package of this build since 2026-12-23 (board task-153):
+the `src/lib/Slic3r` pin sits on the fork's `ros2` branch and its root declares the
+`slic3r_wrapper` package colcon builds, so the walk descends into gitlink paths. The
+consequence, stated honestly: an UNPOPULATED submodule makes this list drift (the row is
+simply absent, and `check` says so); the fix the drift names is `git submodule update --init
+<path>`, and the runner's submodule step refuses an unpopulated gitlink before a build starts.
+The gitlink SET is still resolved from the index, never from disk — see tools/gitlinks.py.
 """
 import os
 import re
@@ -150,7 +155,9 @@ def scan():
     for dirpath, dirnames, filenames in os.walk(REPO):
         dirnames[:] = [d for d in dirnames if d not in (".git", "build", "install", "log",
                                                         "node_modules", "__pycache__")]
-        dirnames[:] = gitlinks.prune(dirnames, dirpath, REPO, GITLINK_PATHS)
+        # No gitlink pruning here since task-153 (2026-12-23): the pin this branch records
+        # carries its package at the gitlink root, and a list that hid it would understate
+        # what colcon builds — see the module docstring for the dated flip and its cost.
         if "package.xml" in filenames:
             name, bt, state = classify(dirpath, os.path.join(dirpath, "package.xml"))
             rows.append((name, bt, state, os.path.relpath(dirpath, REPO)))
@@ -171,9 +178,10 @@ def render(rows):
         "#   interfaces-only  rosidl interfaces only, NO target, unbuilt sources present",
         "#                    -> NOT a ported package",
         "#   ros1-not-built   catkin manifest, present in the tree, excluded from the build",
-        "# a gitlink — a path whose entry in the git index is mode 160000 — is a submodule",
-        "#   commit pointer, not a package of this repository: nothing under one is listed,",
-        "#   whether or not the submodule happens to be populated in this worktree.",
+        "# a gitlink — a path whose entry in the git index is mode 160000 — is a submodule commit",
+        "#   pointer; since 2026-12-23 (task-153) its ROOT manifest is listed as a package of this",
+        "#   build (the Slic3r pin on the fork's ros2 branch carries one), so an unfetched",
+        "#   submodule makes this list drift — fetch it: git submodule update --init <path>.",
         "# total packages: %d  %s" % (len(rows), ", ".join("%s=%d" % kv for kv in sorted(counts.items()))),
         "# name\tbuild_type\tstate\tpath",
     ]
@@ -188,7 +196,7 @@ def main():
     # Printed, never written into PACKAGE_STATE.txt: the source that resolved the gitlink set
     # differs between a host run and a container run, and the committed list must not depend
     # on where it was generated.
-    print(gitlinks.line(GITLINK_PATHS, GITLINK_SOURCE))
+    print(gitlinks.line(GITLINK_PATHS, GITLINK_SOURCE, role="descended"))
     conflicts = exclusion_conflicts(rows)
     if conflicts:
         print("EXCLUSION CONFLICT: these packages are listed as built but carry COLCON_IGNORE,")
