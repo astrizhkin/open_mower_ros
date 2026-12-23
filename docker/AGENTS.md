@@ -24,8 +24,11 @@ it is now derived by **colcon's own discovery** instead of a script that pre-wro
   (measured set-equal to the retired `--print-kept` at the same commit, in the dev pin AND the prod
   base image: `team/epic/epic-1-ros2/acceptance/T139/raw/02b-colcon-list-paths-devpin.txt` and its
   `-rosbase` twin in the same directory; the fetched-gitlink boundary where
-  the rules differ is `02c-fetched-gitlink-boundary.txt` beside them — the recipes' named audit arm
-  is what keeps the two coincident);
+  the rules differ is `02c-fetched-gitlink-boundary.txt` beside them — what keeps the two
+  coincident is the recipes' named gitlink treatment (built in its own stage, deleted before the
+  main build), checked by runner step 5; dated: the recipes' fetch-stage audit RUN that used to
+  re-check the list inside the image build was removed by owner ruling 2026-12-23, board task-154,
+  "useless check");
 - the runner's pre-build census line (step 2) is `python3 -B tools/package_state.py check`, the
   same instrument step 8 runs, and its package-state list also **hard-fails an exclusion
   conflict** — a package the list calls built while a committed `COLCON_IGNORE` excludes it.
@@ -75,8 +78,10 @@ exactly what this branch wants for its built pin, and is why runner step 6 disti
 from marked ones rather than marking everything.)
 
 Markers, where a pin needs one, come from the invocation that builds that tree — the runner creates
-them at step 6 for catkin pins only, and the production recipes audit their own list in the stage
-that fetches — and a marker there **cannot be committed**: it shows up as exactly one dirty
+them at step 6 for catkin pins only; the dev-side gitlink step is where the declared list gets
+audited (dated: the production recipes used to audit their own list in the stage that fetches —
+that fetch-stage audit RUN was removed 2026-12-23 by owner ruling, board task-154, "useless
+check") — and a marker there **cannot be committed**: it shows up as exactly one dirty
 ` M src/lib/<submodule>` line that belongs to no repository. The pin this tree declares today is
 built, not marked, so a runner run leaves no such line.
 
@@ -136,8 +141,12 @@ Four rules this page owns:
   the file formerly called `Dockerfile.desktop-prod-ros2`; tag `omar-devopsbuild-omdebug:*` — the tag
   matched the recipe name before the twin took it, built by devops under the build lock): the PROD
   recipe with its
-  `BASE_IMAGE` set to `osrf/ros:jazzy-desktop-full` plus one PlotJuggler apt layer (the desktop
-  metapackage carries none — measured preprobe). It runs the identical build stages and keeps the
+  `BASE_IMAGE` set to `osrf/ros:jazzy-desktop-full` plus the two PlotJuggler names joined INLINE to
+  the assemble-stage apt layer that installs the ros-* closure (dated: merged 2026-12-23 by owner
+  ruling, board task-154 — "plotjuggler must be installed before any build begin at the step where
+  other ros packages are installed without additional apt-get update step" — replacing the task-109
+  round's separate end-of-file apt layer; the desktop metapackage
+  carries none — measured preprobe). It runs the identical build stages and keeps the
   prod entrypoint/env contract, and it is what the bench pins. A desktop image is never the image
   a gate or an acceptance line runs against.
 - **Owner override on record** (board task-109, 2026-12-11): an earlier ruling on this page said no
@@ -155,8 +164,11 @@ Four rules this page owns:
   ruling of 2026-12-15** (board task-140: "can be deleted if it is old and unused"; evidence task-85
   in the epic). Do not confuse it with `docker/Dockerfile.omdebug`, which is the desktop twin of the
   **prod** recipe, not a dev-pin derivation.
-- PlotJuggler on Jazzy: the desktop twin's addendum layer installs **both** `ros-jazzy-plotjuggler` and
-  `ros-jazzy-plotjuggler-ros` — the `-ros` plugin layer re-added per **OWNER ORDER 2026-12-11**
+- PlotJuggler on Jazzy: the desktop twin installs **both** `ros-jazzy-plotjuggler` and
+  `ros-jazzy-plotjuggler-ros` — since the owner ruling of 2026-12-23 (board task-154) as two name
+  lines inside the assemble-stage apt RUN (no second `apt-get update`, installed before the main
+  build), no longer as a separate addendum apt layer; the `-ros` plugin name itself is owed to
+  **OWNER ORDER 2026-12-11**
   ("it was present in original Dockerfile.omdebug"); lineage parity with the ROS 1 line's noetic-era
   omdebug recipe, which added `ros-noetic-plotjuggler-ros` over its desktop-full base.
   The task-109 exclusion rationale is superseded — do not resurrect it. Still NOT rqt-plot territory

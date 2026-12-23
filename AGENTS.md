@@ -86,8 +86,10 @@ nothing.** A pin in any other shape whose package nobody wants built is a decisi
 the step, not one to leave to colcon. Markers **cannot be committed**: a file inside a submodule
 belongs to the fork. There is no standalone ignore generator left to point at them — the one that
 existed was retired by owner ruling 2026-12-15 (board task-139), and it never wrote inside a gitlink
-path anyway; where a marker is needed the runner creates it, and the production recipes audit the
-same list in the stage that fetches. The deleted workspace-side wrapper's build file survives as a
+path anyway; where a marker is needed the runner creates it, and the runner's own gitlink step is
+where the declared list is audited (dated: the production recipes used to audit the same list in
+the stage that fetches — that audit RUN was removed 2026-12-23 by owner ruling, board task-154,
+"useless check"). The deleted workspace-side wrapper's build file survives as a
 revival cite: `git show 7f9de50:src/lib/slic3r_wrapper/CMakeLists.txt`.
 
 **What the clean-tree stamp reads in a populated tree:** since 2026-12-23 (board task-153) the

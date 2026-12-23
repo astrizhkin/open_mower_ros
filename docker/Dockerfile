@@ -40,14 +40,26 @@
 # not a toolchain-only derivation. The default here stays the base today's prod images were built on,
 # so the shipping image is unchanged-class.
 # DO NOT hand-edit the desktop file — regenerate it, then byte-compare. The twin is this file with
-# (a) the ARG default below swapped and (b) ONE documented DESKTOP ADDENDUM block appended at the
-# end (base preprobe raw/07: desktop-full carries no PlotJuggler; board rule: "add ONLY plotjuggler
-# via apt layer on top, one line"). Regenerate + enforce:
-#   sed 's|^ARG BASE_IMAGE=.*|ARG BASE_IMAGE=osrf/ros:jazzy-desktop-full|' docker/Dockerfile \
-#     > docker/Dockerfile.omdebug                  # then append the addendum block (task-109 round)
-#   sed '/^# ---- DESKTOP ADDENDUM/,$d' docker/Dockerfile.omdebug \
-#     | sed 's|^ARG BASE_IMAGE=.*|ARG BASE_IMAGE=docker.io/ros:jazzy-ros-base|' \
-#     | diff - docker/Dockerfile                   # must be EMPTY: twin = prod + ARG swap + addendum only
+# (a) the ARG default below swapped and (b) ONE marked DESKTOP ADDENDUM block inserted INLINE in the
+# assemble stage — a comment block plus the two plotjuggler name lines joined to the assemble apt RUN
+# that installs the ros-* closure. (Dated: the task-109 round's end-of-file addendum apt layer —
+# "add ONLY plotjuggler via apt layer on top, one line" — was merged into that layer 2026-12-23 by
+# OWNER RULING, board task-154: "plotjuggler must be installed before any build begin at the step
+# where other ros packages are installed without additional apt-get update step". Base preprobe
+# raw/07 stays true: desktop-full carries no PlotJuggler.) Regenerate + enforce (the twin's edits
+# are PURE ADDITIONS over this file, so drift is a deletion-and-swap check):
+#   regenerate: sed 's|^ARG BASE_IMAGE=.*|ARG BASE_IMAGE=osrf/ros:jazzy-desktop-full|' docker/Dockerfile
+#     then insert, immediately above the assemble stage's `RUN apt-get update &&` line, the marked
+#     block `# ---- DESKTOP ADDENDUM (inline, task-154)…` … `# ---- END DESKTOP ADDENDUM ----` plus
+#     the two `ros-jazzy-plotjuggler…` continuation lines inside the install (task-154 round)
+#   gate A (enforcing byte-compare):
+#     sed -e '/^# ---- DESKTOP ADDENDUM (inline/,/^# ---- END DESKTOP ADDENDUM ----$/d' \
+#         -e '/^ *ros-jazzy-plotjuggler\(-ros\)\? \\$/d' docker/Dockerfile.omdebug \
+#       | sed 's|^ARG BASE_IMAGE=.*|ARG BASE_IMAGE=docker.io/ros:jazzy-ros-base|' \
+#       | diff - docker/Dockerfile                  # must be EMPTY: twin = prod + ARG swap + addendum
+#   gate B (rebuild check): ARG-sed prod + the same inserted block, byte-diff vs the twin — EMPTY
+#   (both gates captured by the task-154 round, acceptance/T154/raw/10; the T140-round capture of the
+#    deleted-tail form is acceptance/T140/raw/02)
 # (A textual include is not available here: DOCKER_BUILDKIT=0 is mandatory on this host, TEAM.md §1.2,
 #  and the legacy builder has no INCLUDE directive — this generated-file + drift-diff pair is the
 #  no-fork pattern that survives that.)
@@ -76,11 +88,11 @@ WORKDIR /opt/open_mower_ros
 
 RUN git submodule update --init --recursive
 
-# ---- build-time ignore markers: every fetched submodule this branch cannot build ----
+# ---- fetched gitlinks: what this recipe builds and what it excludes, named not inferred ----
 # A fully-fetched tree is NOT a buildable tree on this branch. Each gitlink carries a manifest of its
-# own, and this recipe has ONE build system (ament/colcon), so colcon must never index a submodule's
-# manifest directly. The exclusions are written out below rather than inferred: an exclusion you can
-# grep for is a decision, one you have to infer is a gap.
+# own, and this recipe has ONE build system (ament/colcon), so what the build does with each fetched
+# manifest is written out below rather than inferred: a decision you can grep for is a decision, one
+# you have to infer is a gap.
 #   src/lib/Slic3r        the vendored fork, pinned on its `ros2` branch. Since 2026-12-23 (board
 #                         task-153) its ROOT manifest IS the ament package `slic3r_wrapper` that the
 #                         `slic3r` stage below builds from this very checkout - the fork's own
@@ -101,24 +113,22 @@ RUN git submodule update --init --recursive
 # A build-time marker, when a future pin needs one, cannot be committed: a file inside a submodule
 # belongs to the fork. And no standalone ignore generator would write one either - the retired
 # docker/gen-colcon-ignore.sh skipped gitlink paths by design, and it was retired by owner ruling
-# 2026-12-15 (board task-139). So if a marker were ever needed again, this stage creates it here,
-# at build time, and it is never versioned. No marker is needed at today's pin: the gitlink's own
-# manifest is the package this recipe builds.
-# The guard after the audit makes the list complete by construction rather than by hand-maintenance:
-# a gitlink this recipe fetches but does not name fails the build naming it, instead of reaching colcon
-# unexamined. The path list is the committed .gitmodules declaration, the same fallback
-# tools/gitlinks.py and the runner's gitlink step use when the git index is not readable.
-RUN for p in $(sed -n 's/^[[:space:]]*path[[:space:]]*=[[:space:]]*//p' .gitmodules | sed 's/[[:space:]]*$//'); do \
-      if test "$p" = "src/lib/Slic3r"; then \
-        echo "SUBMODULE IS A PACKAGE OF THIS BUILD - BUILT IN ITS OWN STAGE (its root manifest is the ament package slic3r_wrapper; the slic3r stage below builds it from this checkout, and the assemble stage deletes this path before the main build): $p"; \
-      elif test -f "/opt/open_mower_ros/$p/COLCON_IGNORE"; then \
-        echo "SUBMODULE EXCLUDED FROM THE COLCON BUILD (build-time COLCON_IGNORE, never committed): $p"; \
-      else \
-        echo "FATAL: this recipe fetches submodule $p but neither excludes it above nor builds it in its own stage. Decide which it is: add a named touch with a reason, or build it in a dedicated stage. Refusing to hand it to colcon unexamined."; \
-        exit 1; \
-      fi; \
-    done && \
-    echo "SUBMODULE AUDIT COMPLETE: every gitlink declared in .gitmodules is named above - built in its own stage, or excluded by a build-time COLCON_IGNORE"
+# 2026-12-15 (board task-139). So if a marker were ever needed again, this stage would have to
+# create it here, at build time, and it would never be versioned. No marker is needed at today's
+# pin: the gitlink's own manifest is the package this recipe builds.
+# (Dated: until 2026-12-23 a build-time audit RUN followed this comment - a loop over the committed
+# .gitmodules path list that echoed a verdict per gitlink, failed on an unnamed one, and ended with
+# an "… AUDIT COMPLETE" banner echo. The owner ruled it a "useless check" and ordered it removed
+# (2026-12-23, board task-154): this stage's real work is the COPY and the fetch above, and the
+# exclusion that keeps the fetched fork out of the MAIN build is the assemble-stage
+# `rm -rf src/lib/Slic3r` below - a mechanism, checked on every branch run by
+# tools/recipe_source_delete_check.py (runner step 5), not a printout. What the loop guaranteed
+# by construction - that no fetched-but-unnamed gitlink reaches colcon unexamined - is stated
+# once, honestly, here and is now carried dev-side: the runner's own gitlink step (branch-check.sh
+# step 6) examines every declared gitlink at the tree the pin actually stands in, and it STAYS;
+# the owner's ruling targeted the recipes, not that step. A brand-new gitlink in a recipe is
+# caught by that step going red on it and by recipe review - not by a line printed inside the
+# image build.)
 
 
 # ---- the Slic3r layer: the vendored fork's geometry library, built once, installed to a prefix ----
@@ -184,8 +194,14 @@ RUN rosdep install --from-paths src/lib/Slic3r --ignore-src --rosdistro ${ROS_DI
     rm -rf /var/lib/apt/lists/*
 
 # Installed to a prefix with a setup.bash of its own, which is what the assemble stage below sources.
+# `--event-handlers console_direct+` (owner complaint 2026-12-23, board task-154: "when slic3r is
+# building i don't see a stdout progress of compilation process, only stderr at the end" - during
+# this stage's ~19-minute compile the core default shows no per-package progress and batches the
+# stderr into the end-of-run band): console_direct+ streams each package's stdout AND stderr live,
+# the same handler the main build below already carries, so every colcon stage of this recipe
+# shows live compilation.
 RUN bash -c "source /opt/ros/$ROS_DISTRO/setup.bash && \
-    colcon build --merge-install --install-base /opt/prebuilt/slic3r --packages-select slic3r_wrapper"
+    colcon build --event-handlers console_direct+ --merge-install --install-base /opt/prebuilt/slic3r --packages-select slic3r_wrapper"
 
 
 # Dependency resolution. rosdep does NOT honour COLCON_IGNORE, so pointing it at the whole tree would
@@ -260,9 +276,13 @@ COPY --link --from=slic3r /opt/prebuilt/slic3r /opt/prebuilt/slic3r
 
 COPY --link --from=dependencies /apt-install_list /apt-install_list
 RUN cat /apt-install_list
+# The closure install, in ONE apt layer: its own apt-get update serves this install and nothing else
+# updates in this stage. (task-154 reflow, shell-identical: the install argument ends with a
+# continuation line so the twin's inline DESKTOP ADDENDUM name lines are pure additions to this
+# RUN - see the BASE_IMAGE block near the top.)
 RUN apt-get update && \
-    apt-get install --no-install-recommends --yes $(cat /apt-install_list) && \
-    rm -rf /var/lib/apt/lists/*
+    apt-get install --no-install-recommends --yes $(cat /apt-install_list) \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY --link --from=fetch /opt/open_mower_ros /opt/open_mower_ros
 
