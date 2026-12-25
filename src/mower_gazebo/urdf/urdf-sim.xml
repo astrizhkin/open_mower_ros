@@ -4,6 +4,19 @@
     <!--link name="base_footprint"/-->
 
     <link name="base_link">
+      <!-- SIM-ONLY addition (task-158, U-5 leg): the hardware urdf.xml carries no <inertial>
+           anywhere — it is a TF/params description and has never been fed to a physics engine.
+           urdf2sdf refuses to model an inertial-less root link ("link[base_link] is not modeled
+           in sdf" -> "A model must have at least one link"), which kills `ros_gz_sim create`
+           (the create service response even comes back "successful" while the server errors —
+           acceptance/T158 raw/40). Box inertia from the visual box 0.60x0.60x0.25 at z=0.1 with
+           mass 20.0 kg — a placeholder until M2 measures the real mower mass; origins untouched,
+           the tof/uss origin-equality proof (raw/11, re-run after this edit) still holds. -->
+      <inertial>
+        <mass value="20.0"/>
+        <origin rpy="0 0 0" xyz="0.0 0.0 0.1"/>
+        <inertia ixx="0.704" ixy="0" ixz="0" iyy="0.704" iyz="0" izz="1.200"/>
+      </inertial>
       <visual>
         <geometry>
           <box size="0.60 0.60 0.25"/>

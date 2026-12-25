@@ -33,7 +33,7 @@ frames; that was not chosen — so there are two files, and they drift unless so
 2. The sim file's `base_to_tof_i` joints must carry the identical line, byte for byte.
    The check M1 used is exactly that line-for-line diff —
    `grep -A4 'base_to_uss_[0-4]' …` against `grep -A4 'base_to_tof_[0-4]' …`, five `EQUAL`
-   answers; raw proof: `team/epic/epic-3-gazebo/acceptance/T158/raw/11`.
+   answers; raw proof: `team/epic/epic-3-gazebo/acceptance/T158/raw/` capture 11.
 3. Any non-mount change to the hardware URDF (new link, changed visual) is copied into the
    sim file wholesale **above** the `tof` block; the `tof` block stays appended at the end so
    the diff of the two files is always just that block plus this file's provenance comment.
