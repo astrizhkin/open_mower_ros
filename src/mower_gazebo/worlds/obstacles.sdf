@@ -1,0 +1,101 @@
+<?xml version="1.0"?>
+<!-- mower_gazebo starter world (epic-3 M1, board task-158; PLAN-v2 §1 M1 row 2 of the
+     OpenMower-Gazebo §1 table): the four systems every later leg needs — Physics (the D-8
+     collision primitive), UserCommands (runtime spawn = the U-5 `create` path),
+     SceneBroadcaster, Sensors/ogre2 (the D-1 depth-camera primitive renders headless through
+     it, T155 §3) — plus ground, light, a wall, and ONE offset box so a sensor ray has
+     something to hit (the T155 §3 fixture shape: wall at 1.5 m + 0.4 m box centred 1.8 m,
+     expected depth 1.6 m). Random/seeded obstacle placement is M4 (RESEARCH §4); the geojson
+     world is M6 (D-7). M1 exercises this file by READING it + running the server on it
+     (U-6 leg) — no gate here is claimed on rendering beyond what T155 already proved. -->
+<sdf version="1.8">
+  <world name="obstacles">
+
+    <physics type="dart">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1</real_time_factor>
+      <real_time_update_rate>1000</real_time_update_rate>
+    </physics>
+    <plugin name="gz::sim::systems::Physics" filename="gz-sim-physics-system"/>
+    <plugin name="gz::sim::systems::UserCommands" filename="gz-sim-user-commands-system"/>
+    <plugin name="gz::sim::systems::SceneBroadcaster" filename="gz-sim-scene-broadcaster-system"/>
+    <plugin name="gz::sim::systems::Sensors" filename="gz-sim-sensors-system">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.8 0.8 0.8 1</diffuse>
+      <specular>0.2 0.2 0.2 1</specular>
+      <direction>-0.5 0.1 -0.9</direction>
+    </light>
+
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>100 100</size>
+            </plane>
+          </geometry>
+          <surface>
+            <friction>
+              <ode>
+                <mu>100</mu>
+                <mu2>50</mu2>
+              </ode>
+            </friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>100 100</size>
+            </plane>
+          </geometry>
+          <material>
+            <ambient>0.8 0.8 0.8 1</ambient>
+            <diffuse>0.8 0.8 0.8 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- wall at y = +1.5 m (the T155 §3 probe fixture) -->
+    <model name="wall_150">
+      <static>true</static>
+      <pose>0 1.5 0.25 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <box><size>6 0.1 0.5</size></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box><size>6 0.1 0.5</size></geometry>
+        </visual>
+      </link>
+    </model>
+
+    <!-- offset box: 0.4 m cube centred 1.8 m out, near face 1.6 m (expected sensor depth) -->
+    <model name="box_180">
+      <static>true</static>
+      <pose>0 1.8 0.2 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <box><size>0.4 0.4 0.4</size></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box><size>0.4 0.4 0.4</size></geometry>
+        </visual>
+      </link>
+    </model>
+
+  </world>
+</sdf>

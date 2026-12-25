@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>mower_gazebo</name>
+  <version>0.0.0</version>
+  <description>The gazebo sim side of the mower: sim assets (URDF with the ToF mounts, worlds, bridge configs) and the launch entry the product graph includes only on the gazebo-enabled posture.</description>
+
+  <maintainer email="astrizhkin@biarum.com">Andrey Strizhkin</maintainer>
+  <!-- License matched to the in-tree sibling this package plugs into: `open_mower`'s package.xml
+       carries `CC BY-NC-SA 4.0` (mower_logic likewise); the Clemens-era MIT packages (e.g.
+       mower_simulation) are the minority lineage. Board task-158: "license match repo norms —
+       check a sibling and MATCH". -->
+  <license>CC BY-NC-SA 4.0</license>
+
+  <url type="website">https://github.com/ClemensElflein/OpenMower</url>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <!--
+    M1 skeleton (board task-158, PLAN-v2 §1 M1 + D-5): launch + assets only — nothing here
+    compiles, and deliberately NOTHING build-depends on gz: the dev-pin chain image carries no
+    gz stack (T155 §2: the gz stack rides the DESKTOP base only), so the CMakeLists must stay a
+    pure ament_cmake install and the gz coupling below is runtime-only.
+
+    Runtime deps per D-5 (owner answer "Vendored 8.11"): the ros_gz debs the desktop twin ships —
+    the bridge, the spawn helper, and the image transport the M2/M3 legs drive. The headless prod
+    image never resolves these: it excludes this package from its kept set and its main build (the
+    colcon selection-flag exclusion, named and reasoned in docker/Dockerfile), which is why they
+    sit as exec_depends and not build_depends. No COLCON_IGNORE is committed anywhere — the tree's
+    package-state census hard-fails a committed marker on a package the census calls built.
+  -->
+  <exec_depend>ros_gz_sim</exec_depend>
+  <exec_depend>ros_gz_bridge</exec_depend>
+  <exec_depend>ros_gz_image</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

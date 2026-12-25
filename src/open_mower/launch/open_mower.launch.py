@@ -19,10 +19,13 @@ Two things a reader should not mistake for a redesign:
   against the XML in the acceptance page.
 """
 import os
+import sys
 
 from launch import LaunchDescription
-from launch.actions import IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
 from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
+from launch.utilities import normalize_to_list_of_substitutions, perform_substitutions
 from launch_ros.actions import Node
 
 import os as _os, sys as _sys
@@ -38,9 +41,57 @@ def _include(name, **kw):
         PythonLaunchDescriptionSource(os.path.join(LAUNCH_DIR, "include", name)), **kw)
 
 
+def _gazebo_branch(context, *args, **kwargs):
+    """The `gazebo:=true` posture — evaluated when the launch RUNS, not when it is built.
+
+    Epic-3 M1 (board task-158, PLAN-v2 §1 M1, owner O-5): with the default `gazebo:=false`
+    this returns `[]` and the pinned product graph is byte-unchanged — the M1 interim
+    posture is gazebo-OFF lists (the flip to gazebo-ON pinned lists rides M3, PLAN-v2 §5).
+    The include lives inside an OpaqueFunction handler on purpose: the pinned-list generator
+    walks the launch description's `entities` and sees neither this include nor any row from
+    it (a visible conditional include would either add rows — moving the five pinned lists,
+    which M1 forbids — or trip the generator's named missing-include refusal, since
+    `sensors.launch.py` is not under THIS package's launch dir).
+
+    Guard, in the tree's one guard doctrine (the om_env.py table): a launch-argument text
+    goes through `om_env.truthy()`, the single comparison point — never an inline `in (...)`
+    and never bare Python truth (the deployment's literal `False` is a non-empty string).
+    A hardware profile that asks for the sim graph is REFUSED by name, before any node of
+    the graph is started: `OM_HW_SIMULATION` is the profile switch, also read through
+    `om_env` — `flag()` is `truthy(defaulted(...))`, the spelling for a defaulted guard
+    name; it is the same switch line 47+ of this file already branches on.
+    """
+    gazebo = perform_substitutions(
+        context, normalize_to_list_of_substitutions(LaunchConfiguration("gazebo")))
+    if not om_env.truthy(gazebo):
+        return []
+    if not om_env.flag("OM_HW_SIMULATION"):
+        sys.stderr.write(
+            "[open_mower launch] gazebo:=true REFUSED: this is a hardware profile — "
+            "OM_HW_SIMULATION is not true (guard name: gazebo-on-hardware-profile; "
+            "the sim graph would replace the comms profile it was not started for). "
+            "Set the profile (striga.env / OM_HW_SIMULATION) deliberately, do not pass "
+            "gazebo:=true to a mower.\n")
+        sys.stderr.flush()
+        raise SystemExit("gazebo-on-hardware-profile: gazebo:=true requires OM_HW_SIMULATION true")
+    from ament_index_python.packages import get_package_share_directory
+    share = get_package_share_directory("mower_gazebo")
+    return [IncludeLaunchDescription(PythonLaunchDescriptionSource(
+        os.path.join(share, "launch", "sensors.launch.py")))]
+
+
 def generate_launch_description():
     om_env.dump_audit  # noqa: B018 - the audit is dumped by the entry point, not here
     ld = LaunchDescription()
+
+    # Epic-3 M1 (board task-158): the gazebo posture switch. Default `false` = today's pinned
+    # graph, byte-for-byte; the enabled branch resolves `mower_gazebo/sensors.launch.py` (an
+    # M1 placeholder that starts nothing) and refuses on a hardware profile. Placed FIRST so
+    # the refusal lands before any node of the graph is started.
+    ld.add_action(DeclareLaunchArgument(
+        "gazebo", default_value="false",
+        description="Include the mower_gazebo sensor graph. Refuses (named, before any node starts) unless OM_HW_SIMULATION is true."))
+    ld.add_action(OpaqueFunction(function=_gazebo_branch))
 
     ld.add_action(_include("_record.launch.py"))
 

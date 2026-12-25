@@ -52,23 +52,35 @@
 # already vendors the gz stack (T155 §2 pin table: gz-sim 8.11.0 + ros_gz live; OSRF's 8.16 sat
 # shadowed at the pin), the twin renders headless with ZERO OSRF debs (T155 raw/24), and the fresh
 # rosdep/apt-candidate leg (acceptance/T158 raw/20) resolves every ros_gz key from the desktop base
-# alone. If anything ever needs OSRF-only parts, re-adding the repo is a deliberate later act.)
-# Regenerate + enforce (the twin's edits are PURE ADDITIONS over this file, so drift is a
-# deletion-and-swap check):
+# alone. If anything ever needs OSRF-only parts, re-adding the repo is a deliberate later act.
+# GAZEBO PACKAGE EXCLUSION (2026-12-26, owner answer O-4 Q4, board task-158): prod additionally
+# carries `--packages-ignore mower_gazebo` on the dependencies-stage kept-list line and on the
+# main-build line — the new package's manifest closes on ros_gz (exec_depends) and the headless
+# image must not grow a gazebo stack it never runs; the twin SHIPS the package and carries
+# neither flag. No COLCON_IGNORE is committed: the package-state census hard-fails one on a
+# package the census calls built, and the tree's real exclusion mechanism is the colcon flag
+# tools/recipe_source_delete_check.py parses.) Regenerate + enforce (the twin's edits are PURE
+# ADDITIONS over this file EXCEPT the two mower_gazebo flags prod carries and the twin omits, so
+# drift is a deletion-and-swap check against a pair normalized for those two lines):
 #   regenerate: sed 's|^ARG BASE_IMAGE=.*|ARG BASE_IMAGE=osrf/ros:jazzy-desktop-full|' docker/Dockerfile
 #     then insert, immediately above the assemble stage's `RUN apt-get update &&` line — the one whose
 #     next line is the `$(cat /apt-install_list)` closure install, NOT the dependencies stage's update
 #     (the naive first-match anchor lands there: T155 raw/17 defect, corrected) — the marked block
 #     `# ---- DESKTOP ADDENDUM (inline…` … `# ---- END DESKTOP ADDENDUM ----` plus the three
 #     `ros-jazzy-…` continuation name lines inside the install (task-154 round; the ros-gz name line
-#     and this prose arrived with the task-158 gazebo fold)
+#     and this prose arrived with the task-158 gazebo fold) — and strip the two `--packages-ignore
+#     mower_gazebo` flags from the kept-list and main-build lines (the gate seds below show the
+#     exact line shapes)
 #   gate A (enforcing byte-compare):
 #     sed -e '/^# ---- DESKTOP ADDENDUM (inline/,/^# ---- END DESKTOP ADDENDUM ----$/d' \
 #         -e '/^ *ros-jazzy-ros-gz \\$/d' \
-#         -e '/^ *ros-jazzy-plotjuggler\(-ros\)\? \\$/d' docker/Dockerfile.omdebug \
+#         -e '/^ *ros-jazzy-plotjuggler\(-ros\)\? \\$/d' \
+#         -e 's|^    colcon list --base-paths . --paths-only > /kept_packages.txt|    colcon list --base-paths . --paths-only --packages-ignore mower_gazebo > /kept_packages.txt|' \
+#         -e 's|^    colcon build --event-handlers console_direct+ &&|    colcon build --event-handlers console_direct+ --packages-ignore mower_gazebo \&\&|' docker/Dockerfile.omdebug \
 #       | sed 's|^ARG BASE_IMAGE=.*|ARG BASE_IMAGE=docker.io/ros:jazzy-ros-base|' \
-#       | diff - docker/Dockerfile                  # must be EMPTY: twin = prod + ARG swap + addendum
-#   gate B (rebuild check): ARG-sed prod + the same inserted block, byte-diff vs the twin — EMPTY
+#       | diff - docker/Dockerfile   # must be EMPTY: twin = prod + ARG swap + addendum, less the two flags
+#   gate B (rebuild check): ARG-sed prod + the same inserted block + the two flags stripped from the
+#     two colcon lines, byte-diff vs the twin — EMPTY
 #   (both gates captured by the task-154 round, acceptance/T154/raw/10; the T140-round capture of the
 #    deleted-tail form is acceptance/T140/raw/02)
 # (A textual include is not available here: DOCKER_BUILDKIT=0 is mandatory on this host, TEAM.md §1.2,
@@ -258,8 +270,17 @@ WORKDIR /opt/open_mower_ros
 #     runtime gap for the hardware line, not a build detail.
 ENV ROSDEP_ALLOWED_UNRESOLVED="joint_state_controller"
 
+# GAZEBO PACKAGE EXCLUSION (2026-12-26, owner answer O-4 Q4, board task-158): the kept set this
+# stage rosdep-scopes excludes `mower_gazebo` — its exec_depends close on ros_gz and the headless
+# image must not carry a gazebo stack it never runs (T155 §8.1: the prod closure gains gz exactly
+# when the kept set includes the package; raw/20 measures the delta). The desktop twin carries
+# NEITHER flag and ships the package. This comment sits in BOTH files so the drift pair stays
+# byte-normalized; only the colcon lines themselves differ (BASE_IMAGE block, top: the rule and
+# the gate seds). Mechanism measured, not guessed: colcon's selection flag, the form
+# tools/recipe_source_delete_check.py parses for the main build — no committed COLCON_IGNORE
+# (the package-state census hard-fails one on a package it lists as built).
 RUN apt-get update && \
-    colcon list --base-paths . --paths-only > /kept_packages.txt && \
+    colcon list --base-paths . --paths-only --packages-ignore mower_gazebo > /kept_packages.txt && \
     cat /kept_packages.txt && \
     rosdep install --from-paths $(cat /kept_packages.txt) --ignore-src --rosdistro ${ROS_DISTRO} -r --simulate > /rosdep-sim.txt 2> /rosdep-stderr.txt ; \
     rosdep_unresolved=$(sed -n 's/.*Cannot locate rosdep definition for \[\([^]]*\)\].*/\1/p' /rosdep-sim.txt /rosdep-stderr.txt | sort -u) ; \
@@ -310,8 +331,10 @@ WORKDIR /opt/open_mower_ros
 # --packages-ignore slic3r_wrapper, the colcon form of the ROS 1 -DCATKIN_BLACKLIST_PACKAGES: it was
 # needed while a same-named wrapper dir survived in the copied tree. Board task-153 deleted that dir;
 # the flag lost its subject, and a dead flag misreports which exclusion is live.)
+# mower_gazebo's exclusion on the line below is the LIVE flag of this pair (2026-12-26, board
+# task-158, the dependencies-stage comment above names the why and the twin's non-exclusion).
 RUN bash -c "source /opt/ros/$ROS_DISTRO/setup.bash && source /opt/prebuilt/slic3r/setup.bash && \
-    colcon build --event-handlers console_direct+ && \
+    colcon build --event-handlers console_direct+ --packages-ignore mower_gazebo && \
     echo '=============================================================' && \
     echo 'IMAGE BUILD COVERAGE - this is not a statement that the product works' && \
     echo 'packages in this tree, counted by colcon list (zero tracked markers; the fetched Slic3r gitlink was deleted from this stage above, not marked):' && \
