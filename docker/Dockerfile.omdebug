@@ -300,10 +300,15 @@ RUN cat /apt-install_list
 # NO plotjuggler — these two name lines, plus the ARG swap, are the twin's whole deviation, and
 # the drift pair in the BASE_IMAGE block enforces it byte-wise (task-154 round: gates A/B EMPTY).
 # ---- END DESKTOP ADDENDUM ----
+RUN curl https://packages.osrfoundation.org/gazebo.gpg --output /usr/share/keyrings/pkgs-osrf-archive-keyring.gpg
+RUN echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] https://packages.osrfoundation.org/gazebo/ubuntu-stable $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/gazebo-stable.list > /dev/null
+
 RUN apt-get update && \
     apt-get install --no-install-recommends --yes $(cat /apt-install_list) \
+      ros-jazzy-ros-gz \
       ros-jazzy-plotjuggler \
       ros-jazzy-plotjuggler-ros \
+      gz-harmonic \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --link --from=fetch /opt/open_mower_ros /opt/open_mower_ros
