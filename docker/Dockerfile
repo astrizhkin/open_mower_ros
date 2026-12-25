@@ -41,19 +41,30 @@
 # so the shipping image is unchanged-class.
 # DO NOT hand-edit the desktop file — regenerate it, then byte-compare. The twin is this file with
 # (a) the ARG default below swapped and (b) ONE marked DESKTOP ADDENDUM block inserted INLINE in the
-# assemble stage — a comment block plus the two plotjuggler name lines joined to the assemble apt RUN
-# that installs the ros-* closure. (Dated: the task-109 round's end-of-file addendum apt layer —
-# "add ONLY plotjuggler via apt layer on top, one line" — was merged into that layer 2026-12-23 by
-# OWNER RULING, board task-154: "plotjuggler must be installed before any build begin at the step
-# where other ros packages are installed without additional apt-get update step". Base preprobe
-# raw/07 stays true: desktop-full carries no PlotJuggler.) Regenerate + enforce (the twin's edits
-# are PURE ADDITIONS over this file, so drift is a deletion-and-swap check):
+# assemble stage — a comment block plus the three name lines (ros-jazzy-ros-gz + the two
+# ros-jazzy-plotjuggler…) joined to the assemble apt RUN that installs the ros-* closure. (Dated: the
+# task-109 round's end-of-file addendum apt layer — "add ONLY plotjuggler via apt layer on top, one
+# line" — was merged into that layer 2026-12-23 by OWNER RULING, board task-154: "plotjuggler must be
+# installed before any build begin at the step where other ros packages are installed without
+# additional apt-get update step". Base preprobe raw/07 stays true: desktop-full carries no
+# PlotJuggler. GAZEBO FOLD (2026-12-26, owner answer O-4, board task-158): the OSRF apt-repo
+# keyring/sources RUNs and the gz-harmonic name that 3a53083 added are removed — the desktop base
+# already vendors the gz stack (T155 §2 pin table: gz-sim 8.11.0 + ros_gz live; OSRF's 8.16 sat
+# shadowed at the pin), the twin renders headless with ZERO OSRF debs (T155 raw/24), and the fresh
+# rosdep/apt-candidate leg (acceptance/T158 raw/20) resolves every ros_gz key from the desktop base
+# alone. If anything ever needs OSRF-only parts, re-adding the repo is a deliberate later act.)
+# Regenerate + enforce (the twin's edits are PURE ADDITIONS over this file, so drift is a
+# deletion-and-swap check):
 #   regenerate: sed 's|^ARG BASE_IMAGE=.*|ARG BASE_IMAGE=osrf/ros:jazzy-desktop-full|' docker/Dockerfile
-#     then insert, immediately above the assemble stage's `RUN apt-get update &&` line, the marked
-#     block `# ---- DESKTOP ADDENDUM (inline, task-154)…` … `# ---- END DESKTOP ADDENDUM ----` plus
-#     the two `ros-jazzy-plotjuggler…` continuation lines inside the install (task-154 round)
+#     then insert, immediately above the assemble stage's `RUN apt-get update &&` line — the one whose
+#     next line is the `$(cat /apt-install_list)` closure install, NOT the dependencies stage's update
+#     (the naive first-match anchor lands there: T155 raw/17 defect, corrected) — the marked block
+#     `# ---- DESKTOP ADDENDUM (inline…` … `# ---- END DESKTOP ADDENDUM ----` plus the three
+#     `ros-jazzy-…` continuation name lines inside the install (task-154 round; the ros-gz name line
+#     and this prose arrived with the task-158 gazebo fold)
 #   gate A (enforcing byte-compare):
 #     sed -e '/^# ---- DESKTOP ADDENDUM (inline/,/^# ---- END DESKTOP ADDENDUM ----$/d' \
+#         -e '/^ *ros-jazzy-ros-gz \\$/d' \
 #         -e '/^ *ros-jazzy-plotjuggler\(-ros\)\? \\$/d' docker/Dockerfile.omdebug \
 #       | sed 's|^ARG BASE_IMAGE=.*|ARG BASE_IMAGE=docker.io/ros:jazzy-ros-base|' \
 #       | diff - docker/Dockerfile                  # must be EMPTY: twin = prod + ARG swap + addendum
