@@ -102,7 +102,7 @@ def generate_launch_description():
     # 1. the gz server. `-s` server-only, `-r` run-on-start, `--headless-rendering`
     #    the doctrine flag (T155 raw/22: flag present at the vendored 8.11 pin).
     server = ExecuteProcess(
-        command=['gz', 'sim', '-s', '-r', '--headless-rendering', world],
+        cmd=['gz', 'sim', '-s', '-r', '--headless-rendering', world],
         name='gz_sim_server',
         output='screen',
     )
@@ -130,10 +130,9 @@ def generate_launch_description():
 
     # Operator client GUI (non-default): attach a client to the running server.
     gui_client = ExecuteProcess(
-        command=['gz', 'sim', '-g'],
+        cmd=['gz', 'sim', '-g'],
         name='gz_gui_client',
         output='screen',
-        condition=None,
     )
 
     rviz_node = Node(
