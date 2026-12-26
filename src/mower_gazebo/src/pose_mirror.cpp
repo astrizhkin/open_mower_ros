@@ -384,10 +384,14 @@ private:
       return;   // step 3: wait for a valid pose AND a robot description
     }
     // create-service discovery (UserCommands): ask gz rather than assume — the world
-    // server may still be coming up.
-    gz::transport::ServiceInfoList infos;
-    gznode_.ServiceInfo(create_svc_, infos, 250);
-    if (infos.service_info().empty()) {
+    // server may still be coming up. (Shape measured against the vendored transport-13
+    // Node.hh in the twin — the insurance build leg raw/12 caught two API guesses and
+    // the fixes below follow the header, not memory: ServiceInfo -> vector<ServicePublisher>,
+    // blocking Request -> (topic, req, timeout, reply, result), async Request -> a NAMED
+    // std::function lvalue, EntityFactory msgs-10 -> oneof {sdf,...}, no `from_string`.)
+    std::vector<gz::transport::ServicePublisher> pubs;
+    gznode_.ServiceInfo(create_svc_, pubs);
+    if (pubs.empty()) {
       RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000,
         "create service %s not advertised yet (world server not up?)", create_svc_.c_str());
       return;
@@ -402,12 +406,14 @@ private:
     }
     gz::msgs::EntityFactory req;
     req.set_name(model_name_);
-    req.set_from_string(true);
-    req.set_sdf(sdf);
+    req.set_sdf(sdf);   // msgs-10 EntityFactory: oneof from { sdf | sdf_filename | model |
+                        // light | clone_name } — set_sdf selects the string branch; there is
+                        // no `from_string` bool at this pin (measured proto, raw/12 leg).
     gz::msgs::Boolean reply;
+    bool reply_ok = false;
     const bool called = gznode_.Request<gz::msgs::EntityFactory, gz::msgs::Boolean>(
-      create_svc_, req, reply, 2000);
-    if (!called || !reply.data()) {
+      create_svc_, req, 2000u, reply, reply_ok);
+    if (!called || !reply_ok || !reply.data()) {
       // U-5 root-cause lesson kept: `create` can answer while the server errors — the
       // pose STREAM, not this reply, is the presence gate (step 5 / U-4).
       RCLCPP_WARN(get_logger(), "create call %s (reply=%d) — presence is judged on the pose stream",
@@ -475,19 +481,22 @@ private:
     }
 
     in_flight_ = true;
-    const bool started = gznode_.Request<gz::msgs::Pose, gz::msgs::Boolean>(
-      set_pose_svc_, msg,
-      [this](const gz::msgs::Boolean & reply, const bool err) {
+    // Async Request at this pin takes the callback as a std::function LVALUE ref
+    // (transport-13 Node.hh, measured raw/12 leg) — hence the named object.
+    std::function<void(const gz::msgs::Boolean &, const bool)> cb =
+      [this](const gz::msgs::Boolean & reply, const bool result) {
         std::lock_guard<std::mutex> lk(mu_);
         in_flight_ = false;
-        if (err || !reply.data()) {
+        if (!result || !reply.data()) {
           setpose_fail_++;
           RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000,
-            "set_pose reply failed (err=%d data=%d) — step 4 Boolean-reply check only; "
-            "verification still rides the pose stream", static_cast<int>(err),
+            "set_pose reply failed (result=%d data=%d) — step 4 Boolean-reply check only; "
+            "verification still rides the pose stream", static_cast<int>(result),
             static_cast<int>(reply.data()));
         }
-      });
+      };
+    const bool started = gznode_.Request<gz::msgs::Pose, gz::msgs::Boolean>(
+      set_pose_svc_, msg, cb);
     if (!started) {
       in_flight_ = false;
       setpose_fail_++;
@@ -573,7 +582,8 @@ private:
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr ready_pub_;
   rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr age_pub_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_pub_;
-  rclcpp::WallTimer<std::function<void()>>::SharedPtr timer_, status_timer_;
+  rclcpp::TimerBase::SharedPtr timer_, status_timer_;   // create_wall_timer -> WallTimer<X>,
+                                                       // stored at the TimerBase handle
 
   gz::transport::Node gznode_;
 

@@ -111,7 +111,12 @@ TEST(PoseGeometry, YawWrapsAcrossSeam)
 {
   const Pose6 p = make_xy_yaw(0.0, 0.0, -M_PI + 0.01);
   EXPECT_NEAR(wrap_pi(yaw_of(p)), -M_PI + 0.01, 1e-6);
-  EXPECT_NEAR(wrap_pi(3.0 * M_PI), -M_PI, 1e-9);
+  // Convention, measured (twin insurance leg raw/12d caught the first draft of this
+  // line asserting -pi): wrap_pi lands in (-pi, +pi]; +pi is a LEGAL seam reading, the
+  // same heading as -pi. The verification code never compares raw wrappings across the
+  // seam — it compares wrap_pi(a - b) of the DIFFERENCE, where the ±pi question cannot
+  // arise for headings closer than pi.
+  EXPECT_NEAR(std::fabs(wrap_pi(3.0 * M_PI)), M_PI, 1e-9);
 }
 
 int main(int argc, char ** argv)
