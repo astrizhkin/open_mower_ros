@@ -10,7 +10,7 @@
 #   pointer; since 2026-12-23 (task-153) its ROOT manifest is listed as a package of this
 #   build (the Slic3r pin on the fork's ros2 branch carries one), so an unfetched
 #   submodule makes this list drift — fetch it: git submodule update --init <path>.
-# total packages: 30  ament-no-targets=4, interfaces-only (7 unbuilt source files)=1, ros2-code=21, ros2-msgs=4
+# total packages: 30  ament-no-targets=3, interfaces-only (7 unbuilt source files)=1, ros2-code=22, ros2-msgs=4
 # name	build_type	state	path
 contact_sensor_layer	ament_cmake	ros2-code	src/lib/navigation_layers/contact_sensor_layer
 e3_lib	ament_cmake	ros2-code	src/lib/e3_lib
@@ -19,7 +19,7 @@ hoverboard_driver	ament_cmake	interfaces-only (7 unbuilt source files)	src/lib/h
 hwcomm_msgs	ament_cmake	ros2-msgs	src/lib/hwcomm_msgs
 hwcomm_proxy	ament_cmake	ros2-code	src/lib/hwcomm_proxy
 mower_comms	ament_cmake	ros2-code	src/mower_comms
-mower_gazebo	ament_cmake	ament-no-targets	src/mower_gazebo
+mower_gazebo	ament_cmake	ros2-code	src/mower_gazebo
 mower_logic	ament_cmake	ros2-code	src/mower_logic
 mower_map	ament_cmake	ros2-code	src/mower_map
 mower_msgs	ament_cmake	ros2-msgs	src/mower_msgs
