@@ -141,8 +141,15 @@ Four rules this page owns:
   the file formerly called `Dockerfile.desktop-prod-ros2`; tag `omar-devopsbuild-omdebug:*` — the tag
   matched the recipe name before the twin took it, built by devops under the build lock): the PROD
   recipe with its
-  `BASE_IMAGE` set to `osrf/ros:jazzy-desktop-full` plus the two PlotJuggler names joined INLINE to
-  the assemble-stage apt layer that installs the ros-* closure (dated: merged 2026-12-23 by owner
+  `BASE_IMAGE` set to `osrf/ros:jazzy-desktop-full` plus the gazebo/PlotJuggler names joined INLINE to
+  the assemble-stage apt layer that installs the ros-* closure — since 2026-12-26 (owner answer O-4,
+  board task-158) that is **three** name lines: `ros-jazzy-ros-gz`, `ros-jazzy-plotjuggler`,
+  `ros-jazzy-plotjuggler-ros`; the OSRF apt-repo keyring/sources RUNs and the `gz-harmonic` name the
+  owner had added at `3a53083` were **removed** by the same answer — the desktop base already vendors
+  the gz stack at the pin (T155 §2: gz-sim 8.11.0 live; OSRF 8.16 shadowed; the twin renders headless
+  with zero OSRF debs, T155 raw/24) and the fresh apt-candidate leg resolved every ros_gz key from the
+  base alone (acceptance/T158 raw/20; drift gates A+B re-derived EMPTY, acceptance/T158 raw/01–02).
+  (PlotJuggler dated: merged 2026-12-23 by owner
   ruling, board task-154 — "plotjuggler must be installed before any build begin at the step where
   other ros packages are installed without additional apt-get update step" — replacing the task-109
   round's separate end-of-file apt layer; the desktop metapackage

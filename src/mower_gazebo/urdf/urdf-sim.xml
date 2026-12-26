@@ -1,0 +1,374 @@
+<?xml version="1.0"?>
+    <robot name="striga">
+
+    <!--link name="base_footprint"/-->
+
+    <link name="base_link">
+      <!-- SIM-ONLY addition (task-158, U-5 leg): the hardware urdf.xml carries no <inertial>
+           anywhere — it is a TF/params description and has never been fed to a physics engine.
+           urdf2sdf refuses to model an inertial-less root link ("link[base_link] is not modeled
+           in sdf" -> "A model must have at least one link"), which kills `ros_gz_sim create`
+           (the create service response even comes back "successful" while the server errors —
+           acceptance/T158 raw/40). Box inertia from the visual box 0.60x0.60x0.25 at z=0.1 with
+           mass 20.0 kg — a placeholder until M2 measures the real mower mass; origins untouched,
+           the tof/uss origin-equality proof (raw/11, re-run after this edit) still holds. -->
+      <inertial>
+        <mass value="20.0"/>
+        <origin rpy="0 0 0" xyz="0.0 0.0 0.1"/>
+        <inertia ixx="0.704" ixy="0" ixz="0" iyy="0.704" iyz="0" izz="1.200"/>
+      </inertial>
+      <visual>
+        <geometry>
+          <box size="0.60 0.60 0.25"/>
+        </geometry>
+        <origin rpy="0 0 0" xyz="0.0 0.0 0.1"/>
+        <material name="blue">
+          <color rgba="0.0 0.0 0.8 0.5"/>
+        </material>
+      </visual>
+    </link>
+
+    <!--joint name="base_footprint_joint" type="fixed">
+      <parent link="base_footprint"/>
+      <child link="base_link"/>
+      <origin rpy="0 0 0" xyz="0 0 0.1"/>
+    </joint-->
+
+    <!--link name="wheel_left_front">
+      <visual>
+        <geometry>
+          <cylinder length="0.03" radius="0.06"/>
+        </geometry>
+        <origin rpy="1.57 0 0" xyz="0.163 0.222 0.03"/>
+        <material name="black">
+          <color rgba="0 0 0 1"/>
+        </material>
+      </visual>
+    </link>
+
+    <link name="wheel_right_front">
+      <visual>
+        <geometry>
+          <cylinder length="0.03" radius="0.06"/>
+        </geometry>
+        <origin rpy="1.57 0 0" xyz="0.163 -0.222 0.03"/>
+        <material name="black">
+          <color rgba="0 0 0 1"/>
+        </material>
+      </visual>
+    </link>
+
+    <link name="wheel_left_rear">
+      <visual>
+        <geometry>
+          <cylinder length="0.03" radius="0.06"/>
+        </geometry>
+        <origin rpy="1.57 0 0" xyz="-0.163 0.222 0.03"/>
+        <material name="black">
+          <color rgba="0 0 0 1"/>
+        </material>
+      </visual>
+    </link>
+
+    <link name="wheel_right_rear">
+      <visual>
+        <geometry>
+          <cylinder length="0.03" radius="0.06"/>
+        </geometry>
+        <origin rpy="1.57 0 0" xyz="-0.163 -0.222 0.03"/>
+        <material name="black">
+          <color rgba="0 0 0 1"/>
+        </material>
+      </visual>
+    </link-->
+
+    <!--link name="laser">
+      <visual>
+        <geometry>
+          <cylinder length="0.065" radius="0.035"/>
+        </geometry>
+        <origin rpy="0 0 0" xyz="0.0 0.0 0.2825"/>
+        <material name="black"/>
+      </visual>
+    </link>
+
+    <link name="chassis">
+      <visual>
+        <geometry>
+          <box size="0.5 0.5 0.8"/>
+        </geometry>
+        <origin rpy="0 0 0" xyz="0.0 0.0 0.0"/>
+        <material name="silver">
+          <color rgba="192 192 192 0.6"/>
+        </material>
+      </visual>
+    </link-->
+
+    <link name="uss_0">
+      <visual>
+        <geometry>
+          <box size="0.01 0.05 0.02"/>
+        </geometry>
+        <origin rpy="0.0 0.0 0.0" xyz="0.0 0.0 0.0"/>
+        <!--origin rpy="0 0 -1.05" xyz="0.15 -0.2 0.3"/-->
+        <material name="silver">
+          <color rgba="0.7 0.7 0.7 0.6"/>
+        </material>
+      </visual>
+    </link>
+
+    <link name="uss_1">
+      <visual>
+        <geometry>
+          <box size="0.01 0.05 0.02"/>
+        </geometry>
+        <origin rpy="0.0 0.0 0.0" xyz="0.0 0.0 0.0"/>
+        <material name="silver">
+          <color rgba="0.7 0.7 0.7 0.6"/>
+        </material>
+      </visual>
+    </link>
+
+    <link name="uss_2">
+      <visual>
+        <geometry>
+          <box size="0.01 0.05 0.02"/>
+        </geometry>
+        <origin rpy="0.0 0.0 0.0" xyz="0.0 0.0 0.0"/>
+        <material name="silver">
+          <color rgba="0.7 0.7 0.7 0.6"/>
+        </material>
+      </visual>
+    </link>
+
+    <link name="uss_3">
+      <visual>
+        <geometry>
+          <box size="0.01 0.05 0.02"/>
+        </geometry>
+        <origin rpy="0.0 0.0 0.0" xyz="0.0 0.0 0.0"/>
+        <material name="silver">
+          <color rgba="0.7 0.7 0.7 0.6"/>
+        </material>
+      </visual>
+    </link>
+
+    <link name="uss_4">
+      <visual>
+        <geometry>
+          <box size="0.01 0.05 0.02"/>
+        </geometry>
+        <origin rpy="0.0 0.0 0.0" xyz="0.0 0.0 0.0"/>
+        <material name="silver">
+          <color rgba="0.7 0.7 0.7 0.6"/>
+        </material>
+      </visual>
+    </link>
+
+    <link name="contact_1">
+      <visual>
+        <geometry>
+          <box size="0.05 0.01 0.01"/>
+        </geometry>
+        <origin rpy="0.0 0.0 0.0" xyz="0.0 0.0 0.0"/>
+        <material name="silver">
+          <color rgba="0.7 0.7 0.7 0.6"/>
+        </material>
+      </visual>
+    </link>
+    <link name="contact_2">
+      <visual>
+        <geometry>
+          <box size="0.05 0.01 0.01"/>
+        </geometry>
+        <origin rpy="0.0 0.0 0.0" xyz="0.0 0.0 0.0"/>
+        <material name="silver">
+          <color rgba="0.7 0.7 0.7 0.6"/>
+        </material>
+      </visual>
+    </link>
+
+    <link name="gps">
+      <visual>
+        <geometry>
+          <box size="0.04 0.04 0.05"/>
+        </geometry>
+        <origin rpy="0.0 0.0 0.0" xyz="0.0 0.0 0.0"/>
+        <material name="silver">
+          <color rgba="0.7 0.7 0.7 0.6"/>
+        </material>
+      </visual>
+    </link>
+
+    <!--joint name="base_to_wheel_left_front" type="fixed">
+      <parent link="base_link"/>
+      <child link="wheel_left_front"/>
+      <origin xyz="0 0 0"/>
+    </joint>
+
+    <joint name="base_to_wheel_right_front" type="fixed">
+      <parent link="base_link"/>
+      <child link="wheel_right_front"/>
+      <origin xyz="0 0 0"/>
+    </joint>
+
+    <joint name="base_to_wheel_left_rear" type="fixed">
+      <parent link="base_link"/>
+      <child link="wheel_left_rear"/>
+      <origin xyz="0 0 0"/>
+    </joint>
+
+    <joint name="base_to_wheel_right_rear" type="fixed">
+      <parent link="base_link"/>
+      <child link="wheel_right_rear"/>
+      <origin xyz="0 0 0"/>
+    </joint-->
+
+    <!--joint name="base_to_laser" type="fixed">
+      <parent link="base_link"/>
+      <child link="laser"/>
+      <origin xyz="0.0 0.0 0.0"/>
+    </joint-->
+
+    <joint name="base_to_uss_0" type="fixed">
+      <parent link="base_link"/>
+      <child link="uss_0"/>
+      <origin rpy="0.0 0.0 1.05" xyz="0.245 0.2 0.17"/>
+    </joint>
+    <joint name="base_to_uss_1" type="fixed">
+      <parent link="base_link"/>
+      <child link="uss_1"/>
+      <origin rpy="0.0 0.0 0.35" xyz="0.29 0.155 0.17"/>
+      <!--origin rpy="0.0 0.0 0.52" xyz="0.29 0.155 0.17"/-->
+    </joint>
+    <joint name="base_to_uss_2" type="fixed">
+      <parent link="base_link"/>
+      <child link="uss_2"/>
+      <origin rpy="0.0 0.0 0.0" xyz="0.31 0.0 0.17"/>
+    </joint>
+    <joint name="base_to_uss_3" type="fixed">
+      <parent link="base_link"/>
+      <child link="uss_3"/>
+      <origin rpy="0.0 0.0 -0.35" xyz="0.29 -0.155 0.17"/>
+      <!--origin rpy="0.0 0.0 -0.52" xyz="0.29 -0.155 0.17"/-->
+    </joint>
+    <joint name="base_to_uss_4" type="fixed">
+      <parent link="base_link"/>
+      <child link="uss_4"/>
+      <origin rpy="0.0 0.0 -1.05" xyz="0.245 -0.2 0.17"/>
+    </joint>
+    <joint name="base_to_contact_1" type="fixed">
+      <parent link="base_link"/>
+      <child link="contact_1"/>
+      <origin rpy="0.0 0.0 0.0" xyz="0.32 -0.2 0.04"/>
+    </joint>
+    <joint name="base_to_contact_2" type="fixed">
+      <parent link="base_link"/>
+      <child link="contact_2"/>
+      <origin rpy="0.0 0.0 0.0" xyz="0.32 0.2 0.04"/>
+    </joint>
+    <joint name="base_to_gps" type="fixed">
+      <parent link="base_link"/>
+      <child link="gps"/>
+      <!-- GPS antenna on electronic box (back 10cm, left 4cm) -->
+      <!--origin rpy="0.0 0.0 0" xyz="-0.1 0.04 0.2"/-->
+
+      <!-- GPS antenna on cover (robot center) -->
+      <origin rpy="0.0 0.0 0" xyz="0.0 0.0 0.25"/>
+    </joint>
+
+    <!-- SIM URDF (epic-3 M1, board task-158, PLAN-v2 D-4). COMPLETE copy of
+         src/open_mower/params/hardware_specific/STRIGA/urdf.xml (tip 3a53083) plus five
+         `tof_0..4` links/joints at the EXACT `uss_0..4` joint origins — owner Q3: the five
+         ToF lidars sit "on a same places 5x uss now". M1 ships FRAMES ONLY: the sensor
+         primitive (depth-camera per D-1; VL53L9CX-class, 54x42 zones at full res, ST
+         datasheet DS14879 rev 9 — PLAN-v2 §6) is attached in M3, and no gz sensor block is
+         in this file, so the dev-pin chain builds the package with zero gz. The `laser`
+         block stays commented exactly as in the hardware file; the commented alternate
+         origins inside the `base_to_uss_1`/`base_to_uss_3` blocks are hardware calibration
+         history and are deliberately NOT mirrored into the tof joints. TWO-FILE DRIFT: the
+         hardware line keeps reading the params-dir urdf.xml; this is the sim asset — see
+         mower_gazebo/README.md for why and the re-sync procedure. -->
+
+    <link name="tof_0">
+      <visual>
+        <geometry>
+          <box size="0.01 0.05 0.02"/>
+        </geometry>
+        <origin rpy="0.0 0.0 0.0" xyz="0.0 0.0 0.0"/>
+        <material name="tof_green">
+          <color rgba="0.2 0.8 0.2 0.6"/>
+        </material>
+      </visual>
+    </link>
+    <link name="tof_1">
+      <visual>
+        <geometry>
+          <box size="0.01 0.05 0.02"/>
+        </geometry>
+        <origin rpy="0.0 0.0 0.0" xyz="0.0 0.0 0.0"/>
+        <material name="tof_green">
+          <color rgba="0.2 0.8 0.2 0.6"/>
+        </material>
+      </visual>
+    </link>
+    <link name="tof_2">
+      <visual>
+        <geometry>
+          <box size="0.01 0.05 0.02"/>
+        </geometry>
+        <origin rpy="0.0 0.0 0.0" xyz="0.0 0.0 0.0"/>
+        <material name="tof_green">
+          <color rgba="0.2 0.8 0.2 0.6"/>
+        </material>
+      </visual>
+    </link>
+    <link name="tof_3">
+      <visual>
+        <geometry>
+          <box size="0.01 0.05 0.02"/>
+        </geometry>
+        <origin rpy="0.0 0.0 0.0" xyz="0.0 0.0 0.0"/>
+        <material name="tof_green">
+          <color rgba="0.2 0.8 0.2 0.6"/>
+        </material>
+      </visual>
+    </link>
+    <link name="tof_4">
+      <visual>
+        <geometry>
+          <box size="0.01 0.05 0.02"/>
+        </geometry>
+        <origin rpy="0.0 0.0 0.0" xyz="0.0 0.0 0.0"/>
+        <material name="tof_green">
+          <color rgba="0.2 0.8 0.2 0.6"/>
+        </material>
+      </visual>
+    </link>
+
+    <joint name="base_to_tof_0" type="fixed">
+      <parent link="base_link"/>
+      <child link="tof_0"/>
+      <origin rpy="0.0 0.0 1.05" xyz="0.245 0.2 0.17"/>
+    </joint>
+    <joint name="base_to_tof_1" type="fixed">
+      <parent link="base_link"/>
+      <child link="tof_1"/>
+      <origin rpy="0.0 0.0 0.35" xyz="0.29 0.155 0.17"/>
+    </joint>
+    <joint name="base_to_tof_2" type="fixed">
+      <parent link="base_link"/>
+      <child link="tof_2"/>
+      <origin rpy="0.0 0.0 0.0" xyz="0.31 0.0 0.17"/>
+    </joint>
+    <joint name="base_to_tof_3" type="fixed">
+      <parent link="base_link"/>
+      <child link="tof_3"/>
+      <origin rpy="0.0 0.0 -0.35" xyz="0.29 -0.155 0.17"/>
+    </joint>
+    <joint name="base_to_tof_4" type="fixed">
+      <parent link="base_link"/>
+      <child link="tof_4"/>
+      <origin rpy="0.0 0.0 -1.05" xyz="0.245 -0.2 0.17"/>
+    </joint>
+ </robot>
