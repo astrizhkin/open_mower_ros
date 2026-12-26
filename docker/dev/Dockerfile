@@ -346,6 +346,35 @@ ENV DEBIAN_FRONTEND=noninteractive
 #   the candidate comes from `noble-updates`, so an arm64 re-check must read the arm64 index for that
 #   pocket rather than assume the amd64 string.
 #
+# gz vendor debs — epic-3 M2 pose mirror (task-160, 2026-12-26; lead ruling = option (a) of the
+# BLOCKED-choice recorded in team/epic/epic-3-gazebo/acceptance/T160 FINDINGS §5). The two names
+# provide the CMake CONFIG packages `find_package(gz-transport13)` / `find_package(gz-msgs10)`
+# resolve: src/mower_gazebo/src/pose_mirror.cpp is the tree's first C++ that links against
+# gz-transport, and the standing chain invariant — every kept package's CODE compiles at step 7 —
+# must survive that. Measured facts behind the line, all in acceptance/T160 raw/:
+#   NAMES: taken by `dpkg -S` ownership inside twin 5c946e0a84ee, which owns the ament_vendor
+#     prefixes /opt/ros/jazzy/opt/gz_transport_vendor (libgz-transport13.so.13.5.0 + headers +
+#     gz-transport13-config.cmake + imported target gz-transport13::gz-transport13) and
+#     gz_msgs_vendor (gz-msgs10 10.3.2) — raw/03/06/08. A compile TU against both ran green in
+#     the twin (raw/07), which is the plan §2.4 "development libraries match the runtime" leg.
+#   THE GAP THIS LINE CLOSES: the dev-pin measured WITHOUT both prefixes (only cmake/math/tools/
+#     utils + sdformat vendor dirs; find_package QUIET -> FOUND=0, raw/05) — that absence is why
+#     the M2 C++ was a chain-RED risk and why option (a) rebuilds this image instead of guarding
+#     the C++ away.
+#   VERSIONS MEASURED, NOT PINNED: twin carries 0.0.7 / 0.0.6 (raw/08); the refreshed amd64
+#     candidates at measure time are `ros-jazzy-gz-transport-vendor 0.0.11-1noble.20261212.050504`
+#     and `ros-jazzy-gz-msgs-vendor 0.0.8-1noble.20261212.044549` (raw/10). No versions are
+#     declared here (the file pins none anywhere); gz ABI series match (transport 13 / msgs 10)
+#     on both sides — the dev-pin compiles against candidates, the twin runs its own vendors,
+#     and the pairing is recorded in FINDINGS §5.
+#   CLOSURE, measured 2026-12-26 with `apt-get install -s --no-install-recommends` of these two
+#     names inside dev-pin 083bd87e1a35 on a REFRESHED index (raw/10): **9 Inst lines** — the two
+#     vendor debs plus 7 Ubuntu support packages (cppzmq-dev, libprotobuf-lite32t64,
+#     libprotoc32t64, python3-protobuf, libprotobuf-dev, libprotoc-dev, protobuf-compiler),
+#     9 newly installed / 0 to remove, all amd64. Nothing OSRF-repo: these are ROS-repo vendor
+#     packages, the same vendored-gz mechanism the twin image uses (owner answer D-5
+#     "Vendored 8.11"); the epic's zero-OSRF-deb posture (T155/T158) is unchanged by this line.
+#
 # Size, measured before building: `apt-get install -s` of these 12 names in the previous image
 # = 389 Inst lines, 380 new + 9 already installed.
 RUN apt-get update && apt-get install --no-install-recommends --yes \
@@ -368,6 +397,8 @@ RUN apt-get update && apt-get install --no-install-recommends --yes \
         ros-${ROS2_DISTRO}-grid-map-cv \
         ros-${ROS2_DISTRO}-grid-map-msgs \
         ros-${ROS2_DISTRO}-grid-map-ros \
+        ros-${ROS2_DISTRO}-gz-msgs-vendor \
+        ros-${ROS2_DISTRO}-gz-transport-vendor \
         ros-${ROS2_DISTRO}-joy \
         ros-${ROS2_DISTRO}-joy-teleop \
         ros-${ROS2_DISTRO}-nav2-core \
