@@ -17,21 +17,50 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
 
   <!--
-    M1 skeleton (board task-158, PLAN-v2 §1 M1 + D-5): launch + assets only — nothing here
-    compiles, and deliberately NOTHING build-depends on gz: the dev-pin chain image carries no
-    gz stack (T155 §2: the gz stack rides the DESKTOP base only), so the CMakeLists must stay a
-    pure ament_cmake install and the gz coupling below is runtime-only.
+    M1 skeleton (board task-158, PLAN-v2 §1 M1 + D-5): launch + assets only; the dev-pin
+    chain image used to carry NO gz stack, so the M1 CMakeLists stayed a pure
+    ament_cmake install with nothing build-depending on gz (T155 §2: the gz stack rode
+    the DESKTOP base only).
 
-    Runtime deps per D-5 (owner answer "Vendored 8.11"): the ros_gz debs the desktop twin ships —
-    the bridge, the spawn helper, and the image transport the M2/M3 legs drive. The headless prod
-    image never resolves these: it excludes this package from its kept set and its main build (the
-    colcon selection-flag exclusion, named and reasoned in docker/Dockerfile), which is why they
-    sit as exec_depends and not build_depends. No COLCON_IGNORE is committed anywhere — the tree's
-    package-state census hard-fails a committed marker on a package the census calls built.
+    M2 (board task-160, lead ruling 2026-12-26, option (a)): the dev recipe gained the
+    two vendored gz vendor debs (ros-jazzy-gz-transport-vendor, ros-jazzy-gz-msgs-vendor
+    — names+versions MEASURED in the twin by dpkg -S, acceptance/T160 raw/08; versions
+    measured-not-pinned, recorded in FINDINGS §5), so the chain now COMPILES the M2 C++
+    and the standing invariant "the chain builds every kept package's code" survives the
+    first real C++ of the epic. The build deps below are that reality declared: rclcpp +
+    the message packages for the ROS side, gz-transport/gz-msgs for the persistent
+    gz-transport client (PLAN-v2 §1 M2 "package.xml deps (gz-transport/gz-msgs dev)").
+    The rosdep keys resolve to the same vendor debs in BOTH environments measured
+    (dev-pin rebuilt from this branch's recipe; twin 5c946e0a84ee) — see FINDINGS §5.
+  -->
+  <build_depend>rclcpp</build_depend>
+  <build_depend>std_msgs</build_depend>
+  <build_depend>nav_msgs</build_depend>
+  <build_depend>geometry_msgs</build_depend>
+  <build_depend>ament_index_cpp</build_depend>
+  <build_depend>gz-transport13</build_depend>
+  <build_depend>gz-msgs10</build_depend>
+
+  <exec_depend>rclcpp</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>ament_index_cpp</exec_depend>
+
+  <!--
+    Runtime deps per D-5 (owner answer "Vendored 8.11"): the ros_gz debs the desktop twin
+    ships — the bridge, the spawn helper, and the image transport the M2/M3 legs drive.
+    The headless prod image never resolves these: it excludes this package from its kept
+    set and its main build (the colcon selection-flag exclusion, named and reasoned in
+    docker/Dockerfile), which is why they sit as exec_depends and not build_depends. No
+    COLCON_IGNORE is committed anywhere — the tree's package-state census hard-fails a
+    committed marker on a package the census calls built.
   -->
   <exec_depend>ros_gz_sim</exec_depend>
   <exec_depend>ros_gz_bridge</exec_depend>
   <exec_depend>ros_gz_image</exec_depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

@@ -1,0 +1,57 @@
+<?xml version="1.0"?>
+<!-- mower_gazebo mower model TEMPLATE (epic-3 M2, PLAN-v2 §1 M2 "model loader completing
+     models/mower.sdf.in resolution from the transient robot_description").
+
+     The pose_mirror node renders this file (OpenMower-Gazebo §1 table: "models/mower.sdf.in
+     and model loader — Resolve active URDF mounts, render one rigid model and create it
+     once") and hands the result to the UserCommands create service ONCE (re-created only
+     after a server restart, plan §2 step 6).
+
+     Placeholders:
+       __MODEL_POSE__ — "x y z roll pitch yaw" = T_world_map × T_map_base_link evaluated
+                        AT SPAWN (plan §2 step 3 "Apply ... at spawn"). Every UPDATE goes
+                        through the set_pose service, not through this file.
+     Sensor blocks (M3) inject through the same placeholder mechanism at the
+     base_to_tof_<i> mounts resolved from the ACTIVE robot_description.
+
+     Plan §2 step 3 posture, verbatim obligations carried here:
+       "one gravity-disabled link with a visible body, no collisions and no drive plugin"
+       - NO <collision>            : kinematic mirror; the world's obstacles stay static.
+       - NO drive/plugin           : nothing physics-driven moves this model.
+       - "gravity-disabled" NOTE   : gz-sim 8.11 has no per-link gravity switch (recorded
+         as a pin fact in FINDINGS §6); the effective posture here is (a) no collisions
+         so nothing to settle ON, and (b) the 30 Hz set_pose re-assert cadence — the
+         z-sag between re-asserts is MEASURED, not argued (FINDINGS §6 debt record).
+     Inertial: mass 20.0 kg — the labelled placeholder inherited from the M1 sim-URDF
+     (task-158 c2b1b47). M2 DECISION (recorded FINDINGS §6): the value STAYS because the
+     kinematic mirror is mass-independent (set_pose is a scene-graph operation; gravity
+     acceleration is mass-invariant), and the real-mass decision belongs to the first
+     increment that puts contact forces on the model. Do not "fix" this number without
+     that decision. -->
+<sdf version="1.8">
+  <model name="mower">
+    <pose>__MODEL_POSE__</pose>
+    <link name="base_link">
+      <inertial>
+        <mass>20.0</mass>
+        <inertia>
+          <ixx>0.5</ixx><iyy>0.5</iyy><izz>0.5</izz>
+          <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <!-- visible body: a placeholder envelope, NOT a shape study (the real visual
+           mesh is an M5/presentation concern; M2 needs a body gz can render and a
+           pose stream can echo). z-offset 0.1 puts the box centre above ground. -->
+      <visual name="visual">
+        <pose>0 0 0.1 0 0 0</pose>
+        <geometry>
+          <box><size>0.6 0.5 0.2</size></box>
+        </geometry>
+        <material>
+          <ambient>0.2 0.6 0.2 1</ambient>
+          <diffuse>0.2 0.6 0.2 1</diffuse>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>
