@@ -1,38 +1,70 @@
-# nav2 local-costmap OVERLAY — gazebo-ON posture ONLY (PLAN-v2 D-7 sanctioned Obstacle-
-# Layer, board task-164 M3a; owner decision carried on the board row: "sim-side Obstacle-
-# Layer overlay yaml SANCTIONED — hardware yamls byte-unchanged").
+# nav2 local-costmap — GAZEBO-ON posture file (PLAN-v2 D-7 sanctioned ObstacleLayer;
+# board task-164 M3a; owner decision on the board row: "sim-side ObstacleLayer overlay
+# yaml SANCTIONED — hardware yamls byte-unchanged").
 #
-# LOAD ORDER (measured rule, acceptance/T126 raw/4x): an APPENDED params-FILE source wins
-# per-key over earlier files. `_move_base.launch.py` appends THIS file after
-# nav2_local_costmap.yaml on the gazebo-ON posture only — and never on hardware: the
-# hardware posture passes the base file's path twice (a substitution selects the base
-# file again; re-applying identical values is a no-op — disclosed and re-proved by the
-# runtime param dump), so the hardware wire parameters stay byte-identical by
-# construction, not by hope.
+# THIS IS NOT AN APPENDED FRAGMENT — IT IS THE WHOLE local_costmap BLOCK, DERIVED. Why
+# (measured, acceptance/T164 raw/19 node-list rehearsal): the pinned node lists carry a
+# `param-sources` column = the LENGTH of each node's parameters list (expected_nodes.py
+# :189), so ADDING a second costmap file to controller_server moves the gazebo-OFF pinned
+# lists by +1 source even though no VALUE changes — and "gazebo-OFF lists byte-unchanged"
+# is the O-5 law until the M3b flip. The count-neutral wiring therefore REPLACES the base
+# file's single parameter-source slot with an IfElseSubstitution (base path OFF, this path
+# ON): same count, different file, and this file must therefore be self-contained.
+# DERIVED FROM src/open_mower/params/nav2_local_costmap.yaml — the re-sync procedure is
+# the base file's own header + this diff staying exactly: plugins line gains
+# `obstacle_layer`, the `obstacle_layer:` block below is appended, nothing else moves.
 #
-# The base file's `plugins: ["contact_layer"]` is OVERRIDDEN whole-list here (YAML list
-# parameters replace, not merge): contact_layer is KEPT first — the T156 lesson that a
-# nav2 layer only runs if its `.plugin` line is carried ("nav2 activation lesson": plugin
-# class string REQUIRED or the lifecycle configure dies naming the plugin).
+# The base file's rationale comments (the separate-top-level-key lesson, trinary_costmap
+# history, era plugin-set record) ride along UNCHANGED — they are why the values are what
+# they are, and a sim copy that drops them teaches the next reader less than nothing.
 #
 # Observation spelling MEASURED against the installed nav2 (acceptance/T164 raw/05:
-# nav2-costmap-2d 1.3.14): the per-source keys are topic/data_type/sensor_frame/
-# observation_persistence/... — the runtime leg's `ros2 param dump` + marking leg decide
-# `topic` vs the deprecated `topic_name` at THIS pin, and the FINDINGS row carries the
-# answer; `topic` is the 1.3-preferred spelling written first.
+# nav2-costmap-2d 1.3.14 liblayers.so strings): the per-source keys are topic/
+# data_type/sensor_frame/observation_persistence/... — the runtime leg's `ros2 param dump`
+# + marking leg decide `topic` vs the deprecated `topic_name` at THIS pin; `topic` written
+# first as the 1.3-preferred spelling.
 #
 # min/max obstacle heights are set against THIS world: flat ground-plane hits return to
-# the map frame at z≈0 and must NOT mark (min 0.05 excludes them); wall_150 is 0.5 m
-# tall and box_180 tops at 0.4 — max 0.5 bounds the marked band. These numbers are
-# sim-scoped because this file is sim-only; the hardware costmap never reads it.
-#
-# The five clouds arrive with frame_id tof_<i> thanks to the tof_cloud_adapter (D-4);
-# sensor_frame stays unset (the cloud's own frame_id is authoritative) — kill-check
-# tf2_echo base_link tof_<i> resolves (frames come from the sim URDF's RSP tree).
+# the map frame at z≈0 and must NOT mark (min 0.05 excludes them); wall_150 is 0.5 m tall
+# and box_180 tops at 0.4 — max 0.5 bounds the marked band. Sim-scoped because this file
+# is sim-only; the hardware posture never reads it. The five clouds arrive with frame_id
+# tof_<i> via the tof_cloud_adapter (D-4); sensor_frame stays unset (the cloud's own
+# frame_id is authoritative; kill-check tf2_echo base_link tof_<i> at the runtime leg).
+# range_max note (raw/16 far-wall leg): rays beyond 9 m are NaN — no fill-at-9.0 phantom —
+# so obstacle_range/raytrace_range 9.0 match the data's real extent.
 local_costmap:
   local_costmap:
     ros__parameters:
+      global_frame: map
+      robot_base_frame: base_footprint
+
+      update_frequency: 5.0
+      publish_frequency: 2.0
+      rolling_window: true
+      width: 5
+      height: 5
+      resolution: 0.05
+      transform_tolerance: 0.5
+
+      robot_radius: 0.3
+
+      trinary_costmap: false
+      track_unknown_space: false
+
+      # DERIVATION POINT 1 of 2: the era plugin list PLUS the sanctioned sim layer.
       plugins: ["contact_layer", "obstacle_layer"]
+
+      static_layer:
+        map_topic: /mower_map_service/map
+        subscribe_to_updates: false
+
+      contact_layer.plugin: "contact_sensor_layer::ContactSensorLayer"
+      contact_layer:
+        topics: ["/mower/bumper"]
+        obstacle_radius: 0.25
+        obstacle_forward_offset: 0.1
+
+      # DERIVATION POINT 2 of 2: the ObstacleLayer block (D-7/D-3 wire names).
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: true

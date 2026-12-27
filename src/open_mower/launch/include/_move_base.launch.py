@@ -120,13 +120,15 @@ def generate_launch_description():
                          "installed mower_gazebo urdf/urdf-sim.xml (M3a auto-select); "
                          "gazebo-OFF keeps %s unchanged\n" % urdf)
 
-    # The local-costmap overlay, SAME mechanism as the M3a auto-select above: an
-    # appended params-FILE wins per-key (measured rule, acceptance/T126 raw/4x — the
-    # ftc_kp_lat precedent one floor below). gazebo-ON appends the sanctioned sim
-    # overlay (PLAN-v2 D-7); gazebo-OFF re-appends the BASE file itself — identical
-    # values re-applied are a no-op, disclosed here and re-proved by the runtime param
-    # dump — so no conditional node/wire ever appears in the pinned lists and the
-    # hardware yamls stay byte-unchanged.
+    # The local-costmap SOURCE slot, gazebo posture-aware — COUNT-NEUTRAL by measurement
+    # (acceptance/T164 raw/19: the pinned lists' last column is the LENGTH of the node's
+    # parameters list (expected_nodes.py:189); ADDING a second costmap file moved both
+    # pinned lists +1 even though no value changes gazebo-OFF — the O-5 law says those
+    # lists do not move until M3b). So the base file's SINGLE slot is replaced by one
+    # IfElseSubstitution: OFF = the same base path byte-for-byte, ON = the self-contained
+    # gazebo file in mower_gazebo (derived copy — its header owns the re-sync duty). Same
+    # count, different file, hardware yaml untouched, and the runtime param dump proves
+    # the OFF posture identical by value as well as by count.
     gazebo_overlay = IfElseSubstitution(
         condition=gazebo_true,
         if_value=PathJoinSubstitution([FindPackageShare("mower_gazebo"), "config",
@@ -199,9 +201,11 @@ def generate_launch_description():
         package="nav2_controller", executable="controller_server",
         name="controller_server", namespace="", output="screen", autostart=True,
         remappings=[("cmd_vel", "/nav_vel"), ("follow_path", "/follow_path")],
-        parameters=[sim_time] + _params("nav2_controller_server.yaml", "nav2_local_costmap.yaml",
-                              "mower_ftc_local_planner.yaml", "docking_ftc_local_planner.yaml")
-                              + ftc_sim_params + [gazebo_overlay],
+        # The nav2_local_costmap.yaml slot carries the posture-aware source (above):
+        # one entry either way — the pinned lists' param-sources column must not move.
+        parameters=[sim_time] + _params("nav2_controller_server.yaml") + [gazebo_overlay]
+                              + _params("mower_ftc_local_planner.yaml", "docking_ftc_local_planner.yaml")
+                              + ftc_sim_params,
     )
     ld.add_action(controller_server)
 
