@@ -177,11 +177,11 @@ def generate_launch_description():
             'rate_hz': 30.0,
             'sensors': sensors_val,
             # T_world_map identity default (plan §2 step 3); a distant map origin sets
-            # these AND the same constant in the world-baking tool (M6 rule).
-            't_world_map_x': 0.0,
-            't_world_map_y': 0.0,
-            't_world_map_z': 0.0,
-            't_world_map_yaw': 0.0,
+            # these AND the same constant in the world-baking tool (M6 rule). NOT passed
+            # here since raw/51: an explicit 0.0 here SHADOWED the node default — and the
+            # z default is exactly where the operator's datum statement
+            # (OM_GZ_T_WORLD_MAP_Z env, pose_mirror) must be able to land. The node
+            # defaults are the identity; only override per site when it is NOT.
             'tof_width': zw,
             'tof_height': zh,
         }

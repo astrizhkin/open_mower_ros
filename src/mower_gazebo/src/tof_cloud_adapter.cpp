@@ -178,9 +178,9 @@ private:
       }
       out->is_dense = false;
     }
-    pubs_[pub_idx]->publish(std::move(out));
+    last_out_ns_ = to_ns(out->header.stamp);   // BEFORE the move (raw/55 ASan caught the
+    pubs_[pub_idx]->publish(std::move(out));   // use-after-move: SIGSEGV after first relay)
     ++relayed_[pub_idx];
-    last_out_ns_ = to_ns(out->header.stamp);
   }
 
   void publish_status()
