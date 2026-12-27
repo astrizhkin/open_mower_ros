@@ -27,7 +27,7 @@ TEST(Presence, LiveStreamAbsenceCrossesOnce)
   EXPECT_FALSE(t.on_batch(true, false));   // 2
   EXPECT_TRUE(t.on_batch(true, false));    // 3 — the edge
   EXPECT_FALSE(t.on_batch(true, false));   // 4 — streak continues, NO second event
-  EXPECT_EQ(t.absent_streak, 3u);
+  EXPECT_EQ(t.absent_streak, 4u);          // streak measures DURATION, not just the edge
   EXPECT_EQ(t.absent_events, 1u);
 }
 
@@ -114,5 +114,9 @@ TEST(StampMatch, CrossedClocksStillMatchByOrder)
   std::deque<AppliedPair> h{AppliedPair{1007, 1000}, AppliedPair{2007, 2000}};
   std::int64_t out = 0;
   EXPECT_TRUE(stamp_at_or_before(h, 2003, out));
-  EXPECT_EQ(out, 1007);   // latest pair with gz <= 2003 — NOT the ros-lag guess
+  // The discriminator: BY-ROS-VALUE comparison would answer 1007 (ros 2007 > 2003);
+  // BY-ORDER on the gz column answers the pair with gz 2000 -> ros 2007. First run of
+  // this test failed with exactly that confusion in MY expectation (raw/40: got 2007,
+  // expected 1007) — 2007 is the correct by-order answer the design chose.
+  EXPECT_EQ(out, 2007);
 }
