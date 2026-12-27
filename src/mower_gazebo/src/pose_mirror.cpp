@@ -267,6 +267,7 @@ private:
       batch_seen = true;   // F-6: per-BATCH state; the old sticky `entity_seen_in_stream_
                            // = true` here was the dead-member defect (R160 F-6) — the
                            // member is now written once per batch below, honestly.
+      entity_last_seen_wall_ = std::chrono::steady_clock::now();   // unconfirmed-create gate
       Pose6 a{p.position().x(), p.position().y(), p.position().z(),
         p.orientation().x(), p.orientation().y(), p.orientation().z(), p.orientation().w()};
       applied_seen_ = true;
@@ -625,6 +626,7 @@ private:
         static_cast<unsigned long long>(absence_.create_refusals));
     }
     model_created_ = true;   // optimistic; the stream watchdog below re-creates if absent
+    create_sent_wall_ = std::chrono::steady_clock::now();   // stream-confirmation deadline
     create_count_++;
     RCLCPP_INFO(get_logger(), "spawn requested for model '%s' at pose [%s] via %s "
       "(attempt #%llu); presence is judged ONLY by the pose stream (U-4)",
@@ -651,6 +653,19 @@ private:
         absence_.absent_streak = 0;  // silence is NOT absence — the death path owns this
         history_.clear();   // "clear the history on pause, reset"
       }
+    }
+
+    // UNCONFIRMED-CREATE RELEASE (raw/67/69 arc: after a remove, the re-drive fired but
+    // STOPPED after ~2 attempts — the optimistic model_created_ latch never released a
+    // second time, and the world stopped honouring EntityFactory post-load at this pin,
+    // raw/70). U-4 says the pose stream is the presence gate: a create the stream never
+    // confirms must keep re-driving (2 s cadence, throttled WARN), not die quietly.
+    if (model_created_ && entity_last_seen_wall_ < create_sent_wall_ &&
+      std::chrono::steady_clock::now() - create_sent_wall_ > std::chrono::seconds(3)) {
+      model_created_ = false;
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 10000,
+        "create unconfirmed on the pose stream (> 3 s) — re-driving; the stream is the "
+        "only presence gate (U-4). Persistent while the entity never appears.");
     }
 
     ensure_spawned_locked();
@@ -834,6 +849,8 @@ private:
   bool gz_sim_time_set_{false};
   bool in_flight_{false};
   std::chrono::steady_clock::time_point in_flight_since_{};
+  std::chrono::steady_clock::time_point create_sent_wall_{};
+  std::chrono::steady_clock::time_point entity_last_seen_wall_{};
   std::uint64_t setpose_timeouts_{0};
   std::deque<SentPose> history_;
   static constexpr size_t history_cap_ = 300;
