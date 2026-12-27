@@ -129,6 +129,11 @@ public:
     tof_near_ = declare_parameter<double>("tof_near_clip", 0.05);
     tof_far_ = declare_parameter<double>("tof_range_max", 9.0);
     tof_rate_ = declare_parameter<double>("tof_update_rate", 10.0);
+    // World-contact rest offset (M3a Option B): +0.025 = the chassis_collision box's
+    // bottom below the link origin (0.25/2 − 0.1); measured flush-hold at exactly this
+    // z (raw/17 spread=0.00000) and free-settle convergence to it (raw/04, raw/16).
+    // Set 0 for a world whose ground datum differs (carry the datum in t_world_map_z).
+    z_rest_offset_ = declare_parameter<double>("z_rest_offset", 0.025);
     // F-6 watchdog (R160 carry): consecutive LIVE-stream batches without the entity
     // before the absence is declared (30 Hz pose/info default => ~1 s). NOTE lint-
     // measured (raw/12): declare_parameter<int> yields int64_t at this pin — max<> typed.
@@ -567,8 +572,23 @@ private:
       return;
     }
     // composed spawn pose (step 3 "Apply ... at spawn"): T_world_map × T_map_base_link.
+    // World-contact posture (M3a Option B, owner ruling + lead jitter ruling): the
+    // spawn AND every applied pose carry z_rest_offset_ ON TOP of the composed z —
+    // the graph's base_link frame sits ON the ground plane (map z≈0, planar odometry),
+    // while the model's chassis_collision bottom sits 0.025 BELOW the link origin
+    // (box 0.60×0.60×0.25 at local 0 0 0.1 → z range [−0.025, +0.225]). Commanding
+    // z=0 un-offset would pin the box 25 mm INTO the ground every frame — measured:
+    // acceptance/T164 raw/16 PHASE B holds z≈0.0006 while set_pose forces it
+    // (penetration, contact forces fighting the stream = the push-through the lead
+    // flagged); commanding the flush +0.025 instead HOLDS DEAD FLAT (raw/17: n=2297
+    // z_min=z_max=0.02500 spread=0.00000) and free-settle converges exactly there
+    // (raw/04 REST_STATS, raw/16 A: |z−0.025|<1 mm sustained at t≈23 s, then zero
+    // oscillation — DART rest detection, no bounce). Offset is a parameter (worlds
+    // with a different ground datum set it to 0 and carry the datum in t_world_map_z).
     const Pose6 composed = compose(world_map(), latest_odom_);
-    initial_pose_string_ = pose_string(composed);
+    Pose6 spawn = composed;
+    spawn.z += z_rest_offset_;
+    initial_pose_string_ = pose_string(spawn);
     std::string sdf, why_not;
     if (!render_model(sdf, why_not)) {
       RCLCPP_ERROR(get_logger(), "model loader: %s", why_not.c_str());
@@ -640,7 +660,7 @@ private:
     msg.set_name(model_name_);
     msg.mutable_position()->set_x(composed.x);
     msg.mutable_position()->set_y(composed.y);
-    msg.mutable_position()->set_z(composed.z);
+    msg.mutable_position()->set_z(composed.z + z_rest_offset_);  // flush-contact posture (raw/16/17)
     msg.mutable_orientation()->set_x(composed.qx);
     msg.mutable_orientation()->set_y(composed.qy);
     msg.mutable_orientation()->set_z(composed.qz);
@@ -651,6 +671,11 @@ private:
     sp.ros_stamp = latest_odom_stamp_;
     sp.sent_wall = now;
     sp.pose = composed;
+    sp.pose.z += z_rest_offset_;   // history stores what was ACTUALLY commanded —
+                                   // the dz report stays a true physical residual
+                                   // (verification itself judges XY+yaw only; z was
+                                   // never a verdict, M2 rule — now it measures the
+                                   // settle, not the deliberate offset).
     history_.push_back(sp);
     while (history_.size() > history_cap_) {
       history_.pop_front();
@@ -799,6 +824,7 @@ private:
   // M3a sensor config (declared parameters; §6 amendment defaults).
   int tof_w_{54}, tof_h_{42};
   double tof_hfov_{0.9599}, tof_near_{0.05}, tof_far_{9.0}, tof_rate_{10.0};
+  double z_rest_offset_{0.025};  // parameter-owned; default = the primitive's own half-gap
 };
 
 }  // namespace mower_gazebo

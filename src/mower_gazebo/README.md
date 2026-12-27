@@ -50,7 +50,12 @@ What ships here:
   `acceptance/T160/FINDINGS.md` §6). M3a (owner Option B, world contact): carries the chassis
   **collision** (same primitive as the visual and the sim URDF: 0.60×0.60×0.25 @ 0 0 0.1) and
   the `__TOF_SENSORS__` injection sentinel; the M2 "no collisions" paragraph is superseded in
-  the file itself, and the measured rest/teleport numbers are `acceptance/T164/raw/04`.
+  the file itself, and the measured rest/teleport numbers are `acceptance/T164/raw/04`
+  (+ time-series + re-settle + flush-hold: raw/16/17). The mirror therefore commands the
+  FLUSH rest plane, not z=0: parameter `z_rest_offset` (default 0.025 = the collision box's
+  own half-gap) — naive z=0 streamed at product cadence pins the chassis ~24 mm INTO the
+  ground (raw/16 PHASE B) and needs ~23 s to climb back (raw/16 PHASE C); flush-commanded
+  spawn holds dead flat (raw/17: n=2297, spread 0.00000).
 - `test/test_pose_geometry.cpp` — the pose-geometry contract test (plan §1 row 8): the compose
   product, the identity default, the fixed-offset arithmetic M6 must reproduce, and the
   reject-impossible validation. `test/test_m3_logic.cpp` — the M3a seam test (F-6 presence
