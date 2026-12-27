@@ -22,9 +22,12 @@ kind — no clock bridge, no TF, no odom, no sensor topics. The clock posture is
 MEASURED decision recorded in acceptance/T158 §7 (U-6: gz publishes a gz-transport
 /clock; nothing joins the two sides; the tree runs wall time at RTF≈0.75).
 
-M3 adds to this file: the per-sensor gz sensor blocks on the model (the `sensors` arg
-consumed there), the one-way GZ->ROS bridge table (`config/bridge.yaml`, D-3 names) and
-the cloud adapter. The `rviz` toggle stays an operator convenience (preset lands M5).
+M3a (board task-164) adds, all gazebo-ON-only: per-sensor gz depth-camera blocks
+injected by pose_mirror at the tof_0..4 mounts (`sensors` + `zone` args below), the
+one-way GZ->ROS cloud bridge (table `config/bridge.yaml`, D-3 — clock/odom/TF still
+never bridged), and the `tof_cloud_adapter` (D-4: frame rewrite to `tof_<i>`, topic
+rename to `/mower/tof_<i>/points`, §2.6 re-stamping). The `rviz` toggle stays an
+operator convenience (preset skeleton `config/mower_gazebo.rviz`; full preset M5).
 
 Standalone use (plan §1: "ros2 launch mower_gazebo sensors.launch.py in the same sourced
 container") keeps the M1 posture: the hardware-profile guard lives in the product launch
@@ -35,12 +38,29 @@ second guard to duplicate here.
 
 import os
 
+import yaml
+
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, ExecuteProcess
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 from ament_index_python.packages import get_package_share_directory
+
+
+def _bridge_map_args(bridge_yaml_path, world_name, model_name, mounts):
+    """Render config/bridge.yaml rows into the measured-at-pin parameter_bridge CLI
+    form `gz_topic@ros_type[gz_type` (one-way GZ->ROS; the bracket-only spelling IS the
+    GZ_TO_ROS direction — T155 raw/41, five-sensor form acceptance/T164 raw/09). Names
+    stay gz-derived on the ROS side: renaming is the adapter's contract (D-4)."""
+    with open(bridge_yaml_path, "r", encoding="utf-8") as handle:
+        table = yaml.safe_load(handle)
+    args = []
+    for row in table["gz_to_ros"]:
+        for i in mounts:
+            gz_topic = row["gz_topic"].format(world=world_name, model=model_name, i=i)
+            args.append("%s@%s[%s" % (gz_topic, row["ros_type"], row["gz_type"]))
+    return args
 
 
 def generate_launch_description():
@@ -107,26 +127,9 @@ def generate_launch_description():
         output='screen',
     )
 
-    # 2. the pose mirror node (also owns spawn; see module docstring).
-    mirror = Node(
-        package='mower_gazebo',
-        executable='pose_mirror',
-        name='pose_mirror',
-        output='screen',
-        parameters=[{
-            'world_name': world_name,
-            'model_name': 'mower',
-            'odom_topic': '/xbot_positioning/odom_3d_out',
-            'rate_hz': 30.0,
-            'sensors': sensors,
-            # T_world_map identity default (plan §2 step 3); a distant map origin sets
-            # these AND the same constant in the world-baking tool (M6 rule).
-            't_world_map_x': 0.0,
-            't_world_map_y': 0.0,
-            't_world_map_z': 0.0,
-            't_world_map_yaw': 0.0,
-        }],
-    )
+    # 2. the pose mirror node — built inside gated() (M3a): its parameters now carry the
+    #    rendered zone grid + sensor set, which need the launch context to resolve; the
+    #    node also OWNS the model spawn (see module docstring).
 
     # Operator client GUI (non-default): attach a client to the running server.
     gui_client = ExecuteProcess(
@@ -140,13 +143,66 @@ def generate_launch_description():
         executable='rviz2',
         name='rviz2_gazebo_posture',
         output='screen',
+        # M3a preset SKELETON (plan M3 row: full preset M5): TF + the five D-3 clouds.
+        arguments=['-d', os.path.join(
+            get_package_share_directory('mower_gazebo'), 'config', 'mower_gazebo.rviz')],
     )
 
     # Condition the operator conveniences on their args without extra python: plain
     # OpaqueFunction-free form — declare-and-branch via UnlessCondition on Execute-
     # Process is not available for arg-truthy, so gate in python:
+    bridge_config = os.path.join(
+        get_package_share_directory('mower_gazebo'), 'config', 'bridge.yaml')
+
     def gated(context):
-        acts = [server, mirror]
+        wn = context.perform_substitution(world_name)
+        sensors_val = context.perform_substitution(sensors)
+        mounts = []
+        for tok in sensors_val.split(','):
+            tok = tok.strip()
+            if tok:
+                mounts.append(int(tok))
+        # zone grid WxH -> the pose_mirror sensor-block parameters (the §6 amendment
+        # default 54x42; a bad spelling names itself — launch-time, before any node).
+        zone_val = context.perform_substitution(LaunchConfiguration('zone'))
+        try:
+            zw, zh = (int(x) for x in zone_val.lower().split('x'))
+        except ValueError:
+            raise SystemExit("zone arg %r is not WxH (e.g. 54x42)" % zone_val)
+
+        mirror_params = {
+            'world_name': wn,
+            'model_name': 'mower',
+            'odom_topic': '/xbot_positioning/odom_3d_out',
+            'rate_hz': 30.0,
+            'sensors': sensors_val,
+            # T_world_map identity default (plan §2 step 3); a distant map origin sets
+            # these AND the same constant in the world-baking tool (M6 rule).
+            't_world_map_x': 0.0,
+            't_world_map_y': 0.0,
+            't_world_map_z': 0.0,
+            't_world_map_yaw': 0.0,
+            'tof_width': zw,
+            'tof_height': zh,
+        }
+        acts = [server, Node(
+            package='mower_gazebo', executable='pose_mirror', name='pose_mirror',
+            output='screen', parameters=[mirror_params])]
+
+        # M3a: the one-way GZ->ROS cloud bridge (D-3; table = config/bridge.yaml, rows
+        # rendered to the pin-measured CLI form) and the D-4 adapter (frame rewrite +
+        # /mower/tof_<i>/points rename + §2.6 re-stamping). One bridge PROCESS for all
+        # mappings — measured form in acceptance/T164 raw/09 (budget: R1 leg counts it).
+        if mounts:
+            acts.append(ExecuteProcess(
+                cmd=['ros2', 'run', 'ros_gz_bridge', 'parameter_bridge']
+                    + _bridge_map_args(bridge_config, wn, 'mower', mounts),
+                name='mower_gz_bridge', output='screen'))
+            acts.append(Node(
+                package='mower_gazebo', executable='tof_cloud_adapter',
+                name='tof_cloud_adapter', output='screen',
+                parameters=[{'world_name': wn, 'model_name': 'mower',
+                             'sensors': sensors_val}]))
         if context.perform_substitution(gui).lower() == 'true':
             acts.append(gui_client)
         if context.perform_substitution(rviz).lower() == 'true':

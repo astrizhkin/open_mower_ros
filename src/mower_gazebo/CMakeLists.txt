@@ -23,6 +23,7 @@ find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
+find_package(sensor_msgs REQUIRED)
 find_package(ament_index_cpp REQUIRED)
 find_package(gz-transport13 REQUIRED)
 find_package(gz-msgs10 REQUIRED)
@@ -45,6 +46,14 @@ ament_target_dependencies(pose_mirror rclcpp std_msgs nav_msgs geometry_msgs ame
 target_link_libraries(pose_mirror gz-transport13::gz-transport13 gz-msgs10::gz-msgs10)
 install(TARGETS pose_mirror DESTINATION lib/${PROJECT_NAME})
 
+# M3a: the D-4 cloud adapter — frame rewrite + D-3 rename + §2.6 re-stamping. Deliberately
+# carries NO gz linkage: it speaks the bridge's ROS-side output only, so the dev-pin chain
+# compiles it from the same manifests as everything else (no new vendor surface).
+add_executable(tof_cloud_adapter src/tof_cloud_adapter.cpp)
+target_include_directories(tof_cloud_adapter PRIVATE include)
+ament_target_dependencies(tof_cloud_adapter rclcpp std_msgs sensor_msgs geometry_msgs)
+install(TARGETS tof_cloud_adapter DESTINATION lib/${PROJECT_NAME})
+
 # Pose-geometry unit test — plan §1 row 8 ("tests (pose and cloud geometry)") and
 # PLAN-v2 §1 M2 ("tests (pose geometry per plan §1 row 8)"): the pure header carries the
 # compose/validate contract, so this test compiles and runs with NO gz linkage and
@@ -53,6 +62,10 @@ if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(test_pose_geometry test/test_pose_geometry.cpp)
   target_include_directories(test_pose_geometry PRIVATE include)
+  # M3a seam tests (board task-164): F-6 presence tracker + D-4 stamp pairing rule —
+  # header-only logic, no gz/rclcpp linkage, so the dev-pin chain runs them too.
+  ament_add_gtest(test_m3_logic test/test_m3_logic.cpp)
+  target_include_directories(test_m3_logic PRIVATE include)
 endif()
 
 ament_package()

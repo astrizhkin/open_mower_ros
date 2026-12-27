@@ -1,0 +1,90 @@
+# nav2 local-costmap OVERLAY — gazebo-ON posture ONLY (PLAN-v2 D-7 sanctioned Obstacle-
+# Layer, board task-164 M3a; owner decision carried on the board row: "sim-side Obstacle-
+# Layer overlay yaml SANCTIONED — hardware yamls byte-unchanged").
+#
+# LOAD ORDER (measured rule, acceptance/T126 raw/4x): an APPENDED params-FILE source wins
+# per-key over earlier files. `_move_base.launch.py` appends THIS file after
+# nav2_local_costmap.yaml on the gazebo-ON posture only — and never on hardware: the
+# hardware posture passes the base file's path twice (a substitution selects the base
+# file again; re-applying identical values is a no-op — disclosed and re-proved by the
+# runtime param dump), so the hardware wire parameters stay byte-identical by
+# construction, not by hope.
+#
+# The base file's `plugins: ["contact_layer"]` is OVERRIDDEN whole-list here (YAML list
+# parameters replace, not merge): contact_layer is KEPT first — the T156 lesson that a
+# nav2 layer only runs if its `.plugin` line is carried ("nav2 activation lesson": plugin
+# class string REQUIRED or the lifecycle configure dies naming the plugin).
+#
+# Observation spelling MEASURED against the installed nav2 (acceptance/T164 raw/05:
+# nav2-costmap-2d 1.3.14): the per-source keys are topic/data_type/sensor_frame/
+# observation_persistence/... — the runtime leg's `ros2 param dump` + marking leg decide
+# `topic` vs the deprecated `topic_name` at THIS pin, and the FINDINGS row carries the
+# answer; `topic` is the 1.3-preferred spelling written first.
+#
+# min/max obstacle heights are set against THIS world: flat ground-plane hits return to
+# the map frame at z≈0 and must NOT mark (min 0.05 excludes them); wall_150 is 0.5 m
+# tall and box_180 tops at 0.4 — max 0.5 bounds the marked band. These numbers are
+# sim-scoped because this file is sim-only; the hardware costmap never reads it.
+#
+# The five clouds arrive with frame_id tof_<i> thanks to the tof_cloud_adapter (D-4);
+# sensor_frame stays unset (the cloud's own frame_id is authoritative) — kill-check
+# tf2_echo base_link tof_<i> resolves (frames come from the sim URDF's RSP tree).
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      plugins: ["contact_layer", "obstacle_layer"]
+      obstacle_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: true
+        combination_method: 1
+        observation_sources: "tof_0 tof_1 tof_2 tof_3 tof_4"
+        tof_0:
+          topic: "/mower/tof_0/points"
+          data_type: "PointCloud2"
+          marking: true
+          clearing: true
+          min_obstacle_height: 0.05
+          max_obstacle_height: 0.5
+          obstacle_range: 9.0
+          raytrace_range: 9.0
+          inf_is_valid: false
+        tof_1:
+          topic: "/mower/tof_1/points"
+          data_type: "PointCloud2"
+          marking: true
+          clearing: true
+          min_obstacle_height: 0.05
+          max_obstacle_height: 0.5
+          obstacle_range: 9.0
+          raytrace_range: 9.0
+          inf_is_valid: false
+        tof_2:
+          topic: "/mower/tof_2/points"
+          data_type: "PointCloud2"
+          marking: true
+          clearing: true
+          min_obstacle_height: 0.05
+          max_obstacle_height: 0.5
+          obstacle_range: 9.0
+          raytrace_range: 9.0
+          inf_is_valid: false
+        tof_3:
+          topic: "/mower/tof_3/points"
+          data_type: "PointCloud2"
+          marking: true
+          clearing: true
+          min_obstacle_height: 0.05
+          max_obstacle_height: 0.5
+          obstacle_range: 9.0
+          raytrace_range: 9.0
+          inf_is_valid: false
+        tof_4:
+          topic: "/mower/tof_4/points"
+          data_type: "PointCloud2"
+          marking: true
+          clearing: true
+          min_obstacle_height: 0.05
+          max_obstacle_height: 0.5
+          obstacle_range: 9.0
+          raytrace_range: 9.0
+          inf_is_valid: false

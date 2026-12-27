@@ -1,0 +1,26 @@
+# mower_gazebo gz->ROS bridge table — PLAN-v2 D-3 (board task-164 M3a).
+#
+# ONE-WAY GZ->ROS ONLY. Clock/odom/TF are NEVER bridged — the M2 posture ("Keep Gazebo
+# from publishing robot TF, odometry or /clock into ROS", PLAN-v2 §1 M2) is a wire
+# decision, and this file being the ONLY bridge table in the product graph is where it
+# stays enforceable. QoS: the bridge side is RELIABLE/VOLATILE (T155 raw/43) — first
+# query-echo misses are DISCOVERY TIMING; probes wait for discovery, never retry on QoS.
+#
+# NAMES: the gz side is the vendored pin's DEFAULT sensor naming, MEASURED at this pin
+# (acceptance/T164 raw/09 — topic list printed there). ROS side KEEPS the same name:
+# renaming to the D-3 wire name is the adapter's job (D-4: "bridge stays DUMB"), because
+# the bridge cannot rewrite frame_ids and half-renamed clouds would be worse than none.
+#
+# depth_image (gz.msgs.Image) and camera_info are deliberately NOT bridged in M3a:
+# the D-3 consumer contract (nav2 ObstacleLayer + probes) reads the organized clouds
+# only; each extra 10 Hz stream costs real twin budget (R1 leg counts it). Adding them
+# later = table row + budget line, no code.
+#
+# sensors.launch.py renders these rows into the `ros2 run ros_gz_bridge parameter_bridge
+# <gz_topic>@<ros_type>[<gz_type>` CLI form — the exact form measured working at this
+# pin (T155 raw/41; five-sensor form in acceptance/T164 raw/09). Placeholders: {world}
+# (world_name arg), {model} (pose_mirror model_name — 'mower'), {i} (mount index).
+gz_to_ros:
+  - gz_topic: "/world/{world}/model/{model}/link/base_link/sensor/tof_{i}/depth_image/points"
+    gz_type: "gz.msgs.PointCloudPacked"
+    ros_type: "sensor_msgs/msg/PointCloud2"

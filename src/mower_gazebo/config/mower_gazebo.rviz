@@ -1,0 +1,80 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+  - Class: rviz_common/Views
+    Name: Views
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+    - Class: rviz_default_plugins/TF
+      Name: TF
+      Enabled: true
+      Marker Scale: 0.3
+    # M3a SKELETON (plan M3 row: full preset = M5). The five D-3 clouds: organized
+    # PointCloud2 on /mower/tof_<i>/points, frame tof_<i> (adapter-rewritten, D-4).
+    - Class: rviz_default_plugins/PointCloud2
+      Name: tof_0
+      Enabled: true
+      Style: Points
+      Topic:
+        Value: /mower/tof_0/points
+        Depth: 5
+        Durability Policy: Volatile
+        Reliability Policy: Best Effort
+        History Policy: Keep Last
+    - Class: rviz_default_plugins/PointCloud2
+      Name: tof_1
+      Enabled: true
+      Style: Points
+      Topic:
+        Value: /mower/tof_1/points
+        Depth: 5
+        Durability Policy: Volatile
+        Reliability Policy: Best Effort
+        History Policy: Keep Last
+    - Class: rviz_default_plugins/PointCloud2
+      Name: tof_2
+      Enabled: true
+      Style: Points
+      Topic:
+        Value: /mower/tof_2/points
+        Depth: 5
+        Durability Policy: Volatile
+        Reliability Policy: Best Effort
+        History Policy: Keep Last
+    - Class: rviz_default_plugins/PointCloud2
+      Name: tof_3
+      Enabled: true
+      Style: Points
+      Topic:
+        Value: /mower/tof_3/points
+        Depth: 5
+        Durability Policy: Volatile
+        Reliability Policy: Best Effort
+        History Policy: Keep Last
+    - Class: rviz_default_plugins/PointCloud2
+      Name: tof_4
+      Enabled: true
+      Style: Points
+      Topic:
+        Value: /mower/tof_4/points
+        Depth: 5
+        Durability Policy: Volatile
+        Reliability Policy: Best Effort
+        History Policy: Keep Last
+  Global Options:
+    Fixed Frame: map
+    Frame Rate: 30
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+  Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 8
+      Pitch: 0.6
+      Yaw: 0.8
+      Name: Current View

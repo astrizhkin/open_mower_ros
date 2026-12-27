@@ -49,6 +49,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <deque>
@@ -74,6 +75,7 @@
 #include <std_msgs/msg/string.hpp>
 
 #include "mower_gazebo/pose_geometry.hpp"
+#include "mower_gazebo/presence.hpp"
 
 using namespace std::chrono_literals;
 
@@ -111,8 +113,28 @@ public:
     ty_ = declare_parameter<double>("t_world_map_y", 0.0);
     tz_ = declare_parameter<double>("t_world_map_z", 0.0);
     yaw_off_ = declare_parameter<double>("t_world_map_yaw", 0.0);
-    sensors_raw_ = declare_parameter<std::string>("sensors", "");  // requested mount ids
+    // M3a: the five ToF mounts are the default request (PLAN-v2 §1 M3: five depth-camera
+    // blocks at tof_0..4); `sensors:=""` opts out (and is the watchdog negative-control
+    // seam together with model_template). Mount ids are validated against the ACTIVE
+    // robot_description — absent mount = named refusal (M2 mechanism).
+    sensors_raw_ = declare_parameter<std::string>("sensors", "0,1,2,3,4");
     template_path_ = declare_parameter<std::string>("model_template", "");
+    // Sensor config — PLAN-v2 §6 amendment (VL53L9CX class): 54×42 zones, hfov 55°,
+    // clip near 0.05 / far = range_max 9.0, update_rate 10 Hz. Pin reality (raw/09):
+    // gz derives vfov from hfov × aspect — measured 44.08° at 54×42/55°; recorded as
+    // sim idealization, NOT re-tuned here.
+    tof_w_ = declare_parameter<int>("tof_width", 54);
+    tof_h_ = declare_parameter<int>("tof_height", 42);
+    tof_hfov_ = declare_parameter<double>("tof_hfov", 0.9599);
+    tof_near_ = declare_parameter<double>("tof_near_clip", 0.05);
+    tof_far_ = declare_parameter<double>("tof_range_max", 9.0);
+    tof_rate_ = declare_parameter<double>("tof_update_rate", 10.0);
+    // F-6 watchdog (R160 carry): consecutive LIVE-stream batches without the entity
+    // before the absence is declared (30 Hz pose/info default => ~1 s). NOTE lint-
+    // measured (raw/12): declare_parameter<int> yields int64_t at this pin — max<> typed.
+    presence_threshold_ = static_cast<std::uint64_t>(
+      std::max<long>(2, declare_parameter<int>("presence_absent_batches", 30)));
+    absence_.threshold = presence_threshold_;
     verify_xy_tol_ = declare_parameter<double>("verify_xy_tol", 0.05);
     verify_yaw_tol_ = declare_parameter<double>("verify_yaw_tol", 0.08);
 
@@ -221,11 +243,14 @@ private:
       sim_now = static_cast<double>(msg.header().stamp().sec()) +
         1e-9 * static_cast<double>(msg.header().stamp().nsec());
     }
+    bool batch_seen = false;
     for (const auto & p : msg.pose()) {
       if (p.name() != model_name_) {
         continue;
       }
-      entity_seen_in_stream_ = true;
+      batch_seen = true;   // F-6: per-BATCH state; the old sticky `entity_seen_in_stream_
+                           // = true` here was the dead-member defect (R160 F-6) — the
+                           // member is now written once per batch below, honestly.
       Pose6 a{p.position().x(), p.position().y(), p.position().z(),
         p.orientation().x(), p.orientation().y(), p.orientation().z(), p.orientation().w()};
       applied_seen_ = true;
@@ -282,6 +307,28 @@ private:
         }
       }
       break;
+    }
+
+    // ---- F-6 presence watchdog (R160 carry, board task-164) ----
+    // The M2 watchdog only keys on stream SILENCE; a live stream that simply does not
+    // carry our entity (refused create, mid-run delete, wrong model name) was invisible.
+    // This batch is live by construction — feed the pure tracker (gtest-covered in
+    // include/mower_gazebo/presence.hpp) and act on the crossing edge.
+    entity_seen_in_stream_ = batch_seen;
+    if (model_created_) {
+      if (absence_.on_batch(true, batch_seen)) {
+        RCLCPP_WARN(get_logger(),
+          "watchdog: model '%s' ABSENT from the LIVE pose stream for %llu batches "
+          "(creates=%llu refusals=%llu) — treating it as gone; recreating at the current pose "
+          "(R160 F-6: create-refusal surfaces HERE, not only as a climbing setpose_fail)",
+          model_name_.c_str(), static_cast<unsigned long long>(absence_.absent_streak),
+          static_cast<unsigned long long>(create_count_),
+          static_cast<unsigned long long>(absence_.create_refusals));
+        model_created_ = false;   // next ensure_spawned_locked re-creates (throttled)
+        history_.clear();         // step 6 history rule applies to a gone entity too
+      }
+    } else {
+      absence_.absent_streak = 0;  // not ours to judge until we believe it is created
     }
   }
 
@@ -343,14 +390,40 @@ private:
     while ((pos = tmpl.find("__MODEL_POSE__")) != std::string::npos) {
       tmpl.replace(pos, std::string("__MODEL_POSE__").size(), initial_pose_string_);
     }
+
+    // M3a sensor injection (PLAN-v2 §1 M3 "model-template sensor injection"): blocks are
+    // rendered at the base_to_tof_<i> origins of the ACTIVE robot_description; a mount
+    // whose origin does not parse is a NAMED refusal, not a silent drop. sensors:=""
+    // opts the operator out — the placeholder is then emptied (still-valid SDF).
+    if (!sensors_raw_.empty() && tmpl.find("__TOF_SENSORS__") == std::string::npos) {
+      why_not = "sensors requested (" + sensors_raw_ + ") but the template has no "
+        "__TOF_SENSORS__ sentinel — refusing rather than spawning sensor-blind";
+      return false;
+    }
+    if (!sensors_raw_.empty()) {
+      std::string blocks, serr;
+      if (!render_tof_sensor_blocks(robot_description_, blocks, serr)) {
+        why_not = serr;
+        return false;
+      }
+      size_t p2;
+      while ((p2 = tmpl.find("__TOF_SENSORS__")) != std::string::npos) {
+        tmpl.replace(p2, std::string("__TOF_SENSORS__").size(), blocks);
+      }
+    } else {
+      size_t p2;
+      while ((p2 = tmpl.find("__TOF_SENSORS__")) != std::string::npos) {
+        tmpl.replace(p2, std::string("__TOF_SENSORS__").size(), std::string());
+      }
+    }
     out_sdf = tmpl;
     return true;
   }
 
-  bool requested_mounts_ok(const std::string & urdf, std::string & why_not) const
+  static std::vector<int> parse_mounts(const std::string & raw)
   {
     std::vector<int> req;
-    std::stringstream ss(sensors_raw_);
+    std::stringstream ss(raw);
     std::string tok;
     while (std::getline(ss, tok, ',')) {
       if (!tok.empty()) {
@@ -362,6 +435,12 @@ private:
         }
       }
     }
+    return req;
+  }
+
+  bool requested_mounts_ok(const std::string & urdf, std::string & why_not) const
+  {
+    const std::vector<int> req = parse_mounts(sensors_raw_);
     for (const int i : req) {
       const std::string joint = "<joint name=\"base_to_tof_" + std::to_string(i) + "\"";
       if (urdf.find(joint) == std::string::npos) {
@@ -375,6 +454,87 @@ private:
     return true;
   }
 
+  /// Origin of one fixed joint in the ACTIVE robot_description, as SDF pose text
+  /// "x y z roll pitch yaw". Deliberately string-scanned: the package declares no XML
+  /// dependency and the loader's contract (M2) is to LOOK at the active description and
+  /// fail clearly — a joint/origin that does not parse names itself rather than spawning
+  /// a sensor at the wrong transform.
+  static bool urdf_joint_origin(const std::string & urdf, const std::string & joint,
+    std::string & pose_txt, std::string & why_not)
+  {
+    const std::string jtag = "<joint name=\"" + joint + "\"";
+    const size_t j = urdf.find(jtag);
+    if (j == std::string::npos) {
+      std::ostringstream os; os << "joint " << joint << " absent from robot_description";
+      why_not = os.str();
+      return false;
+    }
+    size_t je = urdf.find("</joint>", j);
+    const std::string jblk = urdf.substr(j, je == std::string::npos ? std::string::npos : je - j);
+    const size_t o = jblk.find("<origin");
+    if (o == std::string::npos) {
+      std::ostringstream os; os << "joint " << joint << " carries no <origin>";
+      why_not = os.str();
+      return false;
+    }
+    const size_t oe = jblk.find('>', o);
+    const std::string tag = jblk.substr(o, oe == std::string::npos ? std::string::npos : oe - o);
+    auto read3 = [&tag](const char * attr, double * out) {
+      const std::string key = std::string(attr) + "=\"";
+      const size_t a = tag.find(key);
+      if (a == std::string::npos) {
+        return false;
+      }
+      const size_t q = tag.find('"', a + key.size());
+      if (q == std::string::npos) {
+        return false;
+      }
+      std::istringstream is(tag.substr(a + key.size(), q - (a + key.size())));
+      return static_cast<bool>(is >> out[0] >> out[1] >> out[2]);
+    };
+    double xyz[3], rpy[3];
+    if (!read3("xyz", xyz) || !read3("rpy", rpy)) {
+      std::ostringstream os; os << "joint " << joint
+        << " <origin> missing or malformed (need xyz=\"a b c\" rpy=\"A B C\")";
+      why_not = os.str();
+      return false;
+    }
+    std::ostringstream os;
+    os.precision(9);
+    os << xyz[0] << ' ' << xyz[1] << ' ' << xyz[2] << ' '
+       << rpy[0] << ' ' << rpy[1] << ' ' << rpy[2];
+    pose_txt = os.str();
+    return true;
+  }
+
+  /// The five (or N) depth-camera blocks for the requested mounts — geometry at the
+  /// URDF-resolved origins, config from the node parameters (PLAN-v2 §6 amendment;
+  /// sensor TYPE and topic defaults measured at the pin: acceptance/T164 raw/09 —
+  /// type="depth" publishes <...>/depth_image + sibling /depth_image/points).
+  bool render_tof_sensor_blocks(const std::string & urdf, std::string & out,
+    std::string & why_not) const
+  {
+    std::ostringstream os;
+    for (const int i : parse_mounts(sensors_raw_)) {
+      std::string pose_txt;
+      if (!urdf_joint_origin(urdf, "base_to_tof_" + std::to_string(i), pose_txt, why_not)) {
+        return false;
+      }
+      os << "<sensor name=\"tof_" << i << "\" type=\"depth\">\n"
+         << "  <pose>" << pose_txt << "</pose>\n"
+         << "  <update_rate>" << tof_rate_ << "</update_rate>\n"
+         << "  <camera>\n"
+         << "    <horizontal_fov>" << tof_hfov_ << "</horizontal_fov>\n"
+         << "    <image><width>" << tof_w_ << "</width><height>" << tof_h_
+         << "</height><format>R_FLOAT32</format></image>\n"
+         << "    <clip><near>" << tof_near_ << "</near><far>" << tof_far_ << "</far></clip>\n"
+         << "  </camera>\n"
+         << "</sensor>\n";
+    }
+    out = os.str();
+    return true;
+  }
+
   void ensure_spawned_locked()
   {
     if (model_created_) {
@@ -383,6 +543,16 @@ private:
     if (!odom_seen_ || !urdf_valid_) {
       return;   // step 3: wait for a valid pose AND a robot description
     }
+    // M3a create-attempt throttle (T160 raw/30 measured a "creates=6 mini-storm" boot at
+    // the 30 Hz tick): presence is judged on the stream, so re-creating at ~2 Hz is
+    // plenty and a refused definition stops hammering the server.
+    const auto now = std::chrono::steady_clock::now();
+    if (create_attempt_seen_ &&
+      now - last_create_attempt_ < std::chrono::milliseconds(500)) {
+      return;
+    }
+    create_attempt_seen_ = true;
+    last_create_attempt_ = now;
     // create-service discovery (UserCommands): ask gz rather than assume — the world
     // server may still be coming up. (Shape measured against the vendored transport-13
     // Node.hh in the twin — the insurance build leg raw/12 caught two API guesses and
@@ -416,8 +586,12 @@ private:
     if (!called || !reply_ok || !reply.data()) {
       // U-5 root-cause lesson kept: `create` can answer while the server errors — the
       // pose STREAM, not this reply, is the presence gate (step 5 / U-4).
-      RCLCPP_WARN(get_logger(), "create call %s (reply=%d) — presence is judged on the pose stream",
-        called ? "returned" : "timed out", static_cast<int>(reply.data()));
+      absence_.note_create_refusal();   // F-6: counted, exposed in ~/status; the absence
+                                        // watchdog edge is what surfaces it operationally
+      RCLCPP_WARN(get_logger(), "create call %s (reply=%d; refusals=%llu) — presence is judged "
+        "on the pose stream, and the F-6 watchdog re-drives create from the absence edge",
+        called ? "returned" : "timed out", static_cast<int>(reply.data()),
+        static_cast<unsigned long long>(absence_.create_refusals));
     }
     model_created_ = true;   // optimistic; the stream watchdog below re-creates if absent
     create_count_++;
@@ -443,6 +617,7 @@ private:
           "(server restart?), will rediscover and recreate at the current pose");
         model_created_ = false;
         entity_seen_in_stream_ = false;
+        absence_.absent_streak = 0;  // silence is NOT absence — the death path owns this
         history_.clear();   // "clear the history on pause, reset"
       }
     }
@@ -531,6 +706,8 @@ private:
        << " last_dxy_m=" << last_verify_dxy_ << " last_dyaw_rad=" << last_verify_dyaw_
        << " last_dz_m=" << last_verify_dz_ << " max_dz_m=" << max_dz_observed_
        << " lag_ms=" << last_lag_ms_ << " max_lag_ms=" << max_lag_ms_
+       << " presence(streak=" << absence_.absent_streak << ",events=" << absence_.absent_events
+       << ",refusals=" << absence_.create_refusals << ")"
        << " applied_pairs=" << applied_pair_published_
        << " gz_sim_t=" << gz_sim_time_;
     std_msgs::msg::String s;
@@ -611,6 +788,17 @@ private:
   std::deque<SentPose> history_;
   static constexpr size_t history_cap_ = 300;
   std::chrono::steady_clock::time_point last_pose_info_{};
+
+  // M3a: F-6 presence tracker (pure logic lives in mower_gazebo/presence.hpp, gtest-
+  // covered in EVERY environment) and the create-attempt throttle.
+  mower_gazebo::AbsenceTracker absence_;
+  std::uint64_t presence_threshold_{30};
+  bool create_attempt_seen_{false};
+  std::chrono::steady_clock::time_point last_create_attempt_{};
+
+  // M3a sensor config (declared parameters; §6 amendment defaults).
+  int tof_w_{54}, tof_h_{42};
+  double tof_hfov_{0.9599}, tof_near_{0.05}, tof_far_{9.0}, tof_rate_{10.0};
 };
 
 }  // namespace mower_gazebo
