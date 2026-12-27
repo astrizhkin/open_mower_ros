@@ -615,9 +615,9 @@ private:
     }
     model_created_ = true;   // optimistic; the stream watchdog below re-creates if absent
     create_count_++;
-    RCLCPP_INFO(get_logger(), "spawn requested for model '%s' via %s (attempt #%llu); "
-      "presence is judged ONLY by the pose stream (U-4)",
-      model_name_.c_str(), create_svc_.c_str(),
+    RCLCPP_INFO(get_logger(), "spawn requested for model '%s' at pose [%s] via %s "
+      "(attempt #%llu); presence is judged ONLY by the pose stream (U-4)",
+      model_name_.c_str(), initial_pose_string_.c_str(), create_svc_.c_str(),
       static_cast<unsigned long long>(create_count_));
   }
 
