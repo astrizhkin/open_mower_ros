@@ -63,7 +63,11 @@ public:
     }
     stale_tol_ns_ = static_cast<std::int64_t>(stale_tol_ * 1e9);
 
-    auto qos_sensor = rclcpp::SensorDataQoS();   // D-3: sensor-data QoS end to end
+    // QoS MEASURED at this pin (raw/45-47 forensics): ros_gz_bridge 1.0.25 publishes the
+    // bridged clouds RELIABLE (raw/09's probe received on reliable subscriptions), and the
+    // hz/CLI probes are reliable too — a BEST-EFFORT end never pairs with a RELIABLE peer,
+    // which is what made raw/44/47 coverage 0/5. Reliable keep_last(5) end to end; nav2's
+    // best-effort SensorDataQoS subscribers still match a reliable publisher.
     for (const int i : parse_mounts(sensors_raw_)) {
       const std::size_t k = mounts_.size();
       mounts_.push_back(i < 0 ? 0 : i);   // malformed tokens land as tof_0 AND are named
@@ -75,9 +79,9 @@ public:
             << "/link/base_link/sensor/tof_" << i << "/depth_image/points";
       std::ostringstream out_t;
       out_t << "/mower/tof_" << i << "/points";                       // D-3 wire name
-      pubs_.push_back(create_publisher<sensor_msgs::msg::PointCloud2>(out_t.str(), qos_sensor));
+      pubs_.push_back(create_publisher<sensor_msgs::msg::PointCloud2>(out_t.str(), rclcpp::QoS(5)));
       subs_.push_back(create_subscription<sensor_msgs::msg::PointCloud2>(
-        raw_t.str(), qos_sensor,
+        raw_t.str(), rclcpp::QoS(5),
         [this, k](const sensor_msgs::msg::PointCloud2::SharedPtr m) {
           on_cloud(*m, k);
         }));

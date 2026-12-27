@@ -52,6 +52,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <deque>
 #include <fstream>
 #include <functional>
@@ -111,7 +112,17 @@ public:
     // Identity default = all zeros.
     tx_ = declare_parameter<double>("t_world_map_x", 0.0);
     ty_ = declare_parameter<double>("t_world_map_y", 0.0);
-    tz_ = declare_parameter<double>("t_world_map_z", 0.0);
+    // World z datum vs the MAP z datum (raw/47 PRODUCT boot forensics): the bench/field
+    // localization carries the site elevation in the map z (~30 m at the bench profile),
+    // so a verbatim z-mirror spawns the model 30 m above the world ground. The knob is
+    // the existing t_world_map_z parameter; its DEFAULT now reads OM_GZ_T_WORLD_MAP_Z
+    // (explicit env the profile sets, documented in README; unset = 0.0 as before —
+    // no silent policy: the value is the operator's datum statement).
+    double tz_default = 0.0;
+    if (const char * e = std::getenv("OM_GZ_T_WORLD_MAP_Z")) {
+      tz_default = std::strtod(e, nullptr);
+    }
+    tz_ = declare_parameter<double>("t_world_map_z", tz_default);
     yaw_off_ = declare_parameter<double>("t_world_map_yaw", 0.0);
     // M3a: the five ToF mounts are the default request (PLAN-v2 §1 M3: five depth-camera
     // blocks at tof_0..4); `sensors:=""` opts out (and is the watchdog negative-control
@@ -648,11 +659,22 @@ private:
     }
 
     if (in_flight_) {
-      // step 4 "bound requests to one in flight and retain only the latest pose":
-      // a newer odom simply overwrites the mailbox — count that as a frame the wire
-      // dropped (the `dropped` column of the M2 lag table).
-      dropped_overwrite_++;
-      return;
+      // LOST-REPLY GUARD (raw/47: a five-camera world load answers create/set_pose
+      // late; if the callback never fires the one-in-flight latch would deadlock the
+      // mirror forever — the model free-drifts and the x/y exactness gate dies).
+      if (std::chrono::steady_clock::now() - in_flight_since_ > std::chrono::milliseconds(2000)) {
+        in_flight_ = false;
+        setpose_timeouts_++;
+        RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000,
+          "set_pose reply never arrived (in flight > 2 s) — releasing the latch "
+          "(lost-reply guard; timeouts=%llu)", static_cast<unsigned long long>(setpose_timeouts_));
+      } else {
+        // step 4 "bound requests to one in flight and retain only the latest pose":
+        // a newer odom simply overwrites the mailbox — count that as a frame the wire
+        // dropped (the `dropped` column of the M2 lag table).
+        dropped_overwrite_++;
+        return;
+      }
     }
 
     const Pose6 composed = compose(world_map(), latest_odom_);
@@ -682,6 +704,7 @@ private:
     }
 
     in_flight_ = true;
+    in_flight_since_ = std::chrono::steady_clock::now();
     // Async Request at this pin takes the callback as a std::function LVALUE ref
     // (transport-13 Node.hh, measured raw/12 leg) — hence the named object.
     std::function<void(const gz::msgs::Boolean &, const bool)> cb =
@@ -810,6 +833,8 @@ private:
   double gz_sim_time_{0.0};
   bool gz_sim_time_set_{false};
   bool in_flight_{false};
+  std::chrono::steady_clock::time_point in_flight_since_{};
+  std::uint64_t setpose_timeouts_{0};
   std::deque<SentPose> history_;
   static constexpr size_t history_cap_ = 300;
   std::chrono::steady_clock::time_point last_pose_info_{};
