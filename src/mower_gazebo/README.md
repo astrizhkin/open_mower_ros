@@ -27,7 +27,10 @@ What ships here:
 - `src/pose_mirror.cpp` + `include/mower_gazebo/pose_geometry.hpp` — the mirror node: single
   pose source `/xbot_positioning/odom_3d_out` (frames + quaternion validated, impossible poses
   rejected), `T_world_model = T_world_map × T_map_base_link` applied at spawn and every update
-  (T_world_map = identity default, parameters for the fixed-offset case), persistent
+  (T_world_map = identity default, parameters for the fixed-offset case — the Z slot's
+  default now reads `OM_GZ_T_WORLD_MAP_Z` from the environment: bench/field localization
+  carries site elevation in map z (~30 m on the bench profile), so the world-vs-map z datum
+  is an explicit operator statement, not a silent guess — raw/47 spawned at 30 m without it), persistent
   gz-transport client, 30 Hz one-in-flight keep-latest `set_pose`, verification on the
   **world pose stream** (the Boolean reply is a diagnostic, never the gate — U-4 rule),
   applied-pose pair published (ROS stamp + gz sim time), restart = rediscover/recreate/
@@ -39,7 +42,8 @@ What ships here:
   presence watchdog** (entity-absent-in-a-LIVE-stream, pure logic in
   `include/mower_gazebo/presence.hpp`; create refusals and absence events counted in
   `~/status`), and a ~2 Hz create-attempt throttle (the T160 raw/30 mini-storm lesson).
-- `src/tof_cloud_adapter.cpp` + `include/mower_gazebo/stamp_match.hpp` — the D-4 relay:
+- `src/tof_cloud_adapter.cpp` + `include/mower_gazebo/stamp_match.hpp` — the D-4 relay (QoS: RELIABLE keep_last(5) end to end — measured rule: the bridge publishes
+  the bridged clouds reliable at this pin and a best-effort end never pairs with it, raw/45-47):
   rewrites the bridge's measured gz-entity-path frame_id (`mower/base_link/tof_<i>` at this
   pin, raw/09) to `tof_<i>`, renames to the D-3 name `/mower/tof_<i>/points`, re-stamps with
   the ROS stamp of the latest applied pose AT/BEFORE the gz capture (unmatched/stale dropped
