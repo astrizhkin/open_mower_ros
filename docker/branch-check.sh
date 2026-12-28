@@ -184,6 +184,25 @@
 # and it prints the id it inspected; the two measurements carry the same fingerprint.
 # **Omitting `--image` is not a skip:** step 4 still runs, still prints both examined counts,
 # and can still stop the run.
+#
+# BUILD MODE — COLD vs CACHED (board task-166, 2026-12-28; TEAM.md §2.3 BUILD DISCIPLINE,
+# owner role-split order 2026-12-28: "cold chain builds are done only by devops. developer
+# always must use build with colcon build cache")
+# The runner has TWO modes and prints which one it is running, in the first lines of every log:
+#   default (COLD)    -> 'COLD chain — merge-grade proof (CCACHE_DISABLE=1)'
+#   CHAIN_CACHED=1    -> 'CACHED chain — dev-loop self-check, NOT merge-grade cold proof'
+# A cold run is the merge-grade proof and is a DEVOPS/lead action; it passes NO compiler-launcher
+# args, so structurally it never consults ccache — and it is still spawned with CCACHE_DISABLE=1
+# in the environment (clause (6)) as defense-in-depth; the COLD banner line is followed by a
+# probe of what the environment actually carries, and a WARNING when that probe contradicts the
+# banner's claim. A cached run is the developer's self-check: step 7 passes
+# `-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache` and prints ccache
+# stats around the build so the hit-rate is measurable, not assumed. Eight steps, same own
+# counts, same exit rule, in BOTH modes — caching changes how step 7 compiles, never what the
+# chain asks the tree. A code task may NOT self-merge quoting only a cached run: the cold proof
+# for the merge SHA comes from devops (image/pair-round build or a named cold-check).
+# CHAIN_CACHED is an ENVIRONMENT switch, not a flag: this file never reads or obeys any env var
+# more than today's did, and the mode always names itself in the log.
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || { echo "branch-check: cannot reach the repo root"; exit 2; }
@@ -203,6 +222,10 @@ while [ $# -gt 0 ]; do
       echo "usage: ./docker/branch-check.sh [--image <ref-or-id>]"
       echo "Run it inside the ROS 2 dev image. --image names the image step 4 compares the"
       echo "recipe against; inside a container the step inspects the container it runs in."
+      echo "Build mode is an environment switch: CHAIN_CACHED=1 selects the CACHED dev-loop"
+      echo "self-check (ccache launcher at step 7, stats printed); the default is the COLD"
+      echo "merge-grade proof, spawned with CCACHE_DISABLE=1 (TEAM.md §2.3). Every run prints"
+      echo "its mode banner. See the BUILD MODE header block."
       exit 0 ;;
     *)
       echo "branch-check: unknown argument '$1' (usage: ./docker/branch-check.sh [--image <ref-or-id>])"
@@ -238,6 +261,30 @@ printf '== arch=%s  python=%s  colcon=%s\n' \
   "$(uname -m)" "$(python3 -V 2>&1)" "$(command -v colcon || echo 'NOT ON PATH')"
 printf '== step 4 image argument: %s\n' \
   "${IMAGE:-none — step 4 inspects the image this run is executing in}"
+
+# --- build mode banner (see the BUILD MODE header block; mode always names itself) ---
+CHAIN_MODE=COLD
+if [ "${CHAIN_CACHED:-}" = "1" ]; then CHAIN_MODE=CACHED; fi
+if [ "$CHAIN_MODE" = CACHED ]; then
+  printf '== CACHED chain — dev-loop self-check, NOT merge-grade cold proof\n'
+  if command -v ccache >/dev/null 2>&1; then
+    printf '== ccache=%s  CCACHE_DIR=%s  CCACHE_MAXSIZE=%s  CCACHE_BASEDIR=%s\n' \
+      "$(ccache --version 2>/dev/null | head -1)" \
+      "${CCACHE_DIR:-<default ~/.cache/ccache>}" "${CCACHE_MAXSIZE:-<unset>}" "${CCACHE_BASEDIR:-<unset>}"
+  else
+    printf '== WARNING: CHAIN_CACHED=1 but no ccache in this image — step 7 will still pass the\n'
+    printf '   launcher args and colcon will FAIL at compiler selection. Rebuild the dev pin from\n'
+    printf '   docker/dev/Dockerfile (task-166 added ccache); a cached chain in an image without\n'
+    printf '   ccache is an environment fault, not a code fault.\n'
+  fi
+else
+  printf '== COLD chain — merge-grade proof (CCACHE_DISABLE=1)\n'
+  if command -v ccache >/dev/null 2>&1 && [ "${CCACHE_DISABLE:-}" != "1" ]; then
+    printf '== WARNING: this image carries ccache but CCACHE_DISABLE is not set to 1. Step 7 below\n'
+    printf '   passes no launcher args so THIS run still never consults ccache (structural guarantee),\n'
+    printf '   but TEAM.md §2.3 clause (6) wants the flag set in the spawn env of every cold proof.\n'
+  fi
+fi
 
 # ---------------------------------------------------------------------------------------
 # Step 6 — every gitlink this tree declares: populated, and what the build does with its manifest
@@ -367,7 +414,24 @@ run_step 4 "image recipe vs image"  python3 -B tools/image_recipe_check.py "${RE
 run_step 5 "production recipes vs configure-time sources" python3 -B tools/recipe_source_delete_check.py
 run_step 6 "gitlink preconditions (all submodules: populated; catkin marked, ament built)" submodule_precondition
 
-run_step 7 "colcon build --merge-install" colcon build --merge-install
+# Step 7, the only step the build mode touches. CACHED mode passes the compiler launcher so
+# ccache actually gets consulted (the launcher is what CMake honours — installing ccache alone
+# changes nothing); COLD mode passes nothing, which is the structural half of the cold proof.
+# The label is identical in both modes — the env-fault hint below keys on the label, and the
+# step count stays eight either way.
+BUILD_ARGS=(--merge-install)
+if [ "$CHAIN_MODE" = CACHED ]; then
+  if command -v ccache >/dev/null 2>&1; then
+    printf '\n== ccache stats BEFORE the build:\n'; ccache -s
+  fi
+  BUILD_ARGS+=(--cmake-args
+    -DCMAKE_C_COMPILER_LAUNCHER=ccache
+    -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+fi
+run_step 7 "colcon build --merge-install" colcon build "${BUILD_ARGS[@]}"
+if [ "$CHAIN_MODE" = CACHED ] && command -v ccache >/dev/null 2>&1; then
+  printf '\n== ccache stats AFTER the build:\n'; ccache -s
+fi
 run_step 8 "package_state check"    python3 -B tools/package_state.py check
 
 printf '\nBRANCH CHECK PASSED: %d steps, every one exit 0.\n' "$STEPS"
