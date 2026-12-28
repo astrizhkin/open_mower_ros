@@ -27,10 +27,23 @@ What ships here:
 - `src/pose_mirror.cpp` + `include/mower_gazebo/pose_geometry.hpp` — the mirror node: single
   pose source `/xbot_positioning/odom_3d_out` (frames + quaternion validated, impossible poses
   rejected), `T_world_model = T_world_map × T_map_base_link` applied at spawn and every update
-  (T_world_map = identity default, parameters for the fixed-offset case — the Z slot's
-  default now reads `OM_GZ_T_WORLD_MAP_Z` from the environment: bench/field localization
-  carries site elevation in map z (~30 m on the bench profile), so the world-vs-map z datum
-  is an explicit operator statement, not a silent guess — raw/47 spawned at 30 m without it), persistent
+  (T_world_map: x/y/yaw identity default, parameters for the fixed-offset case — the Z slot's
+  default reads `OM_GZ_T_WORLD_MAP_Z` from the environment, and the **default posture is
+  world floor == map floor: the datum default is 0.0 UNCHANGED** (owner refinement, board
+  task-165, 2026-12-28, superseding the pairing draft). The launch tree asserts the mower at
+  its claimed height (`OM_SIM_INITIAL_POSE_Z` default **+0.5** — "the mower is asserted half
+  a metre above"), the mirror's z is **physics-owned after the first stream sample** (each
+  re-assert carries the entity's own stream-truth z, never a forced plane), and the model
+  **free-drops and rests flush on the world floor via the collision contacts** — the
+  owner-visible "drops half a metre and rests"; the flush rest plane +0.025 =
+  `z_rest_offset` is measured (T164 raw/04/16/17), and the drop trajectory is T165 leg1.
+  The datum knob is set **only when the built world floor differs from the map plane**:
+  `OM_GZ_T_WORLD_MAP_Z = (world floor height in map frame) − sim start z`, which bounds the
+  fall by asserting the mower flush on that floor (M6 geojson-built world → difference 0 →
+  stays 0.0; that is also the M6 world-generator note). Bench instance: the field
+  localization carries ~30 m site elevation in the map z, so bench sets the pair
+  `OM_SIM_INITIAL_POSE_Z=30.0` + `OM_GZ_T_WORLD_MAP_Z=-30.0` — composed z lands flush, no
+  drop (raw/47 spawned at 30 m when neither said anything), persistent
   gz-transport client, 30 Hz one-in-flight keep-latest `set_pose`, verification on the
   **world pose stream** (the Boolean reply is a diagnostic, never the gate — U-4 rule),
   applied-pose pair published (ROS stamp + gz sim time), restart = rediscover/recreate/

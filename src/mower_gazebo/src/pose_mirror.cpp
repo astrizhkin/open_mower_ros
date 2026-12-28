@@ -112,12 +112,23 @@ public:
     // Identity default = all zeros.
     tx_ = declare_parameter<double>("t_world_map_x", 0.0);
     ty_ = declare_parameter<double>("t_world_map_y", 0.0);
-    // World z datum vs the MAP z datum (raw/47 PRODUCT boot forensics): the bench/field
-    // localization carries the site elevation in the map z (~30 m at the bench profile),
-    // so a verbatim z-mirror spawns the model 30 m above the world ground. The knob is
-    // the existing t_world_map_z parameter; its DEFAULT now reads OM_GZ_T_WORLD_MAP_Z
-    // (explicit env the profile sets, documented in README; unset = 0.0 as before —
-    // no silent policy: the value is the operator's datum statement).
+    // World z datum vs the MAP z datum (raw/47 PRODUCT boot forensics): a profile that
+    // carries site elevation in the map z (bench/field localization: ~30 m at the bench
+    // profile) spawns the model that far above the world ground under a verbatim z-mirror.
+    // The knob is the existing t_world_map_z parameter; its DEFAULT reads
+    // OM_GZ_T_WORLD_MAP_Z (explicit env the profile sets, documented in README).
+    // DEFAULT 0.0 stands, per the owner refinement of board task-165 (2026-12-28,
+    // superseding the earlier "-0.5 pairing" draft): in the DEFAULT posture the world
+    // floor IS the map floor. The mower is ASSERTED half a metre up (launch-tree
+    // OM_SIM_INITIAL_POSE_Z default +0.5), free-drops under the collision contacts and
+    // RESTS flush — physics-owned z, see the tick() comment; the drop-then-rest is the
+    // owner-visible proof (acceptance/T165 leg1). The knob is only for a built world
+    // whose floor differs from the map plane:
+    //   OM_GZ_T_WORLD_MAP_Z = (world floor height in map frame) − sim start z
+    // bounds the fall by asserting the mower flush on THAT floor (M6 geojson-built
+    // world: difference 0 -> the knob stays 0.0). The bench pair stays explicit:
+    // OM_SIM_INITIAL_POSE_Z=30.0 + OM_GZ_T_WORLD_MAP_Z=-30.0 (raw/47 forensics: the
+    // site elevation rides in the map z; composed z lands flush on the built floor).
     double tz_default = 0.0;
     if (const char * e = std::getenv("OM_GZ_T_WORLD_MAP_Z")) {
       tz_default = std::strtod(e, nullptr);
@@ -153,6 +164,7 @@ public:
     absence_.threshold = presence_threshold_;
     verify_xy_tol_ = declare_parameter<double>("verify_xy_tol", 0.05);
     verify_yaw_tol_ = declare_parameter<double>("verify_yaw_tol", 0.08);
+    z_assert_tol_ = declare_parameter<double>("z_assert_tol", 0.05);
 
     // -- ROS side subscriptions (step 1/2/3 inputs only) --------------------------
     auto qos_transient = rclcpp::QoS(1).transient_local().reliable();
@@ -270,6 +282,9 @@ private:
       entity_last_seen_wall_ = std::chrono::steady_clock::now();   // unconfirmed-create gate
       Pose6 a{p.position().x(), p.position().y(), p.position().z(),
         p.orientation().x(), p.orientation().y(), p.orientation().z(), p.orientation().w()};
+      if (!applied_seen_) {
+        first_stream_seen_wall_ = std::chrono::steady_clock::now();   // assert budget anchor
+      }
       applied_seen_ = true;
       applied_now_ = a;
       applied_sim_time_ = sim_now;
@@ -584,19 +599,21 @@ private:
       return;
     }
     // composed spawn pose (step 3 "Apply ... at spawn"): T_world_map × T_map_base_link.
-    // World-contact posture (M3a Option B, owner ruling + lead jitter ruling): the
-    // spawn AND every applied pose carry z_rest_offset_ ON TOP of the composed z —
+    // World-contact posture (M3a Option B, owner ruling + lead jitter ruling; z
+    // authority refined by task-165 owner order 2026-12-28 — see tick()): the SPAWN
+    // (and any set_pose before the entity's first stream sample) carries z_rest_offset_
+    // ON TOP of the composed z — the asserted plane is flush-biased, never penetrating:
     // the graph's base_link frame sits ON the ground plane (map z≈0, planar odometry),
     // while the model's chassis_collision bottom sits 0.025 BELOW the link origin
     // (box 0.60×0.60×0.25 at local 0 0 0.1 → z range [−0.025, +0.225]). Commanding
-    // z=0 un-offset would pin the box 25 mm INTO the ground every frame — measured:
-    // acceptance/T164 raw/16 PHASE B holds z≈0.0006 while set_pose forces it
-    // (penetration, contact forces fighting the stream = the push-through the lead
-    // flagged); commanding the flush +0.025 instead HOLDS DEAD FLAT (raw/17: n=2297
-    // z_min=z_max=0.02500 spread=0.00000) and free-settle converges exactly there
-    // (raw/04 REST_STATS, raw/16 A: |z−0.025|<1 mm sustained at t≈23 s, then zero
-    // oscillation — DART rest detection, no bounce). Offset is a parameter (worlds
-    // with a different ground datum set it to 0 and carry the datum in t_world_map_z).
+    // z=0 un-offset would put the box 25 mm INTO the ground — measured history:
+    // acceptance/T164 raw/16 PHASE B (24 mm penetration while a z=0 stream pinned it),
+    // raw/17 (flush +0.025 holds DEAD FLAT, n=2297 spread=0.00000), raw/04/raw/16 A
+    // (free-settle converges to +0.025, no bounce). Once the entity streams, the
+    // mirror stops asserting z at all (physics owns it — the default mower free-drops
+    // from its claimed height and rests flush); the offset keeps the ASSERTION honest
+    // (worlds with a different ground datum set it to 0 and carry the datum in
+    // t_world_map_z).
     const Pose6 composed = compose(world_map(), latest_odom_);
     Pose6 spawn = composed;
     spawn.z += z_rest_offset_;
@@ -650,6 +667,7 @@ private:
           "(server restart?), will rediscover and recreate at the current pose");
         model_created_ = false;
         entity_seen_in_stream_ = false;
+        z_assert_done_ = false;      // resume re-asserts at the CURRENT odom plane (task-165)
         absence_.absent_streak = 0;  // silence is NOT absence — the death path owns this
         history_.clear();   // "clear the history on pause, reset"
       }
@@ -693,11 +711,63 @@ private:
     }
 
     const Pose6 composed = compose(world_map(), latest_odom_);
+    // Z AUTHORITY (task-165, owner refinement 2026-12-28 — supersedes the M3a
+    // flush-plane pin of raw/16/17): XY + yaw stay kinematic — the exact M2 contract
+    // is untouched — but z is ASSERT-then-RELEASE: command the claimed plane
+    // (odom z + datum + z_rest_offset; +0.525 at the default start z +0.5) through the
+    // proven set_pose path until the stream CONFIRMS the model at that plane (within
+    // z_assert_tol), then hand z to physics — the model free-drops and contacts rest it
+    // flush: the owner-visible "drops half a metre and rests" (acceptance/T165).
+    // MEASURED why the assertion cannot ride create: at this pin the model's first
+    // stream sample is ALREADY at the floor plane (~0.021) while the spawn line said
+    // 0.525 (T165 raw/20/21, capture started at launch t=0) — the SDF <pose> branch of
+    // EntityFactory does not land the assertion here; what M3a read as "spawned at
+    // 30 m" (raw/47) was that era's every-tick z-PIN teleporting, not create. A
+    // one-way latch keeps the hand-off honest: re-asserting during the fall would
+    // fight physics (T164 raw/16 PHASE B's forced-plane pathology), and if the world
+    // never confirms the plane within the budget we hand off anyway with a WARN —
+    // the 40 s budget is SIZED FOR THE BOOT STORM (measured T165 raw/33/35: a
+    // five-camera world answers create late and UserCommands serializes its queue —
+    // 6-9 create retries each block ~2 s, and pose_mirror's own gz subscription
+    // only matches once the world is fully loaded; an 8 s budget expired INSIDE the
+    // storm before any assert send was processed).
+    // launch survives, the numbers stay on the record. The latch resets when the
+    // stream dies (resume re-asserts at the CURRENT odom plane, step 6 "resume at the
+    // current pose").
+    const double assert_z = composed.z + z_rest_offset_;
+    const bool stream_live = applied_seen_ &&
+      std::chrono::steady_clock::now() - last_pose_info_ <= 2s;
+    double z_cmd = assert_z;
+    if (!z_assert_done_) {
+      if (stream_live && std::fabs(applied_now_.z - assert_z) <= z_assert_tol_) {
+        z_assert_done_ = true;              // the world accepted the assertion
+        RCLCPP_INFO(get_logger(), "z-assert CONFIRMED: stream z=%f at commanded plane "
+          "%f (tol %f) — physics owns z from here", applied_now_.z, assert_z, z_assert_tol_);
+      } else if (stream_live &&
+        std::chrono::steady_clock::now() - first_stream_seen_wall_ > std::chrono::seconds(40)) {
+        z_assert_done_ = true;              // refusal class: hand off with the record
+        RCLCPP_WARN(get_logger(), "asserted plane %f never confirmed by the stream (model "
+          "streams %f, asserted-sent=%llu) — handing z to physics anyway (assert budget "
+          "40 s; check set_pose refusals / create storm)",
+          assert_z, applied_now_.z, static_cast<unsigned long long>(z_assert_sends_));
+      }
+      ++z_assert_sends_;
+      if (z_assert_sends_ == 1 || (z_assert_sends_ % 30) == 0) {
+        RCLCPP_INFO(get_logger(), "z-assert phase: stream z=%f -> commanding %f "
+          "(send #%llu, stream_live=%d, stream_seen_age=%.2fs)", applied_now_.z, assert_z,
+          static_cast<unsigned long long>(z_assert_sends_), static_cast<int>(stream_live),
+          applied_seen_ ? std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - last_pose_info_).count() : -1.0);
+      }
+    }
+    if (z_assert_done_ && stream_live) {
+      z_cmd = applied_now_.z;               // physics-owned
+    }
     gz::msgs::Pose msg;
     msg.set_name(model_name_);
     msg.mutable_position()->set_x(composed.x);
     msg.mutable_position()->set_y(composed.y);
-    msg.mutable_position()->set_z(composed.z + z_rest_offset_);  // flush-contact posture (raw/16/17)
+    msg.mutable_position()->set_z(z_cmd);  // physics-owned after first live sample
     msg.mutable_orientation()->set_x(composed.qx);
     msg.mutable_orientation()->set_y(composed.qy);
     msg.mutable_orientation()->set_z(composed.qz);
@@ -708,7 +778,7 @@ private:
     sp.ros_stamp = latest_odom_stamp_;
     sp.sent_wall = now;
     sp.pose = composed;
-    sp.pose.z += z_rest_offset_;   // history stores what was ACTUALLY commanded —
+    sp.pose.z = z_cmd;             // history stores what was ACTUALLY commanded —
                                    // the dz report stays a true physical residual
                                    // (verification itself judges XY+yaw only; z was
                                    // never a verdict, M2 rule — now it measures the
@@ -816,6 +886,13 @@ private:
   std::string set_pose_svc_, create_svc_, pose_info_topic_;
   double rate_hz_{30.0}, tx_{0.0}, ty_{0.0}, tz_{0.0}, yaw_off_{0.0};
   double verify_xy_tol_{0.05}, verify_yaw_tol_{0.08};
+  // task-165 assert-then-release (tick z-authority): how close the stream must report
+  // the model to the asserted plane before physics owns z; RTF-scaled fall during the
+  // command round trip is ~5 mm at the product cadence, tolerance 0.05 m.
+  double z_assert_tol_{0.05};
+  bool z_assert_done_{false};
+  uint64_t z_assert_sends_{0};
+  std::chrono::steady_clock::time_point first_stream_seen_wall_{};
 
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr rd_sub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
