@@ -21,7 +21,10 @@ What ships here:
   M3a: starts the gz server (`gz sim -s -r --headless-rendering`, packaged world) + pose_mirror
   + the ONE bridge process (`ros_gz_bridge parameter_bridge`, rows rendered from
   `config/bridge.yaml`) + `tof_cloud_adapter` (+ optional operator GUI client / rviz with the
-  `config/mower_gazebo.rviz` preset skeleton, both non-default). The bridge stays ONE-WAY
+  `config/mower_gazebo.rviz` preset skeleton, both non-default — task-168: `gui:=true` now
+  starts the OWNER client `gz sim -v4 --render-engine-gui ogre`, verbosity level
+  `OM_GZ_GUI_V` default 4; it needs DISPLAY+X11, headless its death is one launch ERROR
+  line and the graph runs on — `team/epic/epic-3-gazebo/GUI-VIEWING.md` Kit D + acceptance/T168). The bridge stays ONE-WAY
   GZ→ROS and carries NOTHING but the five clouds — NO clock/TF/odom bridge (plan §2 step 5;
   wall-time posture, `acceptance/T158` §7).
 - `src/pose_mirror.cpp` + `include/mower_gazebo/pose_geometry.hpp` — the mirror node: single
@@ -94,6 +97,9 @@ What ships here:
 - Combined posture (the guarded one): `OM_HW_SIMULATION=True ros2 launch open_mower open_mower.launch.py gazebo:=true`
   — the `gazebo` arg refuses the hardware profile rc1 (`gazebo-on-hardware-profile`) before any
   node starts, and includes this package's entry ONLY in the enabled branch.
+  Owner's window posture (task-168): add `gui:=true` — starts the GUI client with the owner's
+  args (`gz sim -v4 --render-engine-gui ogre`); needs DISPLAY+X11 (the bench compose carries
+  DISPLAY + ~/.Xauthority), and headless its death is one launch ERROR line, graph unaffected.
 - Debug posture (same container, a mower graph ALREADY running — never start a second graph):
   `ros2 launch mower_gazebo sensors.launch.py [world:=… world_name:=obstacles gui:=false rviz:=false sensors:=0,1,2,3,4]`
 - The gazebo-ON expectation set (D-10 — lives EPIC-side, never in the pinned gazebo-OFF lists):
