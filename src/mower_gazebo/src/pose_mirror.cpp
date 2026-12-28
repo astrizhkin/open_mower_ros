@@ -112,12 +112,23 @@ public:
     // Identity default = all zeros.
     tx_ = declare_parameter<double>("t_world_map_x", 0.0);
     ty_ = declare_parameter<double>("t_world_map_y", 0.0);
-    // World z datum vs the MAP z datum (raw/47 PRODUCT boot forensics): the bench/field
-    // localization carries the site elevation in the map z (~30 m at the bench profile),
-    // so a verbatim z-mirror spawns the model 30 m above the world ground. The knob is
-    // the existing t_world_map_z parameter; its DEFAULT now reads OM_GZ_T_WORLD_MAP_Z
-    // (explicit env the profile sets, documented in README; unset = 0.0 as before —
-    // no silent policy: the value is the operator's datum statement).
+    // World z datum vs the MAP z datum (raw/47 PRODUCT boot forensics): a profile that
+    // carries site elevation in the map z (bench/field localization: ~30 m at the bench
+    // profile) spawns the model that far above the world ground under a verbatim z-mirror.
+    // The knob is the existing t_world_map_z parameter; its DEFAULT reads
+    // OM_GZ_T_WORLD_MAP_Z (explicit env the profile sets, documented in README).
+    // DEFAULT 0.0 stands, per the owner refinement of board task-165 (2026-12-28,
+    // superseding the earlier "-0.5 pairing" draft): in the DEFAULT posture the world
+    // floor IS the map floor. The mower is ASSERTED half a metre up (launch-tree
+    // OM_SIM_INITIAL_POSE_Z default +0.5), free-drops under the collision contacts and
+    // RESTS flush — physics-owned z, see the tick() comment; the drop-then-rest is the
+    // owner-visible proof (acceptance/T165 leg1). The knob is only for a built world
+    // whose floor differs from the map plane:
+    //   OM_GZ_T_WORLD_MAP_Z = (world floor height in map frame) − sim start z
+    // bounds the fall by asserting the mower flush on THAT floor (M6 geojson-built
+    // world: difference 0 -> the knob stays 0.0). The bench pair stays explicit:
+    // OM_SIM_INITIAL_POSE_Z=30.0 + OM_GZ_T_WORLD_MAP_Z=-30.0 (raw/47 forensics: the
+    // site elevation rides in the map z; composed z lands flush on the built floor).
     double tz_default = 0.0;
     if (const char * e = std::getenv("OM_GZ_T_WORLD_MAP_Z")) {
       tz_default = std::strtod(e, nullptr);
@@ -584,19 +595,21 @@ private:
       return;
     }
     // composed spawn pose (step 3 "Apply ... at spawn"): T_world_map × T_map_base_link.
-    // World-contact posture (M3a Option B, owner ruling + lead jitter ruling): the
-    // spawn AND every applied pose carry z_rest_offset_ ON TOP of the composed z —
+    // World-contact posture (M3a Option B, owner ruling + lead jitter ruling; z
+    // authority refined by task-165 owner order 2026-12-28 — see tick()): the SPAWN
+    // (and any set_pose before the entity's first stream sample) carries z_rest_offset_
+    // ON TOP of the composed z — the asserted plane is flush-biased, never penetrating:
     // the graph's base_link frame sits ON the ground plane (map z≈0, planar odometry),
     // while the model's chassis_collision bottom sits 0.025 BELOW the link origin
     // (box 0.60×0.60×0.25 at local 0 0 0.1 → z range [−0.025, +0.225]). Commanding
-    // z=0 un-offset would pin the box 25 mm INTO the ground every frame — measured:
-    // acceptance/T164 raw/16 PHASE B holds z≈0.0006 while set_pose forces it
-    // (penetration, contact forces fighting the stream = the push-through the lead
-    // flagged); commanding the flush +0.025 instead HOLDS DEAD FLAT (raw/17: n=2297
-    // z_min=z_max=0.02500 spread=0.00000) and free-settle converges exactly there
-    // (raw/04 REST_STATS, raw/16 A: |z−0.025|<1 mm sustained at t≈23 s, then zero
-    // oscillation — DART rest detection, no bounce). Offset is a parameter (worlds
-    // with a different ground datum set it to 0 and carry the datum in t_world_map_z).
+    // z=0 un-offset would put the box 25 mm INTO the ground — measured history:
+    // acceptance/T164 raw/16 PHASE B (24 mm penetration while a z=0 stream pinned it),
+    // raw/17 (flush +0.025 holds DEAD FLAT, n=2297 spread=0.00000), raw/04/raw/16 A
+    // (free-settle converges to +0.025, no bounce). Once the entity streams, the
+    // mirror stops asserting z at all (physics owns it — the default mower free-drops
+    // from its claimed height and rests flush); the offset keeps the ASSERTION honest
+    // (worlds with a different ground datum set it to 0 and carry the datum in
+    // t_world_map_z).
     const Pose6 composed = compose(world_map(), latest_odom_);
     Pose6 spawn = composed;
     spawn.z += z_rest_offset_;
@@ -693,11 +706,27 @@ private:
     }
 
     const Pose6 composed = compose(world_map(), latest_odom_);
+    // Z AUTHORITY (task-165, owner refinement 2026-12-28 — supersedes the M3a
+    // flush-plane pin of raw/16/17): XY + yaw stay kinematic — the exact M2 contract
+    // is untouched — but z is PHYSICS-owned: once the entity has a live stream sample,
+    // re-pin z to the model's OWN stream-truth z (U-4: the stream is the truth), never
+    // to a commanded plane. The default posture then ASSERTS the mower at its claimed
+    // height (odom z + datum + offset, e.g. +0.525 at the default start z +0.5) and
+    // contacts decide the rest plane: the mower free-drops and rests flush on the
+    // world floor — the owner-visible "drops half a metre and rests" (acceptance/T165
+    // leg1/leg2). Re-pinning the stream's own z is a settling no-op; commanding a
+    // plane instead was what forced T164 raw/16 PHASE B's 24 mm penetration. Until the
+    // first live sample (spawn unconfirmed, or the stream died and we re-spawned) the
+    // asserted plane composes with z_rest_offset_, matching the spawn pose.
+    double z_cmd = composed.z + z_rest_offset_;
+    if (applied_seen_ && std::chrono::steady_clock::now() - last_pose_info_ <= 2s) {
+      z_cmd = applied_now_.z;
+    }
     gz::msgs::Pose msg;
     msg.set_name(model_name_);
     msg.mutable_position()->set_x(composed.x);
     msg.mutable_position()->set_y(composed.y);
-    msg.mutable_position()->set_z(composed.z + z_rest_offset_);  // flush-contact posture (raw/16/17)
+    msg.mutable_position()->set_z(z_cmd);  // physics-owned after first live sample
     msg.mutable_orientation()->set_x(composed.qx);
     msg.mutable_orientation()->set_y(composed.qy);
     msg.mutable_orientation()->set_z(composed.qz);
@@ -708,7 +737,7 @@ private:
     sp.ros_stamp = latest_odom_stamp_;
     sp.sent_wall = now;
     sp.pose = composed;
-    sp.pose.z += z_rest_offset_;   // history stores what was ACTUALLY commanded —
+    sp.pose.z = z_cmd;             // history stores what was ACTUALLY commanded —
                                    // the dz report stays a true physical residual
                                    // (verification itself judges XY+yaw only; z was
                                    // never a verdict, M2 rule — now it measures the

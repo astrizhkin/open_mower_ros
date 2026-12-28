@@ -126,7 +126,7 @@ Unlinked names below are deleted files — read them at the era referent (`git s
 | include | what it starts | switches it reads | selected by |
 |---|---|---|---|
 | `_comms.launch` | `mower_comms` (`unless` `OM_NO_COMMS`), `antislip`, `uss_slowdown_costmap`, then two includes | `OM_NO_COMMS`, `OM_EXT_COMMS_PARAMS`, `OM_WHEEL_RADIUS_M`, `OM_WHEEL_SEPARATION_M`, `OM_ENABLE_MOWER`, `OM_DRIVE_ESC_TYPE`, `OM_NO_GPS` | `OM_HW_SIMULATION` false (the `unless`/`if` include pair in `open_mower.launch`) |
-| `_comms_sim.launch` | `mower_comms_sim` **named `mower_comms`** — the simulator takes the real node's name | same geometry/enable switches, plus hard-coded `initial_pose_*` params | `OM_HW_SIMULATION` true (the same include pair in `open_mower.launch`) |
+| `_comms_sim.launch` | `mower_comms_sim` **named `mower_comms`** — the simulator takes the real node's name | same geometry/enable switches, plus `OM_SIM_INITIAL_POSE_X/_Y/_Z/_YAW` (`optenv`-style, defaults `0.0 / 3.0 / 0.5 / 0.0`; the pre-task-165 hard-code was `0 / 3 / 30 / 0` — z moved by owner order 2026-12-28; the gazebo mirror asserts the mower at this z and lets it DROP to the world floor — datum default 0.0 = world floor is the map floor, `src/mower_gazebo/README.md`) | `OM_HW_SIMULATION` true (the same include pair in `open_mower.launch`) |
 | [`_gps.launch`](include/_gps.launch) | `xbot_driver_gps`, and in `split` mode `xbot_radio` + `radio_bridge`; conditionally `_ntrip_client.launch` | `OM_EXT_GPS_PARAMS`, `OM_GPS_*`, `OM_USE_RELATIVE_POSITION`, `OM_DATUM_*`, `OM_RADIO_MODE`, `OM_RADIO_*`, `OM_EXT_RADIO_PARAMS`, `ROBOT_ID`, `OM_USE_NTRIP` | `OM_NO_GPS` false — it is included from `_comms.launch`, not from the top level |
 | [`_ntrip_client.launch`](include/_ntrip_client.launch) | `ntrip_client_node`, `respawn="true" respawn_delay="10"` | five no-default `OM_NTRIP_*` as `arg` defaults, two `OM_NTRIP_RECONNECT_*` with defaults | `$(env OM_USE_NTRIP)` true (the `if=` include at the top of [`_gps.launch`](include/_gps.launch)) |
 | [`_hoverboard4x4.launch`](include/_hoverboard4x4.launch) | `hoverboard_driver` + `controller_spawner` **twice**, in `front` and `rear` namespaces | `OM_BODY` (twice), `OM_EXT_DRIVE_PARAMS` | `OM_DRIVE_ESC_TYPE=hoverboard4x4` |
@@ -315,7 +315,7 @@ no longer a plan, so it gets a factual description rather than a wish:
 - **What is still not true.** The product start does not come up on this branch: the transcription names
   packages the branch does not build. A green gate against stubs is not a bring-up.
 
-### One environment name has no ROS 1 counterpart, and how that is allowed
+### Environment names that have no ROS 1 counterpart, and how that is allowed
 
 `OM_HWCOMMPUB` (default `False`) is read by `launch/include/_comms.launch.py` and twice by
 `launch/include/_gps.launch.py`, and feeds the `hwcomm_publish` parameter — the H5 radio-bridge
@@ -327,7 +327,19 @@ decision is written:
 
 | name | where it is recorded | what makes it legitimate |
 |---|---|---|
+| `OM_GZ_T_WORLD_MAP_Z` | a `+`-prefixed row in `OM_ENV_NAMES.txt` (kind `comment-only`) | read by the **node**, not by the launch — `mower_gazebo`'s `pose_mirror.cpp` takes it through `std::getenv` as the `t_world_map_z` default (M3a/85c820d; the R164 carry: "datum law … must ride the env-parity surface (OM_ENV_NAMES)"). Its `+` row lands at task-165 because the pairing rule comment in `include/_comms_sim.launch.py` puts the NAME onto the launch tree's comment surface, and env_parity counts a comment mention as a name — recording it is the honest closure of that carry |
 | `OM_HWCOMMPUB` | a `+`-prefixed row in `OM_ENV_NAMES.txt` — the only hand-written rows in that file, and `check` fails if the name stops being read | the H5 ladder step (`team/epic/epic-1-ros2/acceptance/H4/`, `H5/`), and `src/lib/xbot_driver_gps/package.xml` naming the parameter it forwards |
+| `OM_SIM_INITIAL_POSE_X` | a `+`-prefixed row in `OM_ENV_NAMES.txt` | board task-165 / owner order 2026-12-28 ("set initial imulation pose trough bench.env / default z is 0.5") — the sim start pose of `include/_comms_sim.launch.py`, which ROS 1 never named (the ROS 1 XML had no `initial_pose_*` at all; the values were ROS 2-port hard-codes) |
+| `OM_SIM_INITIAL_POSE_Y` | a `+`-prefixed row in `OM_ENV_NAMES.txt` | same decision, same file; default `3.0` keeps the pre-task-165 hard-code |
+| `OM_SIM_INITIAL_POSE_Z` | a `+`-prefixed row in `OM_ENV_NAMES.txt` | same decision; default **`0.5`** per the owner order — the port's `30.0` hard-code died with it. The gazebo mirror ASSERTS the model at this z and the drop-to-rest is physics (`OM_GZ_T_WORLD_MAP_Z` default 0.0 = world floor is the map floor; the datum knob is only for a built world floor that differs: `datum = (world floor height in map frame) − sim start z`, `src/mower_gazebo/README.md`) |
+| `OM_SIM_INITIAL_POSE_YAW` | a `+`-prefixed row in `OM_ENV_NAMES.txt` | same decision; default `0.0` keeps the pre-task-165 hard-code |
+
+All four are read through `om_env.defaulted` (the `$(optenv NAME default)` form) and converted at
+substitution — but with a **call-site guarded fallback**: an unparsable or empty spelling warns,
+naming name/value/default, and the start continues on the launch default. That is the board's chosen
+contract for a simulator start pose, and it is deliberately NOT the general typed-parameter contract
+(`om_env`'s typed readers still refuse everywhere else, "Fix the value, not the launch") — see the
+`_initial_pose` docstring in `include/_comms_sim.launch.py`.
 
 A `+` row is how an addition says *"this was decided"*; a name that simply appears in the ROS 2 tree
 still reads as `ADDED` and still fails, which is the whole value of the instrument — a rename is an
