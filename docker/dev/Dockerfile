@@ -377,8 +377,40 @@ ENV DEBIAN_FRONTEND=noninteractive
 #
 # Size, measured before building: `apt-get install -s` of these 12 names in the previous image
 # = 389 Inst lines, 380 new + 9 already installed.
+#
+# ccache (board task-166, 2026-12-28, devops) — the dev-cache provisioning named by TEAM.md
+# §2.3 BUILD DISCIPLINE clause (6) under the owner's 2026-12-28 role-split order ("cold chain
+# builds are done only by devops. developer always must use build with colcon build cache"):
+# developer chains run the eight steps with the build step CACHED; the cold proof stays a
+# devops/lead action and runs `CCACHE_DISABLE=1`. Caching changes HOW the chain builds, never
+# WHAT it builds — the eight steps and their own counts are identical in both modes.
+#   ACTIVATION: ccache is a compiler LAUNCHER, and CMake is only pointed at one through
+#   configuration, not through luck: docker/branch-check.sh step 7 passes
+#   `-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache` when and only
+#   when the run declares `CHAIN_CACHED=1`; COLD mode passes no launcher args, so a cold build
+#   structurally never consults ccache (CCACHE_DISABLE=1 remains defense-in-depth per clause (6)).
+#   No CMakeLists in the tree changes; nothing here forces the launcher on cold runs.
+#   MEASURED 2026-12-28 by devops inside the pinned dev image `a0135b36dc94` on a REFRESHED
+#   amd64 index (team/epic/epic-1-ros2/acceptance/T166/raw/02, 02b — read from the index, not
+#   typed from memory):
+#     `ccache`  candidate `4.9.1-1`, arch **amd64**, `Ubuntu:24.04/noble` — Installed-Size 1 579 KB
+#     closure `apt-get install -s --no-install-recommends ccache` = **2 Inst lines**, both amd64:
+#       libhiredis1.1.0 (1.2.0-6ubuntu3, Installed-Size 136 KB — ccache's own dep) + ccache —
+#       total Installed-Size **1 715 KB** (≈1.7 MiB), 2 newly installed / 0 to remove.
+#     The old pin carried NO ccache at all: `dpkg -l ccache` no match, not on PATH (raw/02).
+#   /dev/shm is NOT a cache home: the container's shm is 64 MB tmpfs (measured, raw/02) — two
+#   orders too small for the 2 G cache cap — and tmpfs would not survive the container anyway.
+#   PERSISTENCE is the host bind, not the image dir (see the ENV block below): the image can
+#   hold a cache DIRECTORY but not cache CONTENT across containers.
+#   DRIFT-PAIR note, stated because the ledger asked: this dev recipe is NOT a member of the
+#   prod/twin A+B drift pair (those gates compare docker/Dockerfile vs docker/Dockerfile.omdebug);
+#   the dev recipe's drift instrument is chain step 4 (image_recipe_check self mode, declared ⊆
+#   installed) — a declared name missing from the image stops the chain before the build is paid
+#   for, and the +1 declared name here moves the self-mode counts 39→40.
+#   **arm64 is NOT verified for this name**, as for every name added since the arm64 image was cut.
 RUN apt-get update && apt-get install --no-install-recommends --yes \
         can-utils \
+        ccache \
         git \
         iproute2 \
         libboost-filesystem-dev \
@@ -423,6 +455,42 @@ RUN apt-get update && apt-get install --no-install-recommends --yes \
 # there — that file is not on this branch; on this branch the name carries the desktop twin of
 # the PROD recipe, a different thing entirely).
 RUN rosdep update --rosdistro ${ROS2_DISTRO}
+
+# Dev-cache environment (board task-166, 2026-12-28) — ccache itself is installed in the apt
+# step above, with its measurement provenance there; this block says where the cache lives and
+# how big it may get, and pins the path convention honestly.
+#
+#   CCACHE_DIR=/opt/devcache — the in-image directory is a mount point, not persistence: a
+#     fresh container per task means an image dir NEVER carries cache content across tasks.
+#     The persistence is a host bind — the canonical dev-chain bind added to the standing
+#     container form:
+#         -v "$WS/scratch/devcache:/opt/devcache"
+#     (rule 3: every `-v` source is under $WS — `scratch/` is the team-owned area, same
+#     precedent as the per-task worktree bind. This bind is for DEV-BUILD containers only:
+#     image-runtime QA containers keep the zero-writable-binds law — docker/AGENTS.md mount
+#     rules, TEAM.md §4.3. Run WITHOUT the bind and the chain still passes: ccache reads and
+#     writes an empty overlay dir and simply caches nothing — it degrades to today's behaviour,
+#     not to a failure.)
+#   CCACHE_MAXSIZE=2G — disk-aware: host free was ~15 G at commissioning and the owner's
+#     guardline is ~5 G (TEAM.md §4.5); 2 G is ccache's own LRU budget — ccache prunes TO the
+#     cap, it does not guarantee less.
+#   CCACHE_BASEDIR=/ws — stated honestly because it is easy to over-claim what it buys: ccache
+#     hits across tasks ride on the canonical container form's CONSTANT mount path
+#     (`-v "$WS/wt-<id>":/ws`) — the host worktree name varies per task (wt-165, wt-166), the
+#     command line ccache sees does not. BASEDIR=/ws relativises paths under the mount point
+#     inside cache entries (stabilising __FILE__ and debug-info shape within the convention);
+#     it does NOT make the cache insensitive to a different container mount path — a task
+#     mounted anywhere other than /ws is a different world to ccache. Keep /ws in every brief.
+#     If measured hit-rate ever contradicts this note, the fallback is to state plainly
+#     "cache warms only across same-path runs" — which is exactly what the convention is.
+#   Activation is the chain driver's job, not this block's: docker/branch-check.sh step 7
+#     passes the CMAKE_<LANG>_COMPILER_LAUNCHER args when and only when the run declares
+#     CHAIN_CACHED=1; COLD runs never consult ccache at all (CCACHE_DISABLE=1 in the spawn env
+#     is the defense-in-depth named by TEAM.md §2.3 BUILD DISCIPLINE clause (6)).
+ENV CCACHE_DIR=/opt/devcache \
+    CCACHE_MAXSIZE=2G \
+    CCACHE_BASEDIR=/ws
+RUN mkdir -p /opt/devcache
 
 # Nothing is built into this image and nothing is copied in: the checkout is
 # bind-mounted at /opt/open_mower_ros at run time, exactly like `omdev`, so the
