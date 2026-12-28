@@ -726,6 +726,11 @@ private:
     // one-way latch keeps the hand-off honest: re-asserting during the fall would
     // fight physics (T164 raw/16 PHASE B's forced-plane pathology), and if the world
     // never confirms the plane within the budget we hand off anyway with a WARN —
+    // the 40 s budget is SIZED FOR THE BOOT STORM (measured T165 raw/33/35: a
+    // five-camera world answers create late and UserCommands serializes its queue —
+    // 6-9 create retries each block ~2 s, and pose_mirror's own gz subscription
+    // only matches once the world is fully loaded; an 8 s budget expired INSIDE the
+    // storm before any assert send was processed).
     // launch survives, the numbers stay on the record. The latch resets when the
     // stream dies (resume re-asserts at the CURRENT odom plane, step 6 "resume at the
     // current pose").
@@ -736,13 +741,23 @@ private:
     if (!z_assert_done_) {
       if (stream_live && std::fabs(applied_now_.z - assert_z) <= z_assert_tol_) {
         z_assert_done_ = true;              // the world accepted the assertion
-      } else if (applied_seen_ &&
-        std::chrono::steady_clock::now() - first_stream_seen_wall_ > std::chrono::seconds(8)) {
+        RCLCPP_INFO(get_logger(), "z-assert CONFIRMED: stream z=%f at commanded plane "
+          "%f (tol %f) — physics owns z from here", applied_now_.z, assert_z, z_assert_tol_);
+      } else if (stream_live &&
+        std::chrono::steady_clock::now() - first_stream_seen_wall_ > std::chrono::seconds(40)) {
         z_assert_done_ = true;              // refusal class: hand off with the record
-        RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000,
-          "asserted plane %f never confirmed by the stream (model streams %f) — handing "
-          "z to physics anyway (assert budget 8 s; check set_pose refusals)",
-          assert_z, applied_now_.z);
+        RCLCPP_WARN(get_logger(), "asserted plane %f never confirmed by the stream (model "
+          "streams %f, asserted-sent=%llu) — handing z to physics anyway (assert budget "
+          "40 s; check set_pose refusals / create storm)",
+          assert_z, applied_now_.z, static_cast<unsigned long long>(z_assert_sends_));
+      }
+      ++z_assert_sends_;
+      if (z_assert_sends_ == 1 || (z_assert_sends_ % 30) == 0) {
+        RCLCPP_INFO(get_logger(), "z-assert phase: stream z=%f -> commanding %f "
+          "(send #%llu, stream_live=%d, stream_seen_age=%.2fs)", applied_now_.z, assert_z,
+          static_cast<unsigned long long>(z_assert_sends_), static_cast<int>(stream_live),
+          applied_seen_ ? std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - last_pose_info_).count() : -1.0);
       }
     }
     if (z_assert_done_ && stream_live) {
@@ -876,6 +891,7 @@ private:
   // command round trip is ~5 mm at the product cadence, tolerance 0.05 m.
   double z_assert_tol_{0.05};
   bool z_assert_done_{false};
+  uint64_t z_assert_sends_{0};
   std::chrono::steady_clock::time_point first_stream_seen_wall_{};
 
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr rd_sub_;
