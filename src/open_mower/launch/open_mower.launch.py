@@ -76,8 +76,17 @@ def _gazebo_branch(context, *args, **kwargs):
         raise SystemExit("gazebo-on-hardware-profile: gazebo:=true requires OM_HW_SIMULATION true")
     from ament_index_python.packages import get_package_share_directory
     share = get_package_share_directory("mower_gazebo")
+    # task-168 (owner order 2026-12-28 verbatim: 'in gazebo:=true start also a gazebo sim
+    # with args: gz sim -v4 --render-engine-gui ogre'): the `gui` pass-through lands on the
+    # include. Default FALSE keeps the pinned headless posture byte-unchanged — the client
+    # is an ExecuteProcess (not-nodes class, no list row; GUI-VIEWING Kit D is the owner's
+    # window posture: ogre-v1, the only engine that renders on the GPU-less bench). X11
+    # dependency: headless the client dies with one launch ERROR line, the graph untouched
+    # (measured acceptance/T168); the owner bench compose already carries DISPLAY +
+    # ~/.Xauthority, where a window appears — owner-verifiable, not team-verifiable here.
     return [IncludeLaunchDescription(PythonLaunchDescriptionSource(
-        os.path.join(share, "launch", "sensors.launch.py")))]
+        os.path.join(share, "launch", "sensors.launch.py")),
+        launch_arguments=[("gui", LaunchConfiguration("gui"))])]
 
 
 def generate_launch_description():
@@ -91,6 +100,18 @@ def generate_launch_description():
     ld.add_action(DeclareLaunchArgument(
         "gazebo", default_value="false",
         description="Include the mower_gazebo sensor graph. Refuses (named, before any node starts) unless OM_HW_SIMULATION is true."))
+    # task-168 (owner order 2026-12-28): the GUI-client switch, consumed by the gazebo
+    # branch's include ONLY (see _gazebo_branch). Default FALSE = the pinned headless
+    # posture, lists byte-unchanged; true additionally starts the gz GUI client with the
+    # owner's args ('gz sim -v4 --render-engine-gui ogre', engine ogre-v1 = GUI-VIEWING
+    # Kit D, the only window posture proven on the GPU-less bench host). The client needs
+    # DISPLAY+X11: headless its death is one launch ERROR line, the graph runs on
+    # (measured, acceptance/T168); it is an ExecuteProcess — a process, not a node, no
+    # pinned-list row either way.
+    ld.add_action(DeclareLaunchArgument(
+        "gui", default_value="false",
+        description="With gazebo:=true, also start the gz GUI client (gz sim -v4 "
+                    "--render-engine-gui ogre). Needs DISPLAY+X11; false keeps the QA posture."))
     ld.add_action(OpaqueFunction(function=_gazebo_branch))
 
     ld.add_action(_include("_record.launch.py"))

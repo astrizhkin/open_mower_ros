@@ -29,6 +29,15 @@ never bridged), and the `tof_cloud_adapter` (D-4: frame rewrite to `tof_<i>`, to
 rename to `/mower/tof_<i>/points`, §2.6 re-stamping). The `rviz` toggle stays an
 operator convenience (preset skeleton `config/mower_gazebo.rviz`; full preset M5).
 
+task-168 FILLS the `gui` slot (owner order 2026-12-28 verbatim: 'in gazebo:=true start also
+a gazebo sim with args: gz sim -v4 --render-engine-gui ogre'): `gui:=true` starts the GUI
+client with the owner's args EXACT — the pre-168 `gz sim -g` form dies (see the block at
+`gui_client`). The `-v` LEVEL rides the `OM_GZ_GUI_V` knob (default 4 = the owner's
+posture); the render engine is NOT a knob — ogre-v1 is the only window engine proven to
+render on this GPU-less host (GUI-VIEWING Kit D, owner-confirmed; ogre2 stays black). The
+client needs DISPLAY+X11: headless it dies with one launch ERROR line and the graph is
+untouched (X-dependency law, measured acceptance/T168).
+
 Standalone use (plan §1: "ros2 launch mower_gazebo sensors.launch.py in the same sourced
 container") keeps the M1 posture: the hardware-profile guard lives in the product launch
 (`open_mower.launch.py`), the single-comparison-point decision from task-158; running
@@ -37,6 +46,7 @@ second guard to duplicate here.
 """
 
 import os
+import sys
 
 import yaml
 
@@ -63,6 +73,28 @@ def _bridge_map_args(bridge_yaml_path, world_name, model_name, mounts):
     return args
 
 
+def _gui_v_level():
+    """task-168 verbosity knob. The owner named `-v4` verbatim and it is the DEFAULT;
+    `OM_GZ_GUI_V` lets an operator quiet the client's console without touching the launch
+    tree. A bad spelling WARNs and stays on 4 — console-noise verbosity is not product
+    configuration, so this is deliberately NOT om_env's refuse-harder typed-parameter
+    contract (that guards deployment parameters, read in `open_mower/launch/`; the name
+    lives here and in the package README only, off that tree's env-parity surface).
+    Read when the launch description is built = at launch RUN, like everything else here."""
+    raw = os.environ.get('OM_GZ_GUI_V', '4')
+    try:
+        level = int(raw)
+    except ValueError:
+        level = -1
+    if not 0 <= level <= 4:
+        sys.stderr.write(
+            "[mower_gazebo launch] WARNING: OM_GZ_GUI_V=%r is not an int in 0..4 — using 4 "
+            "(the owner's posture).\n" % (raw,))
+        sys.stderr.flush()
+        level = 4
+    return str(level)
+
+
 def generate_launch_description():
     ld = LaunchDescription()
 
@@ -85,9 +117,12 @@ def generate_launch_description():
 
     # GUI toggle — `gz sim -s -r --headless-rendering` stays the doctrine
     # (docker/AGENTS.md Headless QA); true only attaches the operator client.
+    # task-168 filled the slot: true starts the owner's client args EXACT (block below).
     ld.add_action(DeclareLaunchArgument(
         'gui', default_value='false',
-        description='Attach the gz GUI client (false = headless-rendering, the QA posture).'))
+        description='Attach the gz GUI client (owner args: gz sim -v4 --render-engine-gui '
+                    'ogre; needs DISPLAY+X11 — headless it dies harmlessly, one launch '
+                    'ERROR line, graph untouched). false = headless-rendering, the QA posture.'))
 
     # RViz toggle — the operator view (D-10/O-5: rviz side of the gazebo-ON posture).
     # M2: starts plain rviz2 when true (no preset yet); the preset lands with M5.
@@ -131,9 +166,24 @@ def generate_launch_description():
     #    rendered zone grid + sensor set, which need the launch context to resolve; the
     #    node also OWNS the model spawn (see module docstring).
 
-    # Operator client GUI (non-default): attach a client to the running server.
+    # Operator GUI (non-default) — task-168, OWNER ORDER 2026-12-28 verbatim:
+    #   'in gazebo:=true start also a gazebo sim with args: gz sim -v4 --render-engine-gui ogre'
+    # The args are the owner's, EXACT (board task-168 pins the tuple); the pre-168 `-g`
+    # client-attach form dies with this order. `--render-engine-gui ogre` is the fixed half:
+    # ogre-v1 is the ONLY window engine that renders on this GPU-less bench host — the
+    # owner-confirmed Kit D of team/epic/epic-3-gazebo/GUI-VIEWING.md (ogre2 panels stay
+    # black upstream #920/#1492; server-side headless rendering stays ogre2, untouched).
+    # The -v level is `OM_GZ_GUI_V` (default 4 = the owner's posture, see _gui_v_level).
+    # X-dependency law (task-168, measured L1): this process needs DISPLAY+X11. Headless it
+    # dies (QT/EGL class fatal) and that death is ONE launch ERROR line — ExecuteProcess
+    # death does not fail the launch and never cascades: server, pose_mirror, bridge and
+    # adapter run on. On the owner's bench the window DOES appear: docker-compose.bench.yaml
+    # carries DISPLAY + ~/.Xauthority; the team cannot verify a window headless and says so.
+    # Not-nodes class (R164 F-7): ExecuteProcess is a process, not a node — it joins the
+    # pinned lists' header process section, never a row; a `gui:=true` posture adds exactly
+    # one such header line (default false, so the M3b gazebo-ON flip prediction is unchanged).
     gui_client = ExecuteProcess(
-        cmd=['gz', 'sim', '-g'],
+        cmd=['gz', 'sim', '-v' + _gui_v_level(), '--render-engine-gui', 'ogre'],
         name='gz_gui_client',
         output='screen',
     )
