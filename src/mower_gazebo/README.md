@@ -1,6 +1,16 @@
 # mower_gazebo — the gazebo sim side of the mower
 
-Status: **M2 pose mirror** (board task-158 M1 skeleton + board task-160 M2, `team/epic/epic-3-gazebo/PLAN-v2.md` §1 M2): the gazebo-ON posture now runs the gz server + the **pose_mirror** node (first C++ of the epic), which mirrors the mower graph's applied pose into a Gazebo model of `mower` — kinematic only, no physics-driven motion of the model. The five ToF sensor blocks (depth-camera primitive, 54x42 zones at full res — ST VL53L9CX class, datasheet DS14879 rev 9, `PLAN-v2` §6) attach in M3.
+Status: **M3a sensors + z-debt Option B** (board task-158 M1 skeleton + task-160 M2 pose
+mirror + task-164 M3a, `team/epic/epic-3-gazebo/PLAN-v2.md` §1): the gazebo-ON posture runs
+the gz server + **pose_mirror** (mirrors the mower graph's applied pose into the Gazebo
+`mower` model; since M3a the model carries REAL chassis collision — owner Option B, world
+contact: it rests at half-height, measured in `acceptance/T164/raw/04`) and injects the five
+ToF sensor blocks (depth-camera primitive, 54x42 zones at full res — ST VL53L9CX class,
+datasheet DS14879 rev 9, `PLAN-v2` §6; pin-measured config record `acceptance/T164/raw/09`)
+via the model template, one-way GZ→ROS clouds via `ros_gz_bridge`, and the
+**tof_cloud_adapter** that publishes the D-3 wire `/mower/tof_<i>/points` (frame `tof_<i>`).
+The sim URDF also lands the kdl root-inertia fix (R160 F-3 — inertial moved to an identity
+leaf; see the drift section — this is the SECOND named sim-vs-hardware divergence).
 
 What ships here:
 
@@ -8,28 +18,63 @@ What ships here:
   five `tof_0..4` links/joints at the exact `uss_0..4` transforms (owner Q3: the five ToF
   lidars sit "on a same places 5x uss now").
 - `launch/sensors.launch.py` — the include target of the product graph's `gazebo` posture.
-  M2: starts the gz server (`gz sim -s -r --headless-rendering`, packaged world) + pose_mirror
-  (+ optional operator GUI client / rviz, both non-default). NO bridge of any kind in M2 —
-  gz publishes NO TF/odom/clock into ROS (plan §2 step 5; wall-time posture, `acceptance/T158` §7).
+  M3a: starts the gz server (`gz sim -s -r --headless-rendering`, packaged world) + pose_mirror
+  + the ONE bridge process (`ros_gz_bridge parameter_bridge`, rows rendered from
+  `config/bridge.yaml`) + `tof_cloud_adapter` (+ optional operator GUI client / rviz with the
+  `config/mower_gazebo.rviz` preset skeleton, both non-default). The bridge stays ONE-WAY
+  GZ→ROS and carries NOTHING but the five clouds — NO clock/TF/odom bridge (plan §2 step 5;
+  wall-time posture, `acceptance/T158` §7).
 - `src/pose_mirror.cpp` + `include/mower_gazebo/pose_geometry.hpp` — the mirror node: single
   pose source `/xbot_positioning/odom_3d_out` (frames + quaternion validated, impossible poses
   rejected), `T_world_model = T_world_map × T_map_base_link` applied at spawn and every update
-  (T_world_map = identity default, parameters for the fixed-offset case), persistent
+  (T_world_map = identity default, parameters for the fixed-offset case — the Z slot's
+  default now reads `OM_GZ_T_WORLD_MAP_Z` from the environment: bench/field localization
+  carries site elevation in map z (~30 m on the bench profile), so the world-vs-map z datum
+  is an explicit operator statement, not a silent guess — raw/47 spawned at 30 m without it), persistent
   gz-transport client, 30 Hz one-in-flight keep-latest `set_pose`, verification on the
   **world pose stream** (the Boolean reply is a diagnostic, never the gate — U-4 rule),
   applied-pose pair published (ROS stamp + gz sim time), restart = rediscover/recreate/
   resume at the current pose. It also carries the M2 **model loader**: renders
   `models/mower.sdf.in` from the transient `robot_description` (fails clearly if a requested
-  mount is absent), spawns once via the UserCommands create service.
-- `models/mower.sdf.in` — the mower model TEMPLATE (single rigid link, visible box placeholder,
-  NO collisions, NO plugins, labelled 20.0 kg placeholder inertial — the mass decision record
-  is in its comment + `acceptance/T160/FINDINGS.md` §6).
+  mount is absent), spawns once via the UserCommands create service. M3a adds: **sensor-block
+  injection** at the `__TOF_SENSORS__` sentinel (poses resolved from the active
+  robot_description's `base_to_tof_<i>` origins; parameters `sensors`/`tof_*`), the **F-6
+  presence watchdog** (entity-absent-in-a-LIVE-stream, pure logic in
+  `include/mower_gazebo/presence.hpp`; create refusals and absence events counted in
+  `~/status`), and a ~2 Hz create-attempt throttle (the T160 raw/30 mini-storm lesson).
+- `src/tof_cloud_adapter.cpp` + `include/mower_gazebo/stamp_match.hpp` — the D-4 relay (QoS: RELIABLE keep_last(5) end to end — measured rule: the bridge publishes
+  the bridged clouds reliable at this pin and a best-effort end never pairs with it, raw/45-47):
+  rewrites the bridge's measured gz-entity-path frame_id (`mower/base_link/tof_<i>` at this
+  pin, raw/09) to `tof_<i>`, renames to the D-3 name `/mower/tof_<i>/points`, re-stamps with
+  the ROS stamp of the latest applied pose AT/BEFORE the gz capture (unmatched/stale dropped
+  with counters, sim-clock reversal clears the pairing), corrects `is_dense` (gz lies at
+  this pin — raw/09), sensor-data QoS end to end. No gz linkage.
+- `models/mower.sdf.in` — the mower model TEMPLATE (single rigid link, labelled 20.0 kg
+  placeholder inertial — the mass decision record is in its comment +
+  `acceptance/T160/FINDINGS.md` §6). M3a (owner Option B, world contact): carries the chassis
+  **collision** (same primitive as the visual and the sim URDF: 0.60×0.60×0.25 @ 0 0 0.1) and
+  the `__TOF_SENSORS__` injection sentinel; the M2 "no collisions" paragraph is superseded in
+  the file itself, and the measured rest/teleport numbers are `acceptance/T164/raw/04`
+  (+ time-series + re-settle + flush-hold: raw/16/17). The mirror therefore commands the
+  FLUSH rest plane, not z=0: parameter `z_rest_offset` (default 0.025 = the collision box's
+  own half-gap) — naive z=0 streamed at product cadence pins the chassis ~24 mm INTO the
+  ground (raw/16 PHASE B) and needs ~23 s to climb back (raw/16 PHASE C); flush-commanded
+  spawn holds dead flat (raw/17: n=2297, spread 0.00000).
 - `test/test_pose_geometry.cpp` — the pose-geometry contract test (plan §1 row 8): the compose
   product, the identity default, the fixed-offset arithmetic M6 must reproduce, and the
-  reject-impossible validation. No gz linkage, so it runs in every build environment.
+  reject-impossible validation. `test/test_m3_logic.cpp` — the M3a seam test (F-6 presence
+  edges + D-4 stamp-pairing/staleness/reversal). Both header-only logic, no gz linkage, so
+  they run in every build environment.
 - `worlds/obstacles.sdf` — starter world (physics/user-commands/scene-broadcaster/sensors-ogre2,
-  ground, light, one wall, one offset box). Random seeded obstacles: M4; geojson world: M6.
-- `config/` — placeholder for the M3 bridge table (see [config/README.md](config/README.md)).
+  ground **with collision** (measured, raw/04 — Option B rests on it), light, one wall, one
+  offset box). Random seeded obstacles: M4; geojson world: M6.
+- `config/bridge.yaml` — the ONLY bridge table in the product graph: five one-way GZ→ROS
+  cloud rows (names = the pin's default gz naming; rename is the adapter's job). D-3.
+- `config/nav2_local_costmap_gazebo.yaml` — the SANCTIONED sim-only costmap overlay
+  (PLAN-v2 D-7): appends ObstacleLayer + the five D-3 observation sources; wired ONLY on the
+  gazebo-ON posture by `open_mower/launch/include/_move_base.launch.py` — the hardware yamls
+  are byte-unchanged by construction (the OFF posture re-appends the base file itself).
+- `config/mower_gazebo.rviz` — preset SKELETON (TF + the five clouds); full preset M5.
 
 ## Runbook (R3 rule: every gz invocation runs in the SOURCED ROS environment)
 
@@ -39,7 +84,11 @@ What ships here:
 - Debug posture (same container, a mower graph ALREADY running — never start a second graph):
   `ros2 launch mower_gazebo sensors.launch.py [world:=… world_name:=obstacles gui:=false rviz:=false sensors:=0,1,2,3,4]`
 - The gazebo-ON expectation set (D-10 — lives EPIC-side, never in the pinned gazebo-OFF lists):
-  nodes `gz_sim_server`, `pose_mirror`; pose_mirror publishes `~/applied_pose` (map-frame,
+  nodes `gz_sim_server`, `pose_mirror`, `mower_gz_bridge`, `tof_cloud_adapter`; on the wire the
+  five D-3 clouds `/mower/tof_<i>/points` (frame `tof_<i>`), pose_mirror's applied-pose pair
+  feeds the adapter's §2.6 re-stamping; the overlay is live only with the product-form start
+  (`gazebo:=true`), and that posture now auto-selects the sim URDF (`_move_base` M3a note —
+  OM_EXT_URDF pre-set still wins); pose_mirror publishes `~/applied_pose` (map-frame,
   stamped with the SOURCE ROS stamp), `~/applied_pose_gz` (gz sim time), `~/ready`,
   `~/applied_pose_age`, `~/status` (the counter line: sent/dropped/verify/lag/RTF inputs —
   raw numbers, not verdicts). The model's presence is judged ONLY on the gz world pose stream
@@ -62,6 +111,14 @@ frames; that was not chosen — so there are two files, and they drift unless so
 1. From the hardware file, read the live `<origin .../>` line of each
    `base_to_uss_0..4` joint (commented `<!--origin .../-->` alternates are calibration
    history — ignore them; they are deliberately not mirrored).
+   **Two named divergences are already licensed** (M3a, board task-164): the `tof_*` block,
+   and the kdl root-inertia fix — the sim file's root `base_link` has NO `<inertial>`; the
+   20.0 kg sits on an identity leaf `chassis_mass` (kdl_parser refuses a root inertia; the
+   dummy-root alternative would collide with the map→base_link chain xbot owns; full record
+   at the edit site + `acceptance/T164`). Step 3's "diff is just that block" reading becomes
+   "…plus the inertial relocation". Propagating the fix to the HARDWARE file is an owner
+   decision (the warning fires there too — logged as a carry), never a silent copy-back.
+
 2. The sim file's `base_to_tof_i` joints must carry the identical line, byte for byte.
    The check M1 used is exactly that line-for-line diff —
    `grep -A4 'base_to_uss_[0-4]' …` against `grep -A4 'base_to_tof_[0-4]' …`, five `EQUAL`

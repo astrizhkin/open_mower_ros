@@ -12,11 +12,20 @@
            acceptance/T158 raw/40). Box inertia from the visual box 0.60x0.60x0.25 at z=0.1 with
            mass 20.0 kg — a placeholder until M2 measures the real mower mass; origins untouched,
            the tof/uss origin-equality proof (raw/11, re-run after this edit) still holds. -->
-      <inertial>
-        <mass value="20.0"/>
-        <origin rpy="0 0 0" xyz="0.0 0.0 0.1"/>
-        <inertia ixx="0.704" ixy="0" ixz="0" iyy="0.704" iyz="0" izz="1.200"/>
-      </inertial>
+      <!-- KDL root-inertia fix (epic-3 M3a, R160 carry F-3, board task-164). The warning
+           measured at this pin (R160 raw, exact string quoted in acceptance/T164 FINDINGS):
+           "The root link base_link has an inertia specified in the URDF, but KDL does not
+           support a root link with an inertia. As a workaround, you can add an extra dummy
+           link..." — fired EVERY boot (robot_state_publisher AND xbot_positioning parse
+           this description through kdl_parser; which node(s) print it is re-proved by the
+           boot-log grep leg). TWO fixes were considered; the dummy ROOT kdl suggests was
+           REJECTED for this tree: it gives base_link a second parent against the map→
+           base_link chain xbot_positioning owns (TF corruption to silence a log line).
+           The fix taken instead — root WITHOUT inertia, mass moved to a dedicated leaf:
+           kdl_parser's complaint is specifically "a ROOT link with an inertia"; a CHILD
+           inertial is fully supported, the labelled 20.0 kg (task-158 c2b1b47 decision)
+           stays in the URDF where a later real-dynamics increment can read it, and the TF
+           tree only gains an identity leaf frame `chassis_mass` that nothing consumes. -->
       <visual>
         <geometry>
           <box size="0.60 0.60 0.25"/>
@@ -27,6 +36,21 @@
         </material>
       </visual>
     </link>
+
+    <!-- The 20.0 kg, parked where kdl can read it (see comment at base_link above).
+         Identity fixed joint: zero geometric meaning, one honest place for the number. -->
+    <link name="chassis_mass">
+      <inertial>
+        <mass value="20.0"/>
+        <origin rpy="0 0 0" xyz="0.0 0.0 0.1"/>
+        <inertia ixx="0.704" ixy="0" ixz="0" iyy="0.704" iyz="0" izz="1.200"/>
+      </inertial>
+    </link>
+    <joint name="base_to_chassis_mass" type="fixed">
+      <parent link="base_link"/>
+      <child link="chassis_mass"/>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+    </joint>
 
     <!--joint name="base_footprint_joint" type="fixed">
       <parent link="base_footprint"/>
@@ -280,15 +304,21 @@
     <!-- SIM URDF (epic-3 M1, board task-158, PLAN-v2 D-4). COMPLETE copy of
          src/open_mower/params/hardware_specific/STRIGA/urdf.xml (tip 3a53083) plus five
          `tof_0..4` links/joints at the EXACT `uss_0..4` joint origins — owner Q3: the five
-         ToF lidars sit "on a same places 5x uss now". M1 ships FRAMES ONLY: the sensor
-         primitive (depth-camera per D-1; VL53L9CX-class, 54x42 zones at full res, ST
-         datasheet DS14879 rev 9 — PLAN-v2 §6) is attached in M3, and no gz sensor block is
-         in this file, so the dev-pin chain builds the package with zero gz. The `laser`
-         block stays commented exactly as in the hardware file; the commented alternate
-         origins inside the `base_to_uss_1`/`base_to_uss_3` blocks are hardware calibration
-         history and are deliberately NOT mirrored into the tof joints. TWO-FILE DRIFT: the
-         hardware line keeps reading the params-dir urdf.xml; this is the sim asset — see
-         mower_gazebo/README.md for why and the re-sync procedure. -->
+         ToF lidars sit "on a same places 5x uss now" — plus, since M3a (board task-164,
+         R160 F-3), ONE deliberate sim-only divergence: the root inertial of base_link is
+         moved to a dedicated identity leaf `chassis_mass` (kdl_parser refuses an inertia
+         on the ROOT link; the mass number itself is unchanged and still labelled 20.0).
+         The hardware line keeps its original shape; re-syncing THAT file is an owner
+         decision, recorded as a carry in acceptance/T164 — a sim asset does not silently
+         edit the field machine's description. M1 shipped FRAMES ONLY; M3a attaches the
+         sensor PRIMITIVES via pose_mirror's template injection, not in this file, so the
+         sim URDF stays a description of FRAMES and mass, and the gz sensor blocks ride
+         the SDF the mirror renders. The `laser` block stays commented exactly as in the
+         hardware file; the commented alternate origins inside the `base_to_uss_1`/
+         `base_to_uss_3` blocks are hardware calibration history and are deliberately NOT
+         mirrored into the tof joints. TWO-FILE DRIFT: the hardware line keeps reading the
+         params-dir urdf.xml; this is the sim asset — see mower_gazebo/README.md for why,
+         the two named divergences, and the re-sync procedure. -->
 
     <link name="tof_0">
       <visual>

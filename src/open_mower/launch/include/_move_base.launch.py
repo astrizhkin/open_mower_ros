@@ -46,9 +46,11 @@ import sys
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import (Command, IfElseSubstitution, LaunchConfiguration,
+                                  PathJoinSubstitution, PythonExpression, TextSubstitution)
 from launch_ros.actions import LifecycleNode, Node
 from launch_ros.parameter_descriptions import ParameterValue
+from launch_ros.substitutions import FindPackageShare
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
@@ -80,6 +82,60 @@ def generate_launch_description():
     with open(urdf, "r", encoding="utf-8") as handle:
         robot_description = handle.read()
 
+    # SIM-URDF AUTO-SELECT (epic-3 M3a, board task-164; T161 qual (a): `gazebo:=true` must
+    # not demand a manual OM_EXT_URDF export). The owner wording is honored exactly:
+    # "gazebo-ON branch sets OM_EXT_URDF to installed urdf-sim.xml default UNLESS USER
+    # PRE-SET (don't clobber explicit)". Three posture facts, kept separate:
+    #   * OM_EXT_URDF pre-set (either posture): the operator's file wins, no branch here
+    #     at all — `_urdf_path()` already returned it and nothing may override it.
+    #   * gazebo-ON (`gazebo:=true`, only ever true under OM_HW_SIMULATION — the
+    #     hardware-profile refusal lives in open_mower.launch.py, guard
+    #     gazebo-on-hardware-profile): robot_description = the INSTALLED
+    #     mower_gazebo urdf/urdf-sim.xml, read by the launch's own Command substitution
+    #     when the node starts (lazy: on the hardware branch the FindPackageShare path
+    #     is never performed, so the tree builds and runs with the substitution inert).
+    #   * gazebo-OFF: byte-for-byte today's behavior — the file contents read above are
+    #     inlined exactly as before; the IfElseSubstitution's else-branch is that same
+    #     text. The five pinned node lists do NOT move: no node, no executable, no wire
+    #     is added or removed here (this is substitution logic inside an entity the
+    #     walker already counts), and the list-flip decision (gazebo-ON pinned lists)
+    #     stays M3b per PLAN-v2 §5 O-5.
+    ext_pre = om_env.optional("OM_EXT_URDF") != ""
+    gazebo_true = PythonExpression([
+        "'", LaunchConfiguration("gazebo", default="false"), "'.lower() == 'true'"])
+    if ext_pre:
+        rd_value = robot_description
+        sys.stderr.write("[open_mower launch] OM_EXT_URDF pre-set: robot_description stays "
+                         "the operator's file (auto-select does not clobber it, gazebo "
+                         "posture or not)\n")
+    else:
+        rd_value = ParameterValue(
+            IfElseSubstitution(
+                condition=gazebo_true,
+                if_value=Command(["cat ", PathJoinSubstitution(
+                    [FindPackageShare("mower_gazebo"), "urdf", "urdf-sim.xml"])]),
+                else_value=TextSubstitution(text=robot_description)),
+            value_type=str)
+        sys.stderr.write("[open_mower launch] robot_description: gazebo-ON selects the "
+                         "installed mower_gazebo urdf/urdf-sim.xml (M3a auto-select); "
+                         "gazebo-OFF keeps %s unchanged\n" % urdf)
+
+    # The local-costmap SOURCE slot, gazebo posture-aware — COUNT-NEUTRAL by measurement
+    # (acceptance/T164 raw/19: the pinned lists' last column is the LENGTH of the node's
+    # parameters list (expected_nodes.py:189); ADDING a second costmap file moved both
+    # pinned lists +1 even though no value changes gazebo-OFF — the O-5 law says those
+    # lists do not move until M3b). So the base file's SINGLE slot is replaced by one
+    # IfElseSubstitution: OFF = the same base path byte-for-byte, ON = the self-contained
+    # gazebo file in mower_gazebo (derived copy — its header owns the re-sync duty). Same
+    # count, different file, hardware yaml untouched, and the runtime param dump proves
+    # the OFF posture identical by value as well as by count.
+    gazebo_overlay = IfElseSubstitution(
+        condition=gazebo_true,
+        if_value=PathJoinSubstitution([FindPackageShare("mower_gazebo"), "config",
+                                       "nav2_local_costmap_gazebo.yaml"]),
+        else_value=TextSubstitution(text=str(os.path.join(PARAMS_DIR, "nav2_local_costmap.yaml"))))
+
+
     # `use_sim_time` (LAUNCH-PARITY F5). ROS 1's caller could set it once, globally —
     # `debug/mbf.launch:2` does exactly that and the parameter server pushed it into every
     # node below, this include's included. ROS 2 has no global parameter, so it crosses the
@@ -97,7 +153,7 @@ def generate_launch_description():
         package="robot_state_publisher", executable="robot_state_publisher",
         name="rob_st_pub", output="screen",
         parameters=[sim_time,
-                    {"robot_description": robot_description, "publish_frequency": 5.0}],
+                    {"robot_description": rd_value, "publish_frequency": 5.0}],
         remappings=[("joint_states", "different_joint_states")],
     ))
 
@@ -145,8 +201,10 @@ def generate_launch_description():
         package="nav2_controller", executable="controller_server",
         name="controller_server", namespace="", output="screen", autostart=True,
         remappings=[("cmd_vel", "/nav_vel"), ("follow_path", "/follow_path")],
-        parameters=[sim_time] + _params("nav2_controller_server.yaml", "nav2_local_costmap.yaml",
-                              "mower_ftc_local_planner.yaml", "docking_ftc_local_planner.yaml")
+        # The nav2_local_costmap.yaml slot carries the posture-aware source (above):
+        # one entry either way — the pinned lists' param-sources column must not move.
+        parameters=[sim_time] + _params("nav2_controller_server.yaml") + [gazebo_overlay]
+                              + _params("mower_ftc_local_planner.yaml", "docking_ftc_local_planner.yaml")
                               + ftc_sim_params,
     )
     ld.add_action(controller_server)

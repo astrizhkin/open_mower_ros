@@ -1,6 +1,5 @@
 <?xml version="1.0"?>
-<!-- mower_gazebo mower model TEMPLATE (epic-3 M2, PLAN-v2 §1 M2 "model loader completing
-     models/mower.sdf.in resolution from the transient robot_description").
+<!-- mower_gazebo mower model TEMPLATE (epic-3 M2, board task-160; M3a carries, board task-164).
 
      The pose_mirror node renders this file (OpenMower-Gazebo §1 table: "models/mower.sdf.in
      and model loader — Resolve active URDF mounts, render one rigid model and create it
@@ -8,26 +7,48 @@
      after a server restart, plan §2 step 6).
 
      Placeholders:
-       __MODEL_POSE__ — "x y z roll pitch yaw" = T_world_map × T_map_base_link evaluated
-                        AT SPAWN (plan §2 step 3 "Apply ... at spawn"). Every UPDATE goes
-                        through the set_pose service, not through this file.
-     Sensor blocks (M3) inject through the same placeholder mechanism at the
-     base_to_tof_<i> mounts resolved from the ACTIVE robot_description.
+       __MODEL_POSE__   — "x y z roll pitch yaw" = T_world_map × T_map_base_link evaluated
+                          AT SPAWN (plan §2 step 3 "Apply ... at spawn"). Every UPDATE goes
+                          through the set_pose service, not through this file.
+       __TOF_SENSORS__  — M3a sensor injection (PLAN-v2 §1 M3 "model-template sensor
+                          injection"): the pose_mirror loader renders five
+                          <sensor name="tof_<i>" type="depth"> blocks here, at the
+                          base_to_tof_<i> joint origins resolved from the ACTIVE
+                          robot_description (mount absent = create refused with a named
+                          error — the M2 mechanism, not a silent skip). Config comes from
+                          the node parameters (54×42, hfov 55°, clip 0.05/9.0, 10 Hz —
+                          PLAN-v2 §6 amendment; numbers MEASURED at the pin in
+                          acceptance/T164 raw/09).
 
-     Plan §2 step 3 posture, verbatim obligations carried here:
-       "one gravity-disabled link with a visible body, no collisions and no drive plugin"
-       - NO <collision>            : kinematic mirror; the world's obstacles stay static.
-       - NO drive/plugin           : nothing physics-driven moves this model.
-       - "gravity-disabled" NOTE   : gz-sim 8.11 has no per-link gravity switch (recorded
-         as a pin fact in FINDINGS §6); the effective posture here is (a) no collisions
-         so nothing to settle ON, and (b) the 30 Hz set_pose re-assert cadence — the
-         z-sag between re-asserts is MEASURED, not argued (FINDINGS §6 debt record).
+     M3a posture change — z-debt OPTION B (owner ruling verbatim, board task-164:
+     "WORLD CONTACT — give the mower model real collision + ground contact so it RESTS
+     physically (NOT velocity-zeroing A)"):
+       <collision> ADDED, the SAME primitive as the visual and as the urdf-sim.xml
+       base_link visual — box 0.60 × 0.60 × 0.25 at (0, 0, 0.1), measured from that file
+       ("box matching visual — measure from urdf-sim.xml links: same primitives").
+       The world's ground_plane already carries collision (MEASURED — raw/04 prints
+       ground_plane_collision_blocks=1; obstacles.sdf needed NO change).
+       MEASURED consequence at this pin (raw/04, all numbers there): spawned at odom z≈0 the
+       model settles MONOTONICALLY (no bounce, no sink) to link z=+0.025 — the chassis CENTRE
+       rests at exactly half its 0.25 height above ground — and holds 60 s with stream spread
+       0.00000; under pose_mirror re-teleports (set_pose z=0 cadence) x/y stay EXACT and z
+       micro-equilibrates at +0.0006 m, never negative: the M2 z free-fall is gone. The
+       −0.025 below-origin box bottom is the urdf-sim primitive's own quirk (origin 0.1,
+       height 0.25), carried here deliberately so sim contact == the URDF the TF tree
+       publishes; it is why spawn at z≈0 starts with a 25 mm overlap and settles.
+     M2's "no collisions" paragraph (this file, 65e298a era) is SUPERSEDED by the owner
+     ruling above; the history stays in git, and the z-debt MEASUREMENTS (T160 FINDINGS §6)
+     remain the evidence base the ruling was made on.
+
+     No drive/plugin still holds: nothing physics-driven MOVES this model — the mower graph
+     owns motion; contacts only ever hold the model UP, the 30 Hz set_pose keeps x/y/yaw
+     exact (raw/04 teleport leg).
+
      Inertial: mass 20.0 kg — the labelled placeholder inherited from the M1 sim-URDF
-     (task-158 c2b1b47). M2 DECISION (recorded FINDINGS §6): the value STAYS because the
-     kinematic mirror is mass-independent (set_pose is a scene-graph operation; gravity
-     acceleration is mass-invariant), and the real-mass decision belongs to the first
-     increment that puts contact forces on the model. Do not "fix" this number without
-     that decision. -->
+     (task-158 c2b1b47). With OPTION B contact the mass is no longer inert: raw/04 shows the
+     contact posture is mass-invariant for the settle (gravity acceleration), and the
+     real-mass decision still belongs to the first increment that puts REAL contact forces
+     on the model (M4/M5 bumps). Do not "fix" this number without that decision. -->
 <sdf version="1.8">
   <model name="mower">
     <pose>__MODEL_POSE__</pose>
@@ -39,19 +60,28 @@
           <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
         </inertia>
       </inertial>
-      <!-- visible body: a placeholder envelope, NOT a shape study (the real visual
-           mesh is an M5/presentation concern; M2 needs a body gz can render and a
-           pose stream can echo). z-offset 0.1 puts the box centre above ground. -->
+      <!-- OPTION B collision: same primitive/pose as the visual below and as the
+           urdf-sim.xml base_link visual (0.60 0.60 0.25 @ 0 0 0.1). -->
+      <collision name="chassis_collision">
+        <pose>0 0 0.1 0 0 0</pose>
+        <geometry>
+          <box><size>0.60 0.60 0.25</size></box>
+        </geometry>
+      </collision>
+      <!-- visible body: the chassis envelope — deliberately the SAME box as the collision
+           and the URDF visual (one shape, three consumers: TF, contact, render). z-offset
+           0.1 per the URDF origin. -->
       <visual name="visual">
         <pose>0 0 0.1 0 0 0</pose>
         <geometry>
-          <box><size>0.6 0.5 0.2</size></box>
+          <box><size>0.60 0.60 0.25</size></box>
         </geometry>
         <material>
           <ambient>0.2 0.6 0.2 1</ambient>
           <diffuse>0.2 0.6 0.2 1</diffuse>
         </material>
       </visual>
+      __TOF_SENSORS__
     </link>
   </model>
 </sdf>
